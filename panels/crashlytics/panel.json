@@ -1,0 +1,17 @@
+{
+  "title": "Crashlytics (Firebase)",
+  "order": 2,
+  "cardId": "crash",
+  "credentials": {
+    "google": "googleApi"
+  },
+  "entry": "Crashlytics config",
+  "exit": "Crashlytics snapshot",
+  "nodes": [
+    "Crashlytics config",
+    "Get Crashlytics report",
+    "Latest release issues",
+    "Get latest issues",
+    "Crashlytics snapshot"
+  ]
+}

@@ -1,0 +1,64 @@
+{
+  "n8n": {
+    "workflowName": "Morning Deck",
+    "webhookPath": "morning-deck",
+    "schedule": "0 * * * *"
+  },
+  "credentials": {
+    "azureDevOps": "Azure DevOps",
+    "google": "Crashlytics viewer",
+    "jira": "Jira"
+  },
+  "page": {
+    "title": "Morning Deck",
+    "panels": [
+      "prs",
+      "crashlytics",
+      "incidents"
+    ],
+    "staleMinutes": 10,
+    "defaultBranches": [
+      "develop",
+      "main",
+      "master"
+    ]
+  },
+  "prs": {
+    "me": "you@example.com",
+    "repos": [
+      {
+        "label": "Android",
+        "org": "your-org",
+        "project": "YourProject",
+        "repo": "your-android-repo"
+      },
+      {
+        "label": "iOS",
+        "org": "your-org",
+        "project": "YourProject",
+        "repo": "your-ios-repo"
+      }
+    ]
+  },
+  "crashlytics": {
+    "days": 7,
+    "crashFreeMin": 90,
+    "anrMax": 1,
+    "quotaProject": "your-firebase-project",
+    "apps": [
+      {
+        "label": "Android PROD",
+        "projectNumber": "123456789012",
+        "appId": "1:123456789012:android:0123456789abcdef",
+        "console": "https://console.firebase.google.com/project/your-firebase-project/crashlytics/app/android:com.example.app",
+        "anr": true
+      }
+    ]
+  },
+  "incidents": {
+    "jiraUrl": "https://your-site.atlassian.net",
+    "serviceDesk": "SD",
+    "queueId": 1,
+    "slaField": "customfield_10000"
+  }
+}

@@ -1,0 +1,21 @@
+# Morning Deck
+
+A personal dashboard served by n8n: PRs (Azure DevOps), Crashlytics and incidents (Jira Service Management).
+Read `README.md` and `docs/architecture.md` first. `docs/adding-a-panel.md` explains `panel.json` and `setup.mjs`.
+
+## Commands
+
+- `npm test`: run all tests. Run them after each change.
+- `npm run build`: build the workflow JSON into `dist/`.
+- `npm run deploy`: build and publish the workflow to the n8n in `.env`. Use `-- --dry` for a summary only.
+- `npm run setup`: the interactive setup wizard for a new user.
+- `npm run preview`: render the page locally.
+
+## Rules
+
+- Do not read or print `.env` or `config.json`. They hold the n8n API key and personal settings. Both are git-ignored.
+- Tokens and keys go into n8n credentials only. The user creates them in the n8n UI or with `npm run setup`.
+- Do not put personal or company data (names, emails, org or project names, IDs) in committed files.
+  Use `config.example.json` and `.env.example` for placeholders.
+- Deploy to the live n8n only when the user asks.
+- Commit and push only when the user asks.

@@ -1,0 +1,30 @@
+{
+  "title": "Pull requests (Azure DevOps)",
+  "order": 1,
+  "cardId": "prs",
+  "credentials": {
+    "azureDevOps": "httpBasicAuth"
+  },
+  "entry": "Config",
+  "exit": "Save snapshot",
+  "nodes": [
+    "Config",
+    "List active PRs",
+    "Flatten PRs",
+    "Get threads",
+    "Count comments",
+    "Get iterations",
+    "Last push",
+    "Get builds",
+    "Get policies",
+    "Build status",
+    "Has failed build?",
+    "Get timeline",
+    "Failed step",
+    "All PRs",
+    "Save snapshot",
+    "Action webhook",
+    "Prepare action",
+    "Call DevOps"
+  ]
+}

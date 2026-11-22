@@ -1,0 +1,17 @@
+# Local n8n for Morning Deck. Bound to 127.0.0.1 on purpose: the dashboard webhooks have no login.
+# TZ (time zone of the schedule), N8N_PORT and N8N_VERSION come from .env; `npm run setup` sets TZ and N8N_PORT.
+services:
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:${N8N_VERSION:-latest}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${N8N_PORT:-5678}:5678"
+    environment:
+      - TZ=${TZ:-UTC}
+      - GENERIC_TIMEZONE=${TZ:-UTC}
+      - N8N_SECURE_COOKIE=false
+    volumes:
+      - n8n_data:/home/node/.n8n
+
+volumes:
+  n8n_data:

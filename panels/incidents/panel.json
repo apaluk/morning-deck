@@ -1,0 +1,16 @@
+{
+  "title": "Incidents (Jira Service Management)",
+  "order": 3,
+  "cardId": "incidents",
+  "credentials": {
+    "jira": "jiraSoftwareCloudApi"
+  },
+  "entry": "Get incident queue",
+  "exit": "Incidents snapshot",
+  "nodes": [
+    "Get incident queue",
+    "Get Jira user",
+    "Search incidents",
+    "Incidents snapshot"
+  ]
+}

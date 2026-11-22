@@ -1,0 +1,12 @@
+# your settings (logins, project names)
+config.json
+config.json.bak
+# n8n API key for npm run deploy
+.env
+# build output
+dist/
+node_modules/
+.DS_Store
+*.log
+# Claude local notes
+CLAUDE.local.md

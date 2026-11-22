@@ -1,0 +1,968 @@
+{
+  "name": "%%n8n.workflowName%%",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "%%n8n.schedule%%"
+            }
+          ]
+        }
+      },
+      "id": "355bc880-eba7-4533-be15-5cb47ee57248",
+      "name": "Every hour",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        -128
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "@file:panels/prs/prs-config.js"
+      },
+      "id": "0a124d13-a071-4361-b8ba-432aaa6ff001",
+      "name": "Config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        288,
+        176
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://dev.azure.com/{{ $json.org }}/{{ encodeURIComponent($json.project) }}/_apis/git/repositories/{{ encodeURIComponent($json.repo) }}/pullrequests?searchCriteria.status=active&$top=200&api-version=7.1",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "options": {}
+      },
+      "id": "5e4ed785-8e56-40d3-ac18-015b619bc91a",
+      "name": "List active PRs",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        512,
+        176
+      ],
+      "credentials": {
+        "httpBasicAuth": "@credential:azureDevOps"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "@file:panels/prs/flatten-prs.js"
+      },
+      "id": "25b9fb49-1036-46fe-a553-da681e5b0535",
+      "name": "Flatten PRs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        736,
+        176
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "url": "=https://dev.azure.com/{{ $json.org }}/{{ encodeURIComponent($json.project) }}/_apis/git/repositories/{{ encodeURIComponent($json.repo) }}/pullRequests/{{ $json.prId }}/threads?api-version=7.1",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "options": {}
+      },
+      "id": "b72b0a1d-5e73-4673-90ac-8de9307e1ea3",
+      "name": "Get threads",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        176
+      ],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpBasicAuth": "@credential:azureDevOps"
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "@file:panels/prs/count-comments.js"
+      },
+      "id": "ee29224a-0adf-4054-bd3d-bdcb6aa39c1d",
+      "name": "Count comments",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1184,
+        176
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://dev.azure.com/{{ $json.org }}/{{ encodeURIComponent($json.project) }}/_apis/git/repositories/{{ encodeURIComponent($json.repo) }}/pullRequests/{{ $json.prId }}/iterations?api-version=7.1",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "options": {}
+      },
+      "id": "8bfd107e-f58c-49af-b6d5-6acd59d8dc2d",
+      "name": "Get iterations",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1408,
+        176
+      ],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpBasicAuth": "@credential:azureDevOps"
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "@file:panels/prs/last-push.js"
+      },
+      "id": "d2364090-5a39-4928-835a-1cf3cdfb5dad",
+      "name": "Last push",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1632,
+        176
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://dev.azure.com/{{ $json.org }}/{{ encodeURIComponent($json.project) }}/_apis/build/builds?repositoryId={{ $json.repoId }}&repositoryType=TfsGit&branchName=refs/pull/{{ $json.prId }}/merge&queryOrder=queueTimeDescending&$top=20&api-version=7.1",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "options": {}
+      },
+      "id": "6735042f-7369-4105-ba14-127e6559c4dd",
+      "name": "Get builds",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1856,
+        176
+      ],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpBasicAuth": "@credential:azureDevOps"
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "@file:panels/prs/build-status.js"
+      },
+      "id": "b7b7cba8-0da2-40fb-baf5-5e6662348e96",
+      "name": "Build status",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2304,
+        176
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "@file:panels/prs/save-snapshot.js"
+      },
+      "id": "301a3497-b212-4470-add5-49132432657a",
+      "name": "Save snapshot",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3424,
+        176
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "%%n8n.webhookPath%%/refresh",
+        "responseMode": "lastNode",
+        "options": {
+          "allowedOrigins": "*"
+        }
+      },
+      "id": "26977e2f-e121-4377-8c4d-3ea595146109",
+      "name": "Refresh webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        64
+      ],
+      "webhookId": "5ea78401-e25b-4ae7-bd32-0dc3ec69e334"
+    },
+    {
+      "parameters": {
+        "path": "%%n8n.webhookPath%%",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "eedb4d64-a434-4179-a126-748f209425bd",
+      "name": "Dashboard page",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        288
+      ],
+      "webhookId": "809ae94d-5f8e-4fe8-bece-b819f034873b"
+    },
+    {
+      "parameters": {
+        "jsCode": "@file:page/render-page.js"
+      },
+      "id": "8a723acc-2ffd-468d-a5ad-a558ce8f0527",
+      "name": "Render page",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        288,
+        416
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.html }}",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              }
+            ]
+          },
+          "enableStreaming": false
+        }
+      },
+      "id": "05b41a33-4a4f-48dd-b624-fadf830e0d3a",
+      "name": "Respond with HTML",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        512,
+        416
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://dev.azure.com/{{ $('Last push').item.json.org }}/{{ encodeURIComponent($('Last push').item.json.project) }}/_apis/policy/evaluations?artifactId={{ encodeURIComponent('vstfs:///CodeReview/CodeReviewId/' + $('Last push').item.json.projectId + '/' + $('Last push').item.json.prId) }}&api-version=7.1-preview.1",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "options": {}
+      },
+      "id": "098ba1c5-98dc-4070-8da6-927afcc83377",
+      "name": "Get policies",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2080,
+        176
+      ],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpBasicAuth": "@credential:azureDevOps"
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "6f1c2b1e-0d1a-4c55-9b0e-1a2b3c4d5e6f",
+              "leftValue": "={{ $json.isMine && !!$json.build.failedBuildId }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b1bdd007-2f05-47a8-83d4-70cf35ed4ed4",
+      "name": "Has failed build?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2528,
+        176
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://dev.azure.com/{{ $json.org }}/{{ encodeURIComponent($json.project) }}/_apis/build/builds/{{ $json.build.failedBuildId }}/timeline?api-version=7.1",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "options": {}
+      },
+      "id": "687f5dd5-6795-4c6d-a6d3-eddad3049e1b",
+      "name": "Get timeline",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2752,
+        96
+      ],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpBasicAuth": "@credential:azureDevOps"
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "@file:panels/prs/failed-step.js"
+      },
+      "id": "999f0da6-4ce9-4864-9810-cb8e7b0893fc",
+      "name": "Failed step",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2976,
+        96
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "82dc55f4-0d7d-4b77-8914-60ae55e1377f",
+      "name": "All PRs",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        3200,
+        176
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "%%n8n.webhookPath%%/action",
+        "responseMode": "lastNode",
+        "options": {
+          "allowedOrigins": "*"
+        }
+      },
+      "id": "496bf3c3-9a0b-44c0-b3f6-5b5b0fd04126",
+      "name": "Action webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        512
+      ],
+      "webhookId": "4f2f77cd-c23d-4d3b-b4f2-f571972b3475"
+    },
+    {
+      "parameters": {
+        "jsCode": "@file:panels/prs/prepare-action.js"
+      },
+      "id": "7a161699-505a-4022-a337-4afa8284115f",
+      "name": "Prepare action",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        288,
+        640
+      ]
+    },
+    {
+      "parameters": {
+        "method": "={{ $json.method }}",
+        "url": "={{ $json.url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {}
+      },
+      "id": "6aac9a80-7c7b-4a82-a8ac-a6bfac6f2541",
+      "name": "Call DevOps",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        512,
+        640
+      ],
+      "credentials": {
+        "httpBasicAuth": "@credential:azureDevOps"
+      }
+    },
+    {
+      "id": "2f35671a-934a-49c5-9bd4-eb58182af271",
+      "name": "Crashlytics config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3840,
+        100
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "@file:panels/crashlytics/crash-config.js"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "be1f3a4a-f437-4b86-902f-a44b49032f34",
+      "name": "Get Crashlytics report",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4080,
+        100
+      ],
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-goog-user-project",
+              "value": "={{ $json.quotaProject }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "googleApi": "@credential:google"
+      }
+    },
+    {
+      "id": "cba7fecc-5376-4bd4-a980-c4896456775f",
+      "name": "Crashlytics snapshot",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4800,
+        100
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "@file:panels/crashlytics/crash-snapshot.js"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "a04d1eaf-80c7-4d03-a125-3c9afaa8b89c",
+      "name": "Latest release issues",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4320,
+        100
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "@file:panels/crashlytics/latest-issues.js"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "4377daf7-31ac-4f11-a4a9-fbdec715cf34",
+      "name": "Get latest issues",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4560,
+        100
+      ],
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-goog-user-project",
+              "value": "={{ $json.quotaProject }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "googleApi": "@credential:google"
+      }
+    },
+    {
+      "id": "44c14504-ac88-4c1e-904b-ab6a68fead93",
+      "name": "Get incident queue",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        5040,
+        100
+      ],
+      "parameters": {
+        "url": "%%incidents.jiraUrl%%/rest/servicedeskapi/servicedesk/%%incidents.serviceDesk%%/queue/%%incidents.queueId%%",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "jiraSoftwareCloudApi",
+        "options": {}
+      },
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "jiraSoftwareCloudApi": "@credential:jira"
+      }
+    },
+    {
+      "id": "471b758c-1a44-452e-8eb1-b3343040c013",
+      "name": "Get Jira user",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        5280,
+        100
+      ],
+      "parameters": {
+        "url": "%%incidents.jiraUrl%%/rest/api/3/myself",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "jiraSoftwareCloudApi",
+        "options": {}
+      },
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "jiraSoftwareCloudApi": "@credential:jira"
+      }
+    },
+    {
+      "id": "ce903286-2ad3-4652-98b2-269c999f7ff1",
+      "name": "Search incidents",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        5520,
+        100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "%%incidents.jiraUrl%%/rest/api/3/search/jql",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "jiraSoftwareCloudApi",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ jql: $('Get incident queue').first().json.jql, fields: ['summary', 'status', 'assignee', 'priority', 'issuetype', 'created', '%%incidents.slaField%%'], maxResults: 100 }) }}",
+        "options": {}
+      },
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "jiraSoftwareCloudApi": "@credential:jira"
+      }
+    },
+    {
+      "id": "05361f43-55f5-48fd-b7df-6d344b080a2e",
+      "name": "Incidents snapshot",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5760,
+        100
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "@file:panels/incidents/incidents-snapshot.js"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "@file:page/collect.js"
+      },
+      "id": "6f1d2c3a-0b7e-4c55-9a1e-2d4b8c7e9f10",
+      "name": "Collect snapshots",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6000,
+        100
+      ]
+    }
+  ],
+  "connections": {
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "List active PRs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List active PRs": {
+      "main": [
+        [
+          {
+            "node": "Flatten PRs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Flatten PRs": {
+      "main": [
+        [
+          {
+            "node": "Get threads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get threads": {
+      "main": [
+        [
+          {
+            "node": "Count comments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Count comments": {
+      "main": [
+        [
+          {
+            "node": "Get iterations",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get iterations": {
+      "main": [
+        [
+          {
+            "node": "Last push",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Last push": {
+      "main": [
+        [
+          {
+            "node": "Get builds",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dashboard page": {
+      "main": [
+        [
+          {
+            "node": "Render page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Render page": {
+      "main": [
+        [
+          {
+            "node": "Respond with HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get builds": {
+      "main": [
+        [
+          {
+            "node": "Get policies",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get policies": {
+      "main": [
+        [
+          {
+            "node": "Build status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build status": {
+      "main": [
+        [
+          {
+            "node": "Has failed build?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has failed build?": {
+      "main": [
+        [
+          {
+            "node": "Get timeline",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "All PRs",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Get timeline": {
+      "main": [
+        [
+          {
+            "node": "Failed step",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Failed step": {
+      "main": [
+        [
+          {
+            "node": "All PRs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "All PRs": {
+      "main": [
+        [
+          {
+            "node": "Save snapshot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Action webhook": {
+      "main": [
+        [
+          {
+            "node": "Prepare action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare action": {
+      "main": [
+        [
+          {
+            "node": "Call DevOps",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Crashlytics config": {
+      "main": [
+        [
+          {
+            "node": "Get Crashlytics report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Crashlytics report": {
+      "main": [
+        [
+          {
+            "node": "Latest release issues",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Latest release issues": {
+      "main": [
+        [
+          {
+            "node": "Get latest issues",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get latest issues": {
+      "main": [
+        [
+          {
+            "node": "Crashlytics snapshot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get incident queue": {
+      "main": [
+        [
+          {
+            "node": "Get Jira user",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Jira user": {
+      "main": [
+        [
+          {
+            "node": "Search incidents",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search incidents": {
+      "main": [
+        [
+          {
+            "node": "Incidents snapshot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "nodeGroups": [
+    {
+      "id": "faf32508-5c06-4694-b9b8-72b324a8488f",
+      "name": "Fetch from Azure DevOps",
+      "nodeNames": [
+        "Config",
+        "List active PRs",
+        "Flatten PRs",
+        "Get threads",
+        "Count comments",
+        "Get iterations",
+        "Last push",
+        "Get builds",
+        "Get policies",
+        "Build status",
+        "Has failed build?",
+        "Get timeline",
+        "Failed step",
+        "All PRs",
+        "Save snapshot"
+      ],
+      "description": "Lists active PRs per repo, adds comments, pushes, builds (and the failed step of my failed builds), caches the snapshot in static data"
+    },
+    {
+      "id": "2e42b6b5-ab19-4bfa-925c-a62e4ba623ee",
+      "name": "Serve dashboard",
+      "nodeNames": [
+        "Render page",
+        "Respond with HTML"
+      ],
+      "description": "GET /webhook/%%n8n.webhookPath%% returns the HTML page with the cached snapshot"
+    },
+    {
+      "id": "bdd8312b-f85b-47d5-8c9d-f80a830b8d74",
+      "name": "Build actions",
+      "nodeNames": [
+        "Prepare action",
+        "Call DevOps"
+      ],
+      "description": "POST /webhook/%%n8n.webhookPath%%/action: rerun failed jobs or rebuild an expired build"
+    },
+    {
+      "id": "99674c37-f66a-4218-8ea6-dbc79d8da901",
+      "name": "Crashlytics",
+      "nodeNames": [
+        "Crashlytics config",
+        "Get Crashlytics report",
+        "Latest release issues",
+        "Get latest issues",
+        "Crashlytics snapshot"
+      ],
+      "description": "Crash-free users/sessions, ANR rate, top and new crashes from the Crashlytics Reports API; cached next to the PR snapshot"
+    },
+    {
+      "id": "8f0207ce-e26e-45b0-a193-af3bf93d2d63",
+      "name": "Incidents",
+      "nodeNames": [
+        "Get incident queue",
+        "Get Jira user",
+        "Search incidents",
+        "Incidents snapshot"
+      ],
+      "description": "Jira Service Management queue: mine, unassigned and others, with time to resolution"
+    }
+  ]
+}

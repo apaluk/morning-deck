@@ -1,0 +1,17 @@
+{
+  "name": "morning-deck",
+  "version": "0.1.0",
+  "description": "A personal morning dashboard served by n8n: pull requests, crash rates and incidents in collapsible panels.",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "build": "node scripts/build.mjs",
+    "test": "node --test test/*.test.mjs",
+    "preview": "node scripts/preview.mjs",
+    "deploy": "node scripts/deploy.mjs"
+  }
+}

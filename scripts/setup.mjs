@@ -1,0 +1,246 @@
+#!/usr/bin/env node
+// Setup wizard: prepares Morning Deck on this computer.
+//
+//   npm run setup
+//
+// 1. Finds n8n, or starts it with Docker (docker-compose.yml). Installs and starts Docker if necessary
+//    (scripts/preflight.mjs), and finds a free port.
+// 2. Guides the user through the n8n owner account and the API key, and saves the key in .env (git-ignored).
+// 3. Asks which panels to show. Each panel asks its own questions (panels/<name>/setup.mjs) and creates its
+//    n8n credential. Tokens and keys go straight into n8n; this script does not save them anywhere.
+// 4. Writes config.json, creates or updates the workflow in n8n and publishes it.
+// You can run it again at any time: earlier answers are the defaults.
+import { readFileSync, writeFileSync, existsSync, copyFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { buildWorkflow, PANELS } from './build.mjs';
+import { ROOT, n8nEnv, n8nApi, writeDotEnv, readDotEnv, listCredentials, createCredential, deployWorkflow } from './n8n.mjs';
+import { createPrompt } from './prompt.mjs';
+import { ensureDocker, needsOwner, nodeProblem, openUrl, portFree, run } from './preflight.mjs';
+
+const CONFIG_FILE = join(ROOT, 'config.json');
+const p = createPrompt();
+const { ask, secret, yes, say } = p;
+const title = (s) => say(`\n== ${s} ${'='.repeat(Math.max(0, 70 - s.length))}`);
+
+try {
+  await main();
+} catch (e) {
+  say(`\n${e.message}`);
+  process.exitCode = 1;
+} finally {
+  p.close();
+}
+
+async function main() {
+  say('Morning Deck setup. Press Enter to keep the value in [brackets].');
+  const problem = nodeProblem();
+  if (problem) throw new Error(problem);
+
+  const env = n8nEnv();
+  const previous = existsSync(CONFIG_FILE) ? JSON.parse(readFileSync(CONFIG_FILE, 'utf8')) : null;
+  const example = JSON.parse(readFileSync(join(ROOT, 'config.example.json'), 'utf8'));
+
+  // 1. n8n
+  title('1. n8n');
+  let url = (await ask('n8n URL', env.url)).replace(/\/$/, '');
+  if (await healthy(url)) say(`n8n runs at ${url}.`);
+  else url = await startN8n(url);
+  writeDotEnv({ N8N_URL: url });
+
+  // 2. API key
+  title('2. n8n API key');
+  const apiKey = await apiKeyFor(url, env.apiKey);
+  writeDotEnv({ N8N_API_KEY: apiKey });
+  const api = n8nApi({ url, apiKey });
+  const credentials = await listCredentials(api);
+
+  // 3. Panels
+  title('3. Panels');
+  const names = Object.keys(PANELS);
+  const enabled = [];
+  for (const name of names) {
+    const def = previous ? (previous.page?.panels ?? []).includes(name) : true;
+    if (await yes(`Show the panel "${PANELS[name].title}"?`, def)) enabled.push(name);
+  }
+
+  const config = previous
+    ? structuredClone(previous)
+    : { n8n: example.n8n, credentials: {}, page: example.page };
+  config.page = { ...config.page, panels: enabled };
+  config.credentials ??= {};
+
+  const ctx = { ...p, url, credential: credentialStep(api, credentials), http, title };
+  for (const name of enabled) {
+    title(PANELS[name].title);
+    const mod = await import(pathToFileURL(join(ROOT, 'panels', name, 'setup.mjs')).href);
+    const result = await mod.default(ctx, {
+      previous: previous?.[name] ?? null,
+      defaults: example[name],
+      credentials: config.credentials,
+    });
+    config[name] = result.config;
+    Object.assign(config.credentials, result.credentials);
+  }
+
+  // 4. Config and workflow
+  title('4. Workflow');
+  if (previous) copyFileSync(CONFIG_FILE, CONFIG_FILE + '.bak');
+  writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2) + '\n');
+  say(`Saved config.json${previous ? ' (the earlier version is config.json.bak)' : ''}.`);
+
+  let workflowId = env.workflowId;
+  if (workflowId) {
+    const current = await api('GET', `/workflows/${workflowId}`).catch((e) => (e.status === 404 ? null : Promise.reject(e)));
+    if (!current) workflowId = '';
+    else if (!(await yes(`Replace the workflow "${current.name}" (${workflowId}) with the new build?`, true))) workflowId = '';
+  }
+  const wf = buildWorkflow(config);
+  workflowId = await deployWorkflow(api, wf, workflowId);
+  writeDotEnv({ N8N_WORKFLOW_ID: workflowId });
+  say(`Published "${wf.name}": ${url}/workflow/${workflowId}`);
+
+  // 5. First fetch
+  title('5. First fetch');
+  const page = `${url}/webhook/${config.n8n.webhookPath}`;
+  // n8n registers the webhooks a moment after the publish.
+  for (let i = 0; i < 15 && (await fetch(page).then((r) => r.status, () => 0)) === 404; i++) await new Promise((r) => setTimeout(r, 1000));
+  say('Fetching the data for the first time. This can take a minute.');
+  try {
+    const res = await fetch(`${page}/refresh`, { method: 'POST', signal: AbortSignal.timeout(180000) });
+    say(res.ok ? 'Done. If a card shows "⚠ errors", hover over it to see the cause.' : `The refresh returned HTTP ${res.status}. Open the workflow in n8n and look at the last execution.`);
+  } catch (e) {
+    say(`The refresh did not finish (${e.message}). The page fetches again when you open it.`);
+  }
+  say(`\nYour page: ${page}`);
+  say('To change a setting later, edit config.json and run `npm run deploy`, or run `npm run setup` again.');
+  if (await yes('Open the page in the browser now?', true)) openUrl(page);
+}
+
+async function healthy(url) {
+  try {
+    const res = await fetch(`${url}/healthz`, { signal: AbortSignal.timeout(3000) });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+/** Starts n8n in Docker on this computer. Returns the n8n URL (the port can change). */
+async function startN8n(url) {
+  say(`n8n does not answer at ${url}.`);
+  const u = new URL(url);
+  if (!['localhost', '127.0.0.1'].includes(u.hostname) || u.pathname !== '/') {
+    throw new Error('Start the n8n at that URL first, then run `npm run setup` again.\n'
+      + 'To run n8n on this computer instead, press Enter at the "n8n URL" question.');
+  }
+  if (!(await yes('Run n8n on this computer in Docker?', true))) throw new Error('Start n8n first, then run `npm run setup` again.');
+  await ensureDocker({ say, yes, ask });
+
+  const compose = (...args) => run('docker', ['compose', ...args], { cwd: ROOT });
+  const running = () => compose('ps', '--status', 'running', '-q').out.trim() !== '';
+  let port = Number(u.port || 80);
+  while (!running() && !(await portFree(port))) {
+    say(`Another program uses port ${port}. n8n needs a free port.`);
+    port = Number(await ask('Port for n8n', String(port + 1), {
+      check: (v) => (/^\d+$/.test(v) && +v > 0 && +v < 65536 ? '' : 'Type a port number, for example 5679.'),
+    }));
+  }
+  url = `${u.protocol}//${u.hostname}:${port}`;
+
+  const tz = readDotEnv().TZ || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  writeDotEnv({ TZ: tz, N8N_PORT: port });
+  say(`Time zone for the schedule: ${tz} (TZ in .env).`);
+  say('Starting n8n. The first time, Docker downloads the n8n image. This can take a few minutes.');
+  if (!run('docker', ['compose', 'up', '-d'], { cwd: ROOT, stdio: 'inherit', timeout: 0 }).ok) {
+    throw new Error('`docker compose up -d` failed. Read the message above. Then run `npm run setup` again.');
+  }
+  say('Waiting for n8n to start…');
+  for (let i = 0; i < 90; i++) {
+    if (await healthy(url)) {
+      say(`n8n runs at ${url}.`);
+      return url;
+    }
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+  say(compose('logs', '--tail', '20', 'n8n').out);
+  throw new Error('n8n did not start in 3 minutes. The last lines of its log are above. Run `docker compose logs n8n` for all of it.');
+}
+
+async function apiKeyFor(url, current) {
+  const works = async (key) => {
+    try {
+      await n8nApi({ url, apiKey: key })('GET', '/workflows?limit=1');
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  if (current && (await works(current))) {
+    say('The API key in .env works.');
+    return current;
+  }
+  if (current) say('n8n does not accept the API key in .env. It was deleted or it expired. Create a new key.');
+
+  // A new n8n has no owner account. The API key page needs one.
+  while (await needsOwner(url)) {
+    say('This n8n is new. Create the owner account (the n8n administrator):');
+    say(`  1. Open ${url}/setup. The browser opens it now.`);
+    say('  2. Type your email, name and a password. Keep the password: n8n asks for it when you sign in.');
+    say('     The account stays on this computer. n8n does not send an email.');
+    say('  3. n8n can ask some questions and offer a free license key. You can skip them.');
+    openUrl(`${url}/setup`);
+    await waitForUser();
+  }
+
+  say('Create an n8n API key. The wizard uses it to create the credentials and the workflow:');
+  say(`  1. Open ${url}/settings/api. The browser opens it now. If n8n asks, sign in.`);
+  say('  2. Select "Create an API key". Type a label, for example "Morning Deck".');
+  say('  3. Set "Expiration" to "No expiration". A key that expires stops `npm run deploy` later.');
+  say('  4. Select "Save" and copy the key. n8n shows the key only one time.');
+  openUrl(`${url}/settings/api`);
+  for (;;) {
+    const key = await secret('Paste the API key');
+    if (await works(key)) {
+      say('  The key works. It is saved in .env (git-ignored).');
+      return key;
+    }
+    say('  n8n does not accept this key. Copy all of it again. It is a long text that starts with "ey".');
+  }
+}
+
+async function waitForUser() {
+  const a = await ask('Press Enter when this is done (type q to stop)', '', { required: false });
+  if (a.toLowerCase() === 'q') throw new Error('Setup stopped. Run `npm run setup` again to continue.');
+}
+
+/** ctx.credential(): use an n8n credential of this type, or create one with the panel's collect(). */
+function credentialStep(api, all) {
+  return async ({ type, defaultName, current, collect }) => {
+    const existing = all.filter((c) => c.type === type);
+    if (existing.length) {
+      const items = [...existing.map((c) => `Use the n8n credential "${c.name}"`), 'Create a new credential'];
+      const known = existing.findIndex((c) => c.id === current?.id || (!current?.id && c.name === (current?.name ?? current)));
+      const i = await p.choose('Credential', items, { def: String((known >= 0 ? known : existing.length) + 1) });
+      if (i < existing.length) return { ref: { name: existing[i].name, id: existing[i].id }, data: null };
+    }
+    const data = await collect();
+    const name = await ask('Name of the new n8n credential', defaultName);
+    const ref = await createCredential(api, { name, type, data });
+    all.push({ ...ref, type });
+    say(`  Created the n8n credential "${ref.name}".`);
+    return { ref, data };
+  };
+}
+
+/** GET with Basic auth. Returns the JSON body or throws with the HTTP status. */
+async function http(url, { user = '', password = '' } = {}) {
+  const res = await fetch(url, {
+    headers: { Authorization: 'Basic ' + Buffer.from(`${user}:${password}`).toString('base64'), Accept: 'application/json' },
+    redirect: 'manual',
+    signal: AbortSignal.timeout(20000),
+  });
+  // Azure DevOps answers a bad token with a redirect or HTTP 203 and a login page.
+  if (!res.ok || res.status === 203) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}

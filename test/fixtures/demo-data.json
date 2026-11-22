@@ -1,0 +1,338 @@
+{
+  "generatedAt": "2026-11-22T10:21:21.517Z",
+  "repos": [
+    {
+      "label": "Android",
+      "org": "example",
+      "project": "App",
+      "url": "#",
+      "buildDefinitionId": 1,
+      "mine": [
+        {
+          "repoLabel": "Android",
+          "prId": 101,
+          "title": "Offline map download for selected regions",
+          "url": "https://dev.azure.com/example/_git/app/pullrequest/101",
+          "author": "Alex Morgan",
+          "isMine": true,
+          "isDraft": false,
+          "hasConflicts": false,
+          "createdAt": "2026-11-20T10:24:21.518Z",
+          "targetBranch": "develop",
+          "reviewers": [
+            {
+              "name": "Sam Lee",
+              "vote": 10,
+              "isRequired": false,
+              "isGroup": false,
+              "isMe": false
+            },
+            {
+              "name": "Kim Novak",
+              "vote": 10,
+              "isRequired": false,
+              "isGroup": false,
+              "isMe": false
+            }
+          ],
+          "comments": {
+            "total": 4,
+            "unresolved": 0
+          },
+          "lastPushAt": "2026-11-22T07:24:21.518Z",
+          "build": {
+            "state": "succeeded",
+            "url": "#"
+          },
+          "ready": true,
+          "problem": false,
+          "needsMe": true
+        },
+        {
+          "repoLabel": "Android",
+          "prId": 102,
+          "title": "Fix crash when the route has no waypoints",
+          "url": "https://dev.azure.com/example/_git/app/pullrequest/102",
+          "author": "Alex Morgan",
+          "isMine": true,
+          "isDraft": false,
+          "hasConflicts": false,
+          "createdAt": "2026-11-20T10:24:21.518Z",
+          "targetBranch": "develop",
+          "reviewers": [
+            {
+              "name": "Sam Lee",
+              "vote": -5,
+              "isRequired": false,
+              "isGroup": false,
+              "isMe": false
+            }
+          ],
+          "comments": {
+            "total": 3,
+            "unresolved": 2
+          },
+          "lastPushAt": "2026-11-22T07:24:21.518Z",
+          "build": {
+            "state": "failed",
+            "url": "#",
+            "failedStep": "Unit tests › Run tests",
+            "failedBuildId": 9
+          },
+          "ready": false,
+          "problem": true,
+          "needsMe": true
+        },
+        {
+          "repoLabel": "Android",
+          "prId": 103,
+          "title": "Experiment: new trip summary screen",
+          "url": "https://dev.azure.com/example/_git/app/pullrequest/103",
+          "author": "Alex Morgan",
+          "isMine": true,
+          "isDraft": true,
+          "hasConflicts": false,
+          "createdAt": "2026-11-20T10:24:21.518Z",
+          "targetBranch": "feature/trip-summary",
+          "reviewers": [],
+          "comments": {
+            "total": 0,
+            "unresolved": 0
+          },
+          "lastPushAt": "2026-11-22T07:24:21.518Z",
+          "build": {
+            "state": "none"
+          },
+          "ready": false,
+          "problem": false,
+          "needsMe": true
+        }
+      ],
+      "review": [
+        {
+          "repoLabel": "Android",
+          "prId": 110,
+          "title": "Migrate settings screen to Compose",
+          "url": "https://dev.azure.com/example/_git/app/pullrequest/110",
+          "author": "Kim Novak",
+          "isMine": false,
+          "isDraft": false,
+          "hasConflicts": false,
+          "createdAt": "2026-11-17T10:24:21.518Z",
+          "targetBranch": "develop",
+          "reviewers": [
+            {
+              "name": "Sam Lee",
+              "vote": 10,
+              "isRequired": false,
+              "isGroup": false,
+              "isMe": false
+            }
+          ],
+          "comments": {
+            "total": 2,
+            "unresolved": 1
+          },
+          "lastPushAt": "2026-11-22T07:24:21.518Z",
+          "build": {
+            "state": "succeeded",
+            "url": "#"
+          },
+          "ready": false,
+          "problem": false,
+          "needsMe": true
+        },
+        {
+          "repoLabel": "Android",
+          "prId": 111,
+          "title": "Upgrade Kotlin to 2.3",
+          "url": "https://dev.azure.com/example/_git/app/pullrequest/111",
+          "author": "Sam Lee",
+          "isMine": false,
+          "isDraft": false,
+          "hasConflicts": false,
+          "createdAt": "2026-11-21T04:24:21.518Z",
+          "targetBranch": "develop",
+          "reviewers": [],
+          "comments": {
+            "total": 0,
+            "unresolved": 0
+          },
+          "lastPushAt": "2026-11-22T07:24:21.518Z",
+          "build": {
+            "state": "expired",
+            "url": "#"
+          },
+          "ready": false,
+          "problem": false,
+          "needsMe": true
+        }
+      ]
+    },
+    {
+      "label": "iOS",
+      "org": "example",
+      "project": "App",
+      "url": "#",
+      "mine": [],
+      "review": [
+        {
+          "repoLabel": "iOS",
+          "prId": 201,
+          "title": "Add widget for the next trip",
+          "url": "https://dev.azure.com/example/_git/app/pullrequest/201",
+          "author": "Robin Park",
+          "isMine": false,
+          "isDraft": false,
+          "hasConflicts": false,
+          "createdAt": "2026-11-21T14:24:21.518Z",
+          "targetBranch": "develop",
+          "reviewers": [],
+          "comments": {
+            "total": 0,
+            "unresolved": 0
+          },
+          "lastPushAt": "2026-11-22T07:24:21.518Z",
+          "build": {
+            "state": "running",
+            "url": "#"
+          },
+          "ready": false,
+          "problem": false,
+          "needsMe": true
+        }
+      ]
+    },
+    {
+      "label": "Web",
+      "org": "example",
+      "project": "App",
+      "url": "#",
+      "mine": [],
+      "review": []
+    }
+  ],
+  "crash": {
+    "generatedAt": "2026-11-22T10:21:21.518Z",
+    "apps": [
+      {
+        "label": "Android PROD",
+        "console": "#",
+        "days": 7,
+        "crashFreeMin": 90,
+        "anrMax": 1,
+        "anrTracked": true,
+        "errors": [],
+        "crashFreeUsers": 99.21,
+        "crashFreeSessions": 99.84,
+        "users": 52000,
+        "sessions": 410000,
+        "anrUsers": 610,
+        "anrTotalUsers": 52000,
+        "crashRate": 0.79,
+        "anrRate": 1.17,
+        "latest": {
+          "version": "3.4.0-1a2b3c4d",
+          "build": "30400",
+          "users": 8100,
+          "crashFreeUsers": 99.65,
+          "crashFreeSessions": 99.92,
+          "anrUsers": 40,
+          "anrRate": 0.49
+        },
+        "issuesVersion": "3.4.0-1a2b3c4d (30400)",
+        "top": [
+          {
+            "title": "MapView.onDetachedFromWindow",
+            "subtitle": "java.lang.IllegalStateException - View not attached",
+            "users": 12,
+            "events": 15,
+            "url": "#"
+          },
+          {
+            "title": "[libc.so]",
+            "subtitle": "SIGABRT",
+            "users": 6,
+            "events": 7,
+            "url": "#"
+          }
+        ],
+        "fresh": [
+          {
+            "title": "TripRepository.loadSummary",
+            "subtitle": "java.lang.NullPointerException",
+            "users": 2,
+            "events": 3,
+            "url": "#"
+          }
+        ]
+      }
+    ]
+  },
+  "incidents": {
+    "generatedAt": "2026-11-22T10:21:21.518Z",
+    "queue": "My Team Open",
+    "queueUrl": "#",
+    "total": 7,
+    "truncated": false,
+    "errors": [],
+    "mine": [
+      {
+        "key": "SD-1201",
+        "title": "Navigation stops after app update",
+        "url": "#",
+        "status": "In Progress",
+        "sla": {
+          "remaining": "5h 10m",
+          "remainingMs": 18600000,
+          "breached": false,
+          "paused": false
+        }
+      },
+      {
+        "key": "SD-1188",
+        "title": "Wrong toll price shown for a route",
+        "url": "#",
+        "status": "Waiting for Reporter",
+        "sla": {
+          "remaining": "30h",
+          "remainingMs": 108000000,
+          "breached": false,
+          "paused": true
+        }
+      }
+    ],
+    "mineInProgress": 1,
+    "unassigned": [
+      {
+        "key": "SD-1210",
+        "title": "Login fails for some fleet accounts",
+        "url": "#",
+        "status": "New",
+        "sla": {
+          "remaining": "-40m",
+          "remainingMs": -2400000,
+          "breached": true,
+          "paused": false
+        }
+      },
+      {
+        "key": "SD-1214",
+        "title": "Feedback on version 3.4.0",
+        "url": "#",
+        "status": "New",
+        "sla": {
+          "remaining": "70h",
+          "remainingMs": 252000000,
+          "breached": false,
+          "paused": false
+        }
+      }
+    ],
+    "othersCount": 3,
+    "othersByPerson": {
+      "Kim Novak": 2,
+      "Sam Lee": 1
+    }
+  }
+}

@@ -1,0 +1,13 @@
+.crash-app { padding: 4px 14px 12px; }
+.crash-app + .crash-app { border-top: 1px solid var(--line); }
+.crash-app h3 { font-size: 13px; margin: 10px 0 2px; display: flex; gap: 8px; align-items: center; }
+.crash-app h3 a { color: inherit; text-decoration: none; }
+.crash-app h3 a:hover { text-decoration: underline; }
+.issue { display: grid; grid-template-columns: minmax(0, 1fr) 90px 90px; gap: 14px; padding: 5px 0; border-top: 1px solid var(--line); align-items: center; }
+.group + .issue { border-top: 0; }
+.issue .sub { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.issue a { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); text-decoration: none; }
+.issue a:hover { text-decoration: underline; }
+.crash-app .group { padding-left: 0; padding-right: 0; }
+.crash-app .empty { padding-left: 0; }
+.crash-app:first-child > .group:first-of-type { border-top: 0; }
