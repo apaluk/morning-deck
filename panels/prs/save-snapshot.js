@@ -1,7 +1,6 @@
-// Groups PRs per repo and caches the result in the workflow's static data.
+// Groups PRs per repo and returns the snapshot. The Store PRs node saves it in Postgres.
 //   mine   = my PRs, newest push first
 //   review = others' PRs where I'm a reviewer and haven't approved yet, oldest first
-// Note: static data is only persisted for production runs (published workflow), not for manual test runs.
 const prs = $input.all().map((i) => i.json).filter((p) => p.prId);
 const cfgs = $('Config').all().map((i) => i.json);
 // A failed PR list (bad token, wrong repo name) continues as an error item, one per Config item.
@@ -48,5 +47,4 @@ const snapshot = {
     };
   }),
 };
-$getWorkflowStaticData('global').snapshot = snapshot;
 return [{ json: snapshot }];

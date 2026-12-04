@@ -2,7 +2,7 @@
 
 A panel lives in `panels/<name>/` and has three parts:
 
-- n8n nodes that fetch and save the data,
+- n8n nodes that fetch the data and save it in Postgres,
 - page code that shows it,
 - setup questions for `npm run setup`.
 
@@ -15,8 +15,8 @@ A panel lives in `panels/<name>/` and has three parts:
   "cardId": "weather",
   "credentials": { "weatherApi": "httpHeaderAuth" },
   "entry": "Weather config",
-  "exit": "Weather snapshot",
-  "nodes": ["Weather config", "Get weather", "Weather snapshot"]
+  "exit": "Store weather",
+  "nodes": ["Weather config", "Get weather", "Weather snapshot", "Store weather"]
 }
 ```
 
@@ -26,7 +26,7 @@ A panel lives in `panels/<name>/` and has three parts:
 | `order` | Position in the wizard and the default order on the page. |
 | `cardId` | The `id` of the card in `card.html`. |
 | `credentials` | Config key → n8n credential type, for each credential the panel uses. |
-| `entry`, `exit` | First and last node of the chain. The build connects the panels one after the other: triggers → `entry` … `exit` → next panel → *Collect snapshots*. |
+| `entry`, `exit` | First and last node of the chain. The `exit` node is the *Store* node. The build connects the panels one after the other: triggers → `entry` … `exit` → next panel → *Load snapshots*. |
 | `nodes` | All nodes of the panel, also webhooks such as the PR *Action webhook*. The build removes them when the panel is not in `page.panels`. |
 
 ## 2. Fetch the data (n8n)
@@ -34,13 +34,21 @@ A panel lives in `panels/<name>/` and has three parts:
 1. Put the source of each Code node in `panels/<name>/`, for example `<name>-snapshot.js`.
    - Read settings from `const CONFIG = __CONFIG__;`. Add them to `config.example.json` under `<name>`.
    - The `entry` node is started by the panel before it. Do not use its input.
-   - The `exit` node saves the result with `$getWorkflowStaticData('global').<name> = data;` and returns one item.
+   - The snapshot node returns the data as one item. It does not save anything.
    - Set the HTTP nodes to **continue on error** and list the errors in your data. A broken API then only breaks
      your card.
 2. Add the nodes to `workflow/template.json`, without connections to other panels. Point Code nodes to their source
    with `"jsCode": "@file:panels/<name>/<file>.js"` and use `%%path.in.config%%` for config values in other
    parameters. For a credential, use `"@credential:<key>"`.
-3. Add your data to `page/collect.js` and `page/render-page.js`, next to `crash` and `incidents`.
+3. Save the data in Postgres. Copy `panels/incidents/store.sql` to `panels/<name>/store.sql` and change the panel name
+   (the `panel_state` key). Add a Postgres node *Store <name>* after the snapshot node. Set `operation` to
+   `executeQuery`, `query` to `@file:panels/<name>/store.sql`, `options.queryReplacement` to
+   `={{ [JSON.stringify($json)] }}`, and the credential to `@credential:postgres`. Set `onError` to
+   `continueRegularOutput` and `alwaysOutputData` to true. Use only `$1` in the SQL, and no `{{ }}`. Keep
+   the schema placeholder on the first line. For a history, add tables to `db/schema.sql` and write the insert and
+   the delete of old rows in the same file.
+4. Add your data to `page/collect.js` and `page/render-page.js`, next to `crash` and `incidents`. They read the rows of
+   `panel_state` (`panel` and `data`).
 
 Building the nodes in the n8n editor first and then copying them into the template is often the fastest way.
 
@@ -78,6 +86,6 @@ export default async function setup(ctx, { previous, defaults, credentials }) {
 ## 5. Test
 
 - Add a test in `test/<name>.test.mjs`. `runAll` and `runEach` in `test/harness.mjs` run a Code node with fake n8n
-  inputs and static data.
+  inputs.
 - Add demo data to `test/fixtures/demo-data.json` and check the look with `npm run preview`.
-- `npm test`, then `npm run setup` (to add the panel and its credential) or `npm run deploy`.
+- `npm test` (it checks that each query starts with the schema and uses only `$1`), then `npm run setup` (to add the panel and its credential) or `npm run deploy`.

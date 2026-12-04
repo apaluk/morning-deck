@@ -1,13 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
+import { readFileSync } from 'node:fs';
 import { buildWorkflow, buildPage } from '../scripts/build.mjs';
 import { exampleConfig, runAll } from './harness.mjs';
 
 test('the workflow has no placeholders left and every Code node compiles', () => {
   const wf = buildWorkflow(exampleConfig);
   const text = JSON.stringify(wf);
-  for (const marker of ['%%', '__CONFIG__', '__TEMPLATE__', '@file:']) assert.ok(!text.includes(marker), `${marker} left in the workflow`);
+  for (const marker of ['%%', '__CONFIG__', '__TEMPLATE__', '__SCHEMA__', '@file:']) assert.ok(!text.includes(marker), `${marker} left in the workflow`);
   assert.equal(wf.name, exampleConfig.n8n.workflowName);
   for (const node of wf.nodes.filter((n) => n.parameters?.jsCode)) {
     assert.doesNotThrow(() => new vm.Script(`(function(){\n${node.parameters.jsCode}\n})`), node.name);
@@ -21,12 +22,12 @@ test('webhook paths, schedule and credentials come from the config', () => {
   assert.deepEqual(paths, [p, `${p}/action`, `${p}/refresh`]);
   assert.equal(wf.nodes.find((n) => n.type === 'n8n-nodes-base.scheduleTrigger').parameters.rule.interval[0].expression, exampleConfig.n8n.schedule);
   const creds = new Set(wf.nodes.flatMap((n) => Object.values(n.credentials ?? {}).map((c) => c.name)));
-  assert.deepEqual([...creds].sort(), Object.values(exampleConfig.credentials).sort());
+  assert.deepEqual([...creds].sort(), Object.values(exampleConfig.credentials).sort(), 'includes the postgres credential');
   for (const n of wf.nodes) for (const c of Object.values(n.credentials ?? {})) assert.equal(c.id, undefined, 'no credential ids');
 });
 
 test('credential names are not injected into Code nodes', () => {
-  const config = { ...exampleConfig, credentials: { azureDevOps: 'SECRET-NAME-1', google: 'SECRET-NAME-2', jira: 'SECRET-NAME-3' } };
+  const config = { ...exampleConfig, credentials: { azureDevOps: 'SECRET-NAME-1', google: 'SECRET-NAME-2', jira: 'SECRET-NAME-3', postgres: 'SECRET-NAME-4' } };
   const code = buildWorkflow(config).nodes.filter((n) => n.parameters?.jsCode).map((n) => n.parameters.jsCode).join('\n');
   assert.ok(!code.includes('SECRET-NAME'));
 });
@@ -53,13 +54,19 @@ const onlyPanels = (panels) => {
 };
 const next = (wf, name) => wf.connections[name]?.main[0].map((c) => c.node) ?? [];
 
-test('all panels: triggers → PRs → Crashlytics → Incidents → Collect snapshots', () => {
+test('all panels: triggers → PRs → Crashlytics → Incidents → Load snapshots → Collect snapshots', () => {
   const wf = buildWorkflow(exampleConfig);
   assert.deepEqual(next(wf, 'Every hour'), ['Config']);
   assert.deepEqual(next(wf, 'Refresh webhook'), ['Config']);
-  assert.deepEqual(next(wf, 'Save snapshot'), ['Crashlytics config']);
-  assert.deepEqual(next(wf, 'Crashlytics snapshot'), ['Get incident queue']);
-  assert.deepEqual(next(wf, 'Incidents snapshot'), ['Collect snapshots']);
+  assert.deepEqual(next(wf, 'Save snapshot'), ['Store PRs']);
+  assert.deepEqual(next(wf, 'Store PRs'), ['Crashlytics config']);
+  assert.deepEqual(next(wf, 'Crashlytics snapshot'), ['Store Crashlytics']);
+  assert.deepEqual(next(wf, 'Store Crashlytics'), ['Get incident queue']);
+  assert.deepEqual(next(wf, 'Incidents snapshot'), ['Store incidents']);
+  assert.deepEqual(next(wf, 'Store incidents'), ['Load snapshots']);
+  assert.deepEqual(next(wf, 'Load snapshots'), ['Collect snapshots']);
+  assert.deepEqual(next(wf, 'Dashboard page'), ['Load page data']);
+  assert.deepEqual(next(wf, 'Load page data'), ['Render page']);
 });
 
 test('a panel that is not in page.panels has no nodes, credentials or config', () => {
@@ -67,29 +74,76 @@ test('a panel that is not in page.panels has no nodes, credentials or config', (
   const names = new Set(wf.nodes.map((n) => n.name));
   assert.ok(!names.has('Config') && !names.has('Action webhook') && !names.has('Crashlytics config'));
   assert.deepEqual(next(wf, 'Every hour'), ['Get incident queue']);
-  assert.deepEqual(next(wf, 'Incidents snapshot'), ['Collect snapshots']);
+  assert.deepEqual(next(wf, 'Store incidents'), ['Load snapshots']);
+  assert.ok(!names.has('Store PRs') && !names.has('Store Crashlytics'));
   for (const [src, outs] of Object.entries(wf.connections)) {
     assert.ok(names.has(src), `connection from removed node ${src}`);
     for (const c of outs.main.flat()) assert.ok(names.has(c.node), `connection to removed node ${c.node}`);
   }
   for (const g of wf.nodeGroups ?? []) for (const n of g.nodeNames) assert.ok(names.has(n), `group keeps removed node ${n}`);
   const types = new Set(wf.nodes.flatMap((n) => Object.keys(n.credentials ?? {})));
-  assert.deepEqual([...types], ['jiraSoftwareCloudApi']);
+  assert.deepEqual([...types].sort(), ['jiraSoftwareCloudApi', 'postgres']);
   assert.ok(!buildPage(onlyPanels(['incidents'])).includes('id="prs"'));
 });
 
 test('no panels: the triggers go straight to Collect snapshots', () => {
   const wf = buildWorkflow(onlyPanels([]));
-  assert.deepEqual(next(wf, 'Every hour'), ['Collect snapshots']);
+  assert.deepEqual(next(wf, 'Every hour'), ['Load snapshots']);
+  assert.deepEqual(next(wf, 'Load snapshots'), ['Collect snapshots']);
 });
 
 test('an unknown panel name fails the build', () => {
   assert.throws(() => buildWorkflow(onlyPanels(['nope'])), /unknown panel "nope"/);
 });
 
-test('collect: merges the saved panel data; newest generatedAt wins', () => {
-  const staticData = { snapshot: { generatedAt: '2026-01-01T00:00:00Z', repos: [1] }, incidents: { generatedAt: '2026-01-02T00:00:00Z' } };
-  const { output } = runAll('page/collect.js', { staticData });
-  assert.deepEqual(output[0], { generatedAt: '2026-01-02T00:00:00Z', repos: [1], crash: null, incidents: staticData.incidents });
-  assert.deepEqual(runAll('page/collect.js', { staticData: { crash: { generatedAt: 't' } } }).output[0].repos, [], 'no PR panel');
+test('collect: merges the saved panel rows; newest generatedAt wins', () => {
+  const input = [
+    { panel: 'prs', data: { generatedAt: '2026-01-01T00:00:00Z', repos: [1] }, generated_at: '2026-01-01T00:00:00Z' },
+    { panel: 'incidents', data: { generatedAt: '2026-01-02T00:00:00Z' }, generated_at: '2026-01-02T00:00:00Z' },
+  ];
+  const { output } = runAll('page/collect.js', { input });
+  assert.deepEqual(output[0], { generatedAt: '2026-01-02T00:00:00Z', repos: [1], crash: null, incidents: input[1].data });
+  const crashOnly = runAll('page/collect.js', { input: [{ panel: 'crash', data: { generatedAt: 't' } }] });
+  assert.deepEqual(crashOnly.output[0].repos, [], 'no PR panel');
+  assert.deepEqual(crashOnly.staticData, {}, 'static data is not used');
+});
+
+test('collect: a failed load (error item without panel) gives empty data', () => {
+  const { output } = runAll('page/collect.js', { input: [{ error: { message: 'connection refused' } }] });
+  assert.deepEqual({ ...output[0], generatedAt: undefined }, { generatedAt: undefined, repos: [], crash: null, incidents: null });
+});
+
+test('render page: injects the saved rows; a failed load gives null data', () => {
+  const code = buildWorkflow(exampleConfig).nodes.find((n) => n.name === 'Render page').parameters.jsCode;
+  const render = (input) => {
+    const items = input.map((json) => ({ json }));
+    const out = vm.runInNewContext(`(function(){\n${code}\n})()`, { $input: { all: () => items }, $getWorkflowStaticData: () => ({}) });
+    return /let DATA = (.*?);\n/.exec(out[0].json.html)[1];
+  };
+  const rows = [{ panel: 'prs', data: { generatedAt: '2026-01-01T00:00:00Z', repos: [] } }, { panel: 'crash', data: { generatedAt: '2026-01-03T00:00:00Z', apps: [] } }];
+  const data = JSON.parse(render(rows));
+  assert.equal(data.generatedAt, '2026-01-03T00:00:00Z');
+  assert.deepEqual(data.crash, rows[1].data);
+  assert.equal(render([{ error: { message: 'down' } }]), 'null');
+  assert.equal(render([]), 'null');
+});
+
+test('Postgres queries: schema first, one parameter, no data in SQL text', () => {
+  const wf = buildWorkflow(exampleConfig);
+  const schema = readFileSync(new URL('../db/schema.sql', import.meta.url), 'utf8').trim();
+  assert.ok(!JSON.stringify(wf).includes('__SCHEMA__'));
+  const pg = wf.nodes.filter((n) => n.type === 'n8n-nodes-base.postgres');
+  assert.deepEqual(pg.map((n) => n.name).sort(), ['Load page data', 'Load snapshots', 'Store Crashlytics', 'Store PRs', 'Store incidents']);
+  for (const n of pg) {
+    const q = n.parameters.query;
+    assert.ok(q.startsWith(schema), `${n.name} starts with the schema`);
+    assert.ok(!q.includes('{{'), `${n.name} has no expression in the SQL`);
+    assert.equal(n.onError, 'continueRegularOutput');
+    assert.equal(n.alwaysOutputData, true);
+    if (n.name.startsWith('Store')) {
+      assert.ok(/\$1/.test(q.slice(schema.length)), `${n.name} uses $1`);
+      assert.ok(!/\$[2-9]/.test(q), `${n.name} uses only $1`);
+      assert.equal(n.parameters.options.queryReplacement, '={{ [JSON.stringify($json)] }}');
+    }
+  }
 });

@@ -1,5 +1,5 @@
-// Turns the Crashlytics report responses into one summary per app, saves it in static data (`crash`)
-// and returns it.
+// Turns the Crashlytics report responses into one summary per app and returns it.
+// The Store Crashlytics node saves it in Postgres.
 // The response shape is { groups: [{ issue?, metrics: [{ ...counts }] }] }; parsing is defensive on purpose.
 const metricsOf = (g) => (Array.isArray(g?.metrics) ? g.metrics[0] : g?.metrics) ?? g ?? {};
 const num = (v) => (v === undefined || v === null || v === '' ? null : Number(v));
@@ -13,7 +13,7 @@ responses.forEach((item, i) => {
   const cfg = cfgs[i];
   if (!cfg) return;
   const a = (apps[cfg.appId] ??= {
-    label: cfg.label, console: cfg.console, days: cfg.days, crashFreeMin: cfg.crashFreeMin, anrMax: cfg.anrMax, anrTracked: cfg.anr,
+    appId: cfg.appId, label: cfg.label, console: cfg.console, days: cfg.days, crashFreeMin: cfg.crashFreeMin, anrMax: cfg.anrMax, anrTracked: cfg.anr,
     top: [], fresh: [], errors: [], versions: [], versionsAnr: [],
   });
   const res = item.json;
@@ -80,5 +80,4 @@ const list = Object.values(apps).map(({ versions, versionsAnr, ...a }) => {
 });
 
 const crash = { generatedAt: new Date().toISOString(), apps: list };
-$getWorkflowStaticData('global').crash = crash;
 return [{ json: crash }];

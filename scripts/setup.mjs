@@ -6,12 +6,14 @@
 // 1. Finds n8n, or starts it with Docker (docker-compose.yml). Installs and starts Docker if necessary
 //    (scripts/preflight.mjs), and finds a free port.
 // 2. Guides the user through the n8n owner account and the API key, and saves the key in .env (git-ignored).
-// 3. Asks which panels to show. Each panel asks its own questions (panels/<name>/setup.mjs) and creates its
+// 3. Starts Postgres next to n8n (docker-compose.yml) and creates its n8n credential. The password is in .env.
+// 4. Asks which panels to show. Each panel asks its own questions (panels/<name>/setup.mjs) and creates its
 //    n8n credential. Tokens and keys go straight into n8n; this script does not save them anywhere.
-// 4. Writes config.json, creates or updates the workflow in n8n and publishes it.
+// 5. Writes config.json, creates or updates the workflow in n8n and publishes it.
 // You can run it again at any time: earlier answers are the defaults.
 import { readFileSync, writeFileSync, existsSync, copyFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { randomBytes } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { buildWorkflow, PANELS } from './build.mjs';
 import { ROOT, n8nEnv, n8nApi, writeDotEnv, readDotEnv, listCredentials, createCredential, deployWorkflow } from './n8n.mjs';
@@ -55,8 +57,13 @@ async function main() {
   const api = n8nApi({ url, apiKey });
   const credentials = await listCredentials(api);
 
-  // 3. Panels
-  title('3. Panels');
+  // 3. Database
+  title('3. Database');
+  const previousCredentials = previous?.credentials ?? {};
+  const dbCredential = await databaseStep(url, api, credentials, previousCredentials.postgres ?? example.credentials.postgres);
+
+  // 4. Panels
+  title('4. Panels');
   const names = Object.keys(PANELS);
   const enabled = [];
   for (const name of names) {
@@ -69,6 +76,7 @@ async function main() {
     : { n8n: example.n8n, credentials: {}, page: example.page };
   config.page = { ...config.page, panels: enabled };
   config.credentials ??= {};
+  config.credentials.postgres = dbCredential;
 
   const ctx = { ...p, url, credential: credentialStep(api, credentials), http, title };
   for (const name of enabled) {
@@ -84,7 +92,7 @@ async function main() {
   }
 
   // 4. Config and workflow
-  title('4. Workflow');
+  title('5. Workflow');
   if (previous) copyFileSync(CONFIG_FILE, CONFIG_FILE + '.bak');
   writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2) + '\n');
   say(`Saved config.json${previous ? ' (the earlier version is config.json.bak)' : ''}.`);
@@ -101,7 +109,7 @@ async function main() {
   say(`Published "${wf.name}": ${url}/workflow/${workflowId}`);
 
   // 5. First fetch
-  title('5. First fetch');
+  title('6. First fetch');
   const page = `${url}/webhook/${config.n8n.webhookPath}`;
   // n8n registers the webhooks a moment after the publish.
   for (let i = 0; i < 15 && (await fetch(page).then((r) => r.status, () => 0)) === 404; i++) await new Promise((r) => setTimeout(r, 1000));
@@ -148,6 +156,7 @@ async function startN8n(url) {
   }
   url = `${u.protocol}//${u.hostname}:${port}`;
 
+  ensurePostgresPassword();
   const tz = readDotEnv().TZ || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   writeDotEnv({ TZ: tz, N8N_PORT: port });
   say(`Time zone for the schedule: ${tz} (TZ in .env).`);
@@ -165,6 +174,49 @@ async function startN8n(url) {
   }
   say(compose('logs', '--tail', '20', 'n8n').out);
   throw new Error('n8n did not start in 3 minutes. The last lines of its log are above. Run `docker compose logs n8n` for all of it.');
+}
+
+/** The Postgres password is in .env (git-ignored). docker-compose.yml needs it. Generates one if it is missing. */
+function ensurePostgresPassword() {
+  const current = readDotEnv().POSTGRES_PASSWORD;
+  if (current) return current;
+  const password = randomBytes(24).toString('hex');
+  writeDotEnv({ POSTGRES_PASSWORD: password });
+  say('Generated a password for the database. It is saved in .env (git-ignored).');
+  return password;
+}
+
+/**
+ * Starts Postgres with the n8n of docker-compose.yml and uses an n8n credential for it.
+ * Returns the credential reference ({ name, id }). The n8n of this compose project reaches Postgres at host `postgres`.
+ */
+async function databaseStep(url, api, credentials, current) {
+  const password = ensurePostgresPassword();
+  const compose = (...args) => run('docker', ['compose', ...args], { cwd: ROOT });
+  const managed = compose('ps', '-q', 'n8n').out.trim() !== '';
+  let host = 'postgres';
+  let port = 5432;
+  if (managed) {
+    say('Starting Postgres next to n8n. n8n restarts only if its settings changed.');
+    if (!run('docker', ['compose', 'up', '-d'], { cwd: ROOT, stdio: 'inherit', timeout: 0 }).ok) {
+      throw new Error('`docker compose up -d` failed. Read the message above. Then run `npm run setup` again.');
+    }
+    for (let i = 0; i < 30 && !compose('exec', '-T', 'postgres', 'pg_isready', '-U', 'morning_deck').ok; i++) {
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+    for (let i = 0; i < 90 && !(await healthy(url)); i++) await new Promise((r) => setTimeout(r, 2000));
+  } else {
+    say('This n8n does not run from docker-compose.yml here. Use a Postgres that this n8n can reach.');
+    host = await ask('Postgres host', 'postgres');
+    port = Number(await ask('Postgres port', '5432'));
+  }
+  const { ref } = await credentialStep(api, credentials)({
+    type: 'postgres',
+    defaultName: 'Morning Deck DB',
+    current,
+    collect: async () => ({ host, port, database: 'morning_deck', user: 'morning_deck', password, ssl: 'disable' }),
+  });
+  return ref;
 }
 
 async function apiKeyFor(url, current) {

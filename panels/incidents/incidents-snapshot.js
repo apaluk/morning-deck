@@ -1,5 +1,5 @@
 // Builds the Incidents card data from a Jira Service Management queue (config.json → incidents),
-// saves it in static data (`incidents`) and returns it.
+// and returns it. The Store incidents node saves it in Postgres.
 //   mine       = assigned to me, sorted by time to resolution (least time left first)
 //   unassigned = no assignee, same order
 //   others     = only counted (per person in the tooltip)
@@ -57,5 +57,4 @@ const incidents = {
   othersByPerson: byPerson,
   errors,
 };
-$getWorkflowStaticData('global').incidents = incidents;
 return [{ json: incidents }];

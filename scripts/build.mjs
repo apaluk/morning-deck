@@ -5,7 +5,8 @@
 //
 // - workflow/template.json holds the nodes and connections. Values from the config are written
 //   as %%path.to.value%% and Code nodes point to their source with "@file:<path>".
-// - Code sources use `__CONFIG__`, replaced with the config (without credentials).
+// - Code sources use `__CONFIG__`, replaced with the config (without credentials). SQL files use `__SCHEMA__`,
+//   replaced with db/schema.sql.
 // - Credentials are written as "@credential:<key>" and resolved from config.credentials (a name, or { name, id }).
 // - The page is assembled from page/ and the panels listed in config.page.panels, then inlined into
 //   page/render-page.js as `__TEMPLATE__`.
@@ -62,6 +63,7 @@ export function buildWorkflow(config) {
       if (value.startsWith('@file:')) {
         const file = value.slice('@file:'.length);
         let code = read(file).replace('__CONFIG__', () => configJson);
+        if (code.includes('__SCHEMA__')) code = code.replace('__SCHEMA__', () => read('db/schema.sql').trim());
         if (code.includes('__TEMPLATE__')) code = code.replace('__TEMPLATE__', () => JSON.stringify(buildPage(config)));
         return code;
       }
@@ -80,10 +82,10 @@ export function buildWorkflow(config) {
   return fill(selectPanels(JSON.parse(read('workflow/template.json')), enabledPanels(config)));
 }
 
-// Keeps the nodes of the enabled panels and chains them: triggers → panel 1 → panel 2 → … → Collect snapshots.
-// Nodes that are in no panel.json (triggers, page, Collect snapshots) are always kept.
+// Keeps the nodes of the enabled panels and chains them: triggers → panel 1 → panel 2 → … → Load snapshots (→ Collect snapshots).
+// Nodes that are in no panel.json (triggers, page, Load snapshots, Collect snapshots) are always kept.
 const TRIGGERS = ['Every hour', 'Refresh webhook'];
-const COLLECT = 'Collect snapshots';
+const COLLECT = 'Load snapshots';
 function selectPanels(template, panels) {
   const dropped = new Set(Object.entries(PANELS).filter(([p]) => !panels.includes(p)).flatMap(([, m]) => m.nodes));
   const keep = (name) => !dropped.has(name);
