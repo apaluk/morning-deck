@@ -6,11 +6,12 @@
     "jira": "jiraSoftwareCloudApi"
   },
   "entry": "Get incident queue",
-  "exit": "Incidents snapshot",
+  "exit": "Store incidents",
   "nodes": [
     "Get incident queue",
     "Get Jira user",
     "Search incidents",
-    "Incidents snapshot"
+    "Incidents snapshot",
+    "Store incidents"
   ]
 }

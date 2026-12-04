@@ -7,7 +7,8 @@
   "credentials": {
     "azureDevOps": "Azure DevOps",
     "google": "Crashlytics viewer",
-    "jira": "Jira"
+    "jira": "Jira",
+    "postgres": "Morning Deck DB"
   },
   "page": {
     "title": "Morning Deck",

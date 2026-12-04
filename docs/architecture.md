@@ -7,24 +7,46 @@ Every hour ──────┐
 POST …/refresh ──┴► PRs: Config ► List active PRs ► Flatten PRs ► Get threads ► Count comments
                       ► Get iterations ► Last push ► Get builds ► Get policies ► Build status
                       ► Has failed build? ─yes► Get timeline ► Failed step ─┐
-                                          └no──────────────────────────────┴► All PRs ► Save snapshot
+                                          └no──────────────────────────────┴► All PRs ► Save snapshot ► Store PRs
                  ► Crashlytics: Crashlytics config ► Get Crashlytics report ► Latest release issues
-                      ► Get latest issues ► Crashlytics snapshot
-                 ► Incidents: Get incident queue ► Get Jira user ► Search incidents ► Incidents snapshot
-                 ► Collect snapshots (the answer of the refresh webhook)
+                      ► Get latest issues ► Crashlytics snapshot ► Store Crashlytics
+                 ► Incidents: Get incident queue ► Get Jira user ► Search incidents ► Incidents snapshot ► Store incidents
+                 ► Load snapshots ► Collect snapshots (the answer of the refresh webhook)
 
-GET  /webhook/<path>         ► Render page ► Respond with HTML
+GET  /webhook/<path>         ► Load page data ► Render page ► Respond with HTML
 POST /webhook/<path>/action  ► Prepare action ► Call DevOps
 ```
 
 - Each panel is described in `panels/<name>/panel.json`: its nodes, its first and last node and its credentials.
   `scripts/build.mjs` keeps only the panels in `page.panels` and connects them one after the other, in that order.
-- The panels run one after the other, but they do not depend on each other. Each last node saves its part in the
-  workflow's static data (`snapshot`, `crash`, `incidents`). *Collect snapshots* (`page/collect.js`) reads them all,
-  and that is the answer of the refresh webhook. *Render page* puts the same data into the page.
+- The panels run one after the other, but they do not depend on each other. Each panel ends with a *Store* node
+  (a Postgres node) that saves the panel data. After the last panel, *Load snapshots* reads all rows and
+  *Collect snapshots* (`page/collect.js`) builds the answer of the refresh webhook. For the page, *Load page data*
+  reads the same rows and *Render page* puts them into the page. Static data is not used.
 - The HTTP nodes continue on errors. A broken credential shows as an error on that card only, and the next panels
   still run.
-- Static data is saved only for production runs. Manual test runs in the n8n editor do not change the page.
+- A broken database does not stop the run. The Postgres nodes continue on errors. If the load fails, the page gets no
+  data and fetches it by itself.
+- Manual test runs in the n8n editor also write to the database, because the *Store* nodes are normal nodes.
+
+## Storage
+
+Postgres runs as the `postgres` service in `docker-compose.yml`. n8n connects with the credential
+`credentials.postgres`, to host `postgres` on the Docker network. The container has no published port.
+
+`db/schema.sql` has the tables. The build puts it at the start of each query, and each statement uses
+`IF NOT EXISTS`. So the tables are created on the first run, with no init step.
+
+| Table | Content |
+|---|---|
+| `panel_state` | One row per panel (`prs`, `crash`, `incidents`): the snapshot as `jsonb` and `generated_at`. Each run replaces the row, so only the latest value stays. The page reads this table. |
+| `crash_metrics` | The history of the Crashlytics rates: crash-free users and sessions, crash rate, ANR rate, users, sessions, and the rates of the latest release. One row per app on each run. |
+
+The *Store Crashlytics* query inserts one row per app into `crash_metrics`. Then it deletes all rows of each app except
+the newest 30 (`row_number() OVER (PARTITION BY app_id ORDER BY recorded_at DESC, id DESC)`).
+
+The *Store* nodes send the snapshot as one parameter (`$1`, with `queryReplacement` set to
+`={{ [JSON.stringify($json)] }}`). The SQL text never contains data.
 
 ## Setup and deploy
 

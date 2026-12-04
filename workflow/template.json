@@ -227,7 +227,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        288,
+        512,
         416
       ]
     },
@@ -252,7 +252,7 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.5,
       "position": [
-        512,
+        736,
         416
       ]
     },
@@ -608,9 +608,115 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        6000,
+        6240,
         100
       ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "@file:panels/prs/store.sql",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify($json)] }}"
+        }
+      },
+      "id": "dcc26d9e-86df-4fe6-91dc-189a01574486",
+      "name": "Store PRs",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        3648,
+        176
+      ],
+      "credentials": {
+        "postgres": "@credential:postgres"
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "@file:panels/crashlytics/store.sql",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify($json)] }}"
+        }
+      },
+      "id": "3d1d54db-e7bf-4e6b-a2df-f665d0119a61",
+      "name": "Store Crashlytics",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        5040,
+        -20
+      ],
+      "credentials": {
+        "postgres": "@credential:postgres"
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "@file:panels/incidents/store.sql",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify($json)] }}"
+        }
+      },
+      "id": "f79765a4-6d66-4f08-a6fd-8fbee570df20",
+      "name": "Store incidents",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        5760,
+        -20
+      ],
+      "credentials": {
+        "postgres": "@credential:postgres"
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "@file:page/load.sql",
+        "options": {}
+      },
+      "id": "39784ddc-0fb4-4548-9fc7-9ef26a229223",
+      "name": "Load snapshots",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        6000,
+        100
+      ],
+      "credentials": {
+        "postgres": "@credential:postgres"
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "@file:page/load.sql",
+        "options": {}
+      },
+      "id": "a893ec0f-1c09-4a1c-9b9e-c3e0979078f6",
+      "name": "Load page data",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        288,
+        416
+      ],
+      "credentials": {
+        "postgres": "@credential:postgres"
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
     }
   ],
   "connections": {
@@ -695,7 +801,7 @@
       "main": [
         [
           {
-            "node": "Render page",
+            "node": "Load page data",
             "type": "main",
             "index": 0
           }
@@ -895,6 +1001,61 @@
           }
         ]
       ]
+    },
+    "Save snapshot": {
+      "main": [
+        [
+          {
+            "node": "Store PRs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Crashlytics snapshot": {
+      "main": [
+        [
+          {
+            "node": "Store Crashlytics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Incidents snapshot": {
+      "main": [
+        [
+          {
+            "node": "Store incidents",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load snapshots": {
+      "main": [
+        [
+          {
+            "node": "Collect snapshots",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load page data": {
+      "main": [
+        [
+          {
+            "node": "Render page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "settings": {
@@ -919,18 +1080,20 @@
         "Get timeline",
         "Failed step",
         "All PRs",
-        "Save snapshot"
+        "Save snapshot",
+        "Store PRs"
       ],
-      "description": "Lists active PRs per repo, adds comments, pushes, builds (and the failed step of my failed builds), caches the snapshot in static data"
+      "description": "Lists active PRs per repo, adds comments, pushes, builds (and the failed step of my failed builds), saves the snapshot in Postgres"
     },
     {
       "id": "2e42b6b5-ab19-4bfa-925c-a62e4ba623ee",
       "name": "Serve dashboard",
       "nodeNames": [
+        "Load page data",
         "Render page",
         "Respond with HTML"
       ],
-      "description": "GET /webhook/%%n8n.webhookPath%% returns the HTML page with the cached snapshot"
+      "description": "GET /webhook/%%n8n.webhookPath%% returns the HTML page with the snapshot saved in Postgres"
     },
     {
       "id": "bdd8312b-f85b-47d5-8c9d-f80a830b8d74",
@@ -949,9 +1112,10 @@
         "Get Crashlytics report",
         "Latest release issues",
         "Get latest issues",
-        "Crashlytics snapshot"
+        "Crashlytics snapshot",
+        "Store Crashlytics"
       ],
-      "description": "Crash-free users/sessions, ANR rate, top and new crashes from the Crashlytics Reports API; cached next to the PR snapshot"
+      "description": "Crash-free users/sessions, ANR rate, top and new crashes from the Crashlytics Reports API; saved in Postgres, with the history of the rates"
     },
     {
       "id": "8f0207ce-e26e-45b0-a193-af3bf93d2d63",
@@ -960,9 +1124,10 @@
         "Get incident queue",
         "Get Jira user",
         "Search incidents",
-        "Incidents snapshot"
+        "Incidents snapshot",
+        "Store incidents"
       ],
-      "description": "Jira Service Management queue: mine, unassigned and others, with time to resolution"
+      "description": "Jira Service Management queue: mine, unassigned and others, with time to resolution; saved in Postgres"
     }
   ]
 }

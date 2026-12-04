@@ -40,7 +40,7 @@ test('splits mine, unassigned and others; sorts by time to resolution', () => {
   assert.equal(d.unassigned[0].sla.breached, true);
   assert.equal(d.mine[0].url, exampleConfig.incidents.jiraUrl + '/browse/A-2');
   assert.equal(d.queueUrl, `${exampleConfig.incidents.jiraUrl}/jira/servicedesk/projects/${exampleConfig.incidents.serviceDesk}/queues/custom/${exampleConfig.incidents.queueId}`);
-  assert.deepEqual(staticData.incidents, d);
+  assert.deepEqual(staticData, {});
 });
 
 test('request errors are listed, not thrown', () => {

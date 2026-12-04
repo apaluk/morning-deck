@@ -6,7 +6,7 @@
     "azureDevOps": "httpBasicAuth"
   },
   "entry": "Config",
-  "exit": "Save snapshot",
+  "exit": "Store PRs",
   "nodes": [
     "Config",
     "List active PRs",
@@ -25,6 +25,7 @@
     "Save snapshot",
     "Action webhook",
     "Prepare action",
-    "Call DevOps"
+    "Call DevOps",
+    "Store PRs"
   ]
 }

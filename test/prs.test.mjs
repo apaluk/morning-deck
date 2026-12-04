@@ -56,13 +56,13 @@ test('to review: only PRs where I am a reviewer without approval; needsMe for ev
   assert.deepEqual(needs, { 1: true, 4: true, 5: true, 6: false });
 });
 
-test('mine is sorted by last push, newest first; static data is saved', () => {
+test('mine is sorted by last push, newest first; nothing is saved in static data', () => {
   const { output, staticData } = snapshot([
     pr({ prId: 1, lastPushAt: '2026-01-01T00:00:00Z' }),
     pr({ prId: 2, lastPushAt: '2026-01-03T00:00:00Z' }),
   ]);
   assert.deepEqual(output[0].repos[0].mine.map((p) => p.prId), [2, 1]);
-  assert.deepEqual(staticData.snapshot, output[0]);
+  assert.deepEqual(staticData, {});
   assert.equal(output[0].repos[0].buildDefinitionId, 7, 'most common pipeline');
 });
 

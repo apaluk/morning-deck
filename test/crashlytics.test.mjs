@@ -51,7 +51,8 @@ test('crash snapshot: rates, latest release and issue lists', () => {
   assert.equal(a.issuesVersion, '2.0.0 (200)');
   assert.deepEqual(a.top, [{ id: 'abc', title: 'Crash in Foo', subtitle: 'NullPointerException', users: 3, events: 4, url: 'https://console/abc' }]);
   assert.deepEqual(a.fresh, []);
-  assert.deepEqual(staticData.crash, output[0]);
+  assert.deepEqual(staticData, {});
+  assert.equal(a.appId, exampleConfig.crashlytics.apps[0].appId);
 });
 
 test('crash snapshot: request errors are listed, not thrown', () => {

@@ -6,12 +6,13 @@
     "google": "googleApi"
   },
   "entry": "Crashlytics config",
-  "exit": "Crashlytics snapshot",
+  "exit": "Store Crashlytics",
   "nodes": [
     "Crashlytics config",
     "Get Crashlytics report",
     "Latest release issues",
     "Get latest issues",
-    "Crashlytics snapshot"
+    "Crashlytics snapshot",
+    "Store Crashlytics"
   ]
 }

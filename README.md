@@ -14,13 +14,13 @@ Each panel is collapsed by default and shows a one-line summary. Panels are inde
 
 ## How it works
 
-n8n fetches the data every hour (and when you press **Refresh**), saves it in the workflow's static data, and serves the
+n8n fetches the data every hour (and when you press **Refresh**), saves it in a Postgres database, and serves the
 page from a webhook. Opening the page does not call any API, so it loads at once. Data older than 10 minutes is
 refreshed automatically when you open the page.
 
 ```
-Every hour / POST …/refresh ─► PRs ─► Crashlytics ─► Incidents ─► saved snapshot
-GET  /webhook/morning-deck  ─► page with the saved snapshot
+Every hour / POST …/refresh ─► PRs ─► Crashlytics ─► Incidents ─► saved in Postgres
+GET  /webhook/morning-deck  ─► page with the data from Postgres
 POST …/action              ─► Rerun / Rebuild / Run build in Azure DevOps
 ```
 
@@ -36,12 +36,13 @@ npm run setup
 
 The setup wizard:
 
-1. Starts n8n in Docker on http://localhost:5678, if it does not run yet. If Docker is missing, it installs
+1. Starts n8n and Postgres in Docker. n8n runs at http://localhost:5678, if it does not run yet. If Docker is missing, it installs
    [Docker Desktop](https://www.docker.com/products/docker-desktop/) (Homebrew or winget) or shows the steps.
 2. Opens n8n in the browser and guides you through the owner account and the API key. It saves the key in `.env`.
-3. Asks which panels you want. For each panel, it creates the n8n credential from your token or key and finds the
+3. Starts Postgres next to n8n and creates the n8n credential for it. It writes the database password to `.env`.
+4. Asks which panels you want. For each panel, it creates the n8n credential from your token or key and finds the
    values it can (repos, service desks, queues, SLA field).
-4. Writes `config.json`, creates the workflow in n8n, publishes it and opens the page.
+5. Writes `config.json`, creates the workflow in n8n, publishes it and opens the page.
 
 Tokens and keys go straight into n8n. The wizard does not save them in a file. You can run it again at any time;
 your earlier answers are the defaults. [docs/setup.md](docs/setup.md) tells what to prepare for each panel, and how to
@@ -53,7 +54,7 @@ set up without the wizard.
 npm test          # rules of each panel, with fixture data
 npm run preview   # dist/preview.html: the page with demo data, no n8n needed
 npm run build     # dist/morning-deck.workflow.json for n8n
-npm run setup     # setup wizard: n8n, API key, panels, credentials, config.json, workflow
+npm run setup     # setup wizard: n8n, API key, database, panels, credentials, config.json, workflow
 npm run deploy    # build and write it into your n8n workflow, then publish (needs .env)
 ```
 
@@ -65,10 +66,11 @@ npm run deploy    # build and write it into your n8n workflow, then publish (nee
 
 ```
 config.example.json   settings: repos, apps, queue, thresholds, credential names
+db/schema.sql         the Postgres tables (created on the first run)
 workflow/template.json n8n nodes and connections, with %%config%% and @file: placeholders
 panels/<name>/        one folder per panel: panel.json (nodes, credentials), setup.mjs (wizard questions),
-                      n8n Code node sources, card.html, panel.css, panel.js
-page/                 page core: index.html, core.css, core.js, boot.js, render-page.js, collect.js
+                      n8n Code node sources, store.sql, card.html, panel.css, panel.js
+page/                 page core: index.html, core.css, core.js, boot.js, render-page.js, collect.js, load.sql
 scripts/setup.mjs     setup wizard
 scripts/preflight.mjs Docker check, install and start for the wizard
 scripts/build.mjs     config + sources → dist/morning-deck.workflow.json
@@ -81,6 +83,7 @@ docs/                 setup, architecture, adding a panel
 ## Security notes
 
 - API tokens and keys stay in n8n credentials. They are never in this repo or in the build output.
-- `config.json` holds your logins and project names. `.env` holds the n8n API key. Both are in `.gitignore`.
+- `config.json` holds your logins and project names. `.env` holds the n8n API key and the database password. Both are in `.gitignore`.
+- Postgres has no published port. Only n8n reaches it, on the Docker network.
 - n8n serves the page without login. Keep n8n bound to `127.0.0.1` (as in `docker-compose.yml`).
   Anyone who can reach the webhook can see the data and use the build buttons.

@@ -61,11 +61,15 @@ npm run setup
      computer.
    - On **Settings → n8n API**, create an API key with the expiration **No expiration**, and paste it. The input is
      hidden. The key is saved in `.env`.
-3. **Panels.** Answer `y` or `n` for each panel. For each panel that you select:
+3. **Database.** The wizard starts Postgres next to n8n with `docker compose up -d`. n8n restarts only if its settings
+   changed. If `.env` has no `POSTGRES_PASSWORD`, the wizard generates one and saves it there. Then it creates the n8n
+   credential for Postgres, or uses one that you already have. If your n8n does not run from `docker-compose.yml`, the
+   wizard asks for the host and port of a Postgres that n8n can reach.
+4. **Panels.** Answer `y` or `n` for each panel. For each panel that you select:
    - Select an n8n credential that you already have, or create a new one. To create one, paste the token or the path
      to the key file. The wizard checks the token where it can.
    - Answer the panel questions. When the wizard has the token, it shows lists to select from.
-4. **Workflow.** The wizard writes `config.json` and keeps the earlier version as `config.json.bak`. Then it creates
+5. **Workflow.** The wizard writes `config.json` and keeps the earlier version as `config.json.bak`. Then it creates
    the workflow in n8n (or replaces the one in `.env`), publishes it and fetches the data once.
 
 At the end it shows the page URL: `http://localhost:5678/webhook/morning-deck`.
@@ -82,7 +86,7 @@ The wizard writes these values. You can also edit them by hand. Start from `conf
 | `n8n.workflowName` | Name of the workflow in n8n. |
 | `n8n.webhookPath` | Page URL: `<n8n URL>/webhook/<webhookPath>`. |
 | `n8n.schedule` | Cron expression for the automatic fetch. The default is every hour. |
-| `credentials.*` | The n8n credentials: a name, or `{ "name": …, "id": … }`. The ID is in the credential URL in n8n. |
+| `credentials.*` | The n8n credentials (also `postgres`, the database): a name, or `{ "name": …, "id": … }`. The ID is in the credential URL in n8n. |
 | `page.panels` | Panels on the page, in order. A panel that is not in this list has no nodes in the workflow. |
 | `page.staleMinutes` | The page refreshes itself when the data is older than this. |
 | `page.defaultBranches` | PRs into these branches do not show a target-branch tag. |
@@ -100,11 +104,13 @@ The wizard writes these values. You can also edit them by hand. Start from `conf
 | `N8N_URL` | The n8n URL. Default `http://localhost:5678`. |
 | `N8N_API_KEY` | The n8n API key, for `npm run setup` and `npm run deploy`. |
 | `N8N_WORKFLOW_ID` | The workflow that `npm run deploy` replaces. Empty: deploy creates a new workflow. |
+| `POSTGRES_PASSWORD` | The password of the Postgres container. The wizard generates it. `docker compose` needs it to start. |
 | `TZ`, `N8N_PORT`, `N8N_VERSION` | For `docker-compose.yml`: time zone, port and n8n image version. |
 
 ## Setup without the wizard
 
-1. Start n8n: `docker compose up -d`. Create the owner account in the browser.
+1. Put a password in `.env` as `POSTGRES_PASSWORD`. Start n8n and Postgres: `docker compose up -d`. Create the owner
+   account in the browser.
 2. Copy `config.example.json` to `config.json` and fill it in.
 3. In n8n, create the credentials (**Overview → Credentials → Create credential**) with the names from
    `config.json → credentials`:
@@ -112,6 +118,8 @@ The wizard writes these values. You can also edit them by hand. Start from `conf
    - Crashlytics: type **Google Service Account API**. Paste `client_email` and `private_key` from the key file, turn on
      **Set up for use in HTTP Request node**, and set the scope to `https://www.googleapis.com/auth/cloud-platform`.
    - Jira: type **Jira SW Cloud API**, with your email, the API token and the site URL.
+   - Database: type **Postgres**. Host `postgres`, port `5432`, database `morning_deck`, user `morning_deck`, the password
+     from `.env`, SSL `disable`.
 4. Either:
    - create an API key (**Settings → n8n API**), put it in `.env` as `N8N_API_KEY`, and run `npm run deploy`; or
    - run `npm run build`, import `dist/morning-deck.workflow.json` (**Workflows → ⋯ → Import from File**), select the
@@ -132,6 +140,8 @@ Warning: the deploy replaces all nodes. Changes that you made in the n8n editor 
 | Page returns 404 "webhook is not registered" | The workflow is not published. |
 | A card shows "⚠ errors" | Hover over it, or open the card. Usually a credential is wrong or has too few rights. |
 | The PR card shows "404" or "203" for a repo | Wrong Azure DevOps token, or the token has no access to that repo. |
+| The page or the refresh has no data, and the Postgres nodes show errors | The `postgres` credential is wrong, or the container does not run. Run `docker compose ps`, and check the credential in n8n. |
+| `docker compose up` says `POSTGRES_PASSWORD` is not set | Put a password in `.env`, or run `npm run setup`. |
 | Crashlytics says it needs a quota project | The service account does not have **Service Usage Consumer**. |
 | The wizard says Docker has no permission (Linux) | Run `sudo usermod -aG docker $USER`, sign out and sign in again. |
 | The wizard says n8n did not start in 3 minutes | Read the log lines that it shows, or run `docker compose logs n8n`. |
