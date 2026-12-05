@@ -14,7 +14,7 @@ responses.forEach((item, i) => {
   if (!cfg) return;
   const a = (apps[cfg.appId] ??= {
     appId: cfg.appId, label: cfg.label, console: cfg.console, days: cfg.days, crashFreeMin: cfg.crashFreeMin, anrMax: cfg.anrMax, anrTracked: cfg.anr,
-    top: [], fresh: [], errors: [], versions: [], versionsAnr: [],
+    top: [], fresh: [], topAll: [], errors: [], versions: [], versionsAnr: [],
   });
   const res = item.json;
   if (res.error || !res.groups && res.code) {
@@ -47,6 +47,10 @@ responses.forEach((item, i) => {
         url: is.uri ?? (is.id ? cfg.console + '/issues/' + is.id : cfg.console),
       };
     });
+    if (cfg.key === 'topAll') {
+      a.topAll = list;
+      return;
+    }
     if (cfg.key === 'top') a.top = list;
     else a.fresh = list;
     a.issuesVersion = cfg.issuesVersion ?? null;

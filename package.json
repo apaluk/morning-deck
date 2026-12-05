@@ -12,6 +12,7 @@
     "build": "node scripts/build.mjs",
     "test": "node --test test/*.test.mjs",
     "preview": "node scripts/preview.mjs",
-    "deploy": "node scripts/deploy.mjs"
+    "deploy": "node scripts/deploy.mjs",
+    "grafana": "node scripts/grafana.mjs"
   }
 }

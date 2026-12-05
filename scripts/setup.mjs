@@ -7,6 +7,7 @@
 //    (scripts/preflight.mjs), and finds a free port.
 // 2. Guides the user through the n8n owner account and the API key, and saves the key in .env (git-ignored).
 // 3. Starts Postgres next to n8n (docker-compose.yml) and creates its n8n credential. The password is in .env.
+//    Optional: starts Grafana with a dashboard of the same data (profile "grafana" of docker-compose.yml).
 // 4. Asks which panels to show. Each panel asks its own questions (panels/<name>/setup.mjs) and creates its
 //    n8n credential. Tokens and keys go straight into n8n; this script does not save them anywhere.
 // 5. Writes config.json, creates or updates the workflow in n8n and publishes it.
@@ -61,6 +62,7 @@ async function main() {
   title('3. Database');
   const previousCredentials = previous?.credentials ?? {};
   const dbCredential = await databaseStep(url, api, credentials, previousCredentials.postgres ?? example.credentials.postgres);
+  await grafanaStep();
 
   // 4. Panels
   title('4. Panels');
@@ -217,6 +219,40 @@ async function databaseStep(url, api, credentials, current) {
     collect: async () => ({ host, port, database: 'morning_deck', user: 'morning_deck', password, ssl: 'disable' }),
   });
   return ref;
+}
+
+/**
+ * Grafana shows the database in a dashboard (grafana/). It needs the Postgres of docker-compose.yml.
+ * Turns on the compose profile "grafana" in .env and generates its passwords there.
+ */
+async function grafanaStep() {
+  const compose = (...args) => run('docker', ['compose', ...args], { cwd: ROOT });
+  if (!compose('ps', '-q', 'postgres').out.trim()) {
+    say('Grafana needs the Postgres of docker-compose.yml. It does not run here, so Grafana is skipped.');
+    return;
+  }
+  const env = readDotEnv();
+  const profiles = (env.COMPOSE_PROFILES ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  const on = profiles.includes('grafana');
+  if (!(await yes('Start Grafana with a dashboard of this data (http://localhost:3000)?', on))) {
+    if (on) {
+      writeDotEnv({ COMPOSE_PROFILES: profiles.filter((s) => s !== 'grafana').join(',') });
+      compose('stop', 'grafana');
+      say('Grafana is turned off. Its data stays in the Docker volume.');
+    }
+    return;
+  }
+  writeDotEnv({
+    COMPOSE_PROFILES: [...new Set([...profiles, 'grafana'])].join(','),
+    GRAFANA_DB_PASSWORD: env.GRAFANA_DB_PASSWORD || randomBytes(24).toString('hex'),
+    GRAFANA_ADMIN_PASSWORD: env.GRAFANA_ADMIN_PASSWORD || randomBytes(12).toString('hex'),
+  });
+  say('Starting Grafana. The first start downloads the image and can take some minutes.');
+  if (!run('docker', ['compose', 'up', '-d', 'grafana'], { cwd: ROOT, stdio: 'inherit', timeout: 0 }).ok) {
+    throw new Error('`docker compose up -d grafana` failed. Read the message above. Then run `npm run setup` again.');
+  }
+  const port = readDotEnv().GRAFANA_PORT || '3000';
+  say(`Grafana runs at http://localhost:${port}. User: admin. The password is GRAFANA_ADMIN_PASSWORD in .env.`);
 }
 
 async function apiKeyFor(url, current) {

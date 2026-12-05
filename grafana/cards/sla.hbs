@@ -1,0 +1,13 @@
+<div class="mdk sla {{mode}}">
+{{#with (first data)}}
+<div class="sla-h">{{queue}} · {{unassigned}} unassigned · {{mine_ip}} mine in progress · {{others}} with other people</div>
+{{/with}}
+{{#each (top4 data)}}
+<div class="sla-row">
+<a class="key" href="{{url}}" target="_blank" rel="noopener">{{key}}</a>
+<span class="one">{{title}}</span>
+<span class="left {{state}}">{{time_left}}</span>
+</div>
+{{/each}}
+{{#if (moreThan4 data)}}<div class="more muted">+{{moreThan4 data}} more in Incident details</div>{{/if}}
+</div>

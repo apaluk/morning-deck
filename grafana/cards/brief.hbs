@@ -1,0 +1,16 @@
+<div class="mdk brief {{mode}}">
+<div class="brief-h">
+<div class="brief-top"><span class="muted">{{today}}</span><span class="refresh" title="Refresh the board">↻ Refresh</span></div>
+<div class="hello">{{greeting}}<br>{{things (lookup (first data) "total")}}</div>
+</div>
+{{#each data}}
+<div class="todo {{tone}}">
+<span class="ico {{tone}}">{{icon}}</span>
+<div>
+{{#if url}}<a class="todo-t" href="{{url}}" target="_blank" rel="noopener">{{title}}</a>{{else}}<div class="todo-t">{{title}}</div>{{/if}}
+<div class="todo-s one">{{sub}}</div>
+</div>
+</div>
+{{/each}}
+{{#if (notShown data)}}<div class="brief-more">+{{notShown data}} more, less urgent</div>{{/if}}
+</div>

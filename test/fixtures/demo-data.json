@@ -265,6 +265,29 @@
             "events": 3,
             "url": "#"
           }
+        ],
+        "topAll": [
+          {
+            "title": "MapView.onDetachedFromWindow",
+            "subtitle": "java.lang.IllegalStateException - View not attached",
+            "users": 41,
+            "events": 57,
+            "url": "#"
+          },
+          {
+            "title": "RouteCache.load",
+            "subtitle": "java.io.IOException - Cache file is corrupt",
+            "users": 23,
+            "events": 30,
+            "url": "#"
+          },
+          {
+            "title": "TollService.parse",
+            "subtitle": "kotlinx.serialization.SerializationException",
+            "users": 9,
+            "events": 11,
+            "url": "#"
+          }
         ]
       }
     ]
