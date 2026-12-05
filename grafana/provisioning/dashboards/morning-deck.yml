@@ -1,0 +1,11 @@
+# Loads the dashboards in grafana/dashboards. Edit the JSON files, not the dashboard in the Grafana UI:
+# Grafana does not save UI changes to provisioned dashboards.
+apiVersion: 1
+providers:
+  - name: morning-deck
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 30
+    options:
+      path: /var/lib/grafana/dashboards

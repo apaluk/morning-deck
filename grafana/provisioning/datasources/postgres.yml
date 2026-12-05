@@ -1,0 +1,20 @@
+# The Morning Deck database, read-only (role grafana_ro, db/grafana.sql). The password comes from the container
+# environment (GRAFANA_DB_PASSWORD in .env).
+apiVersion: 1
+datasources:
+  - name: Morning Deck DB
+    uid: morning-deck-pg
+    type: grafana-postgresql-datasource
+    access: proxy
+    url: postgres:5432
+    user: grafana_ro
+    isDefault: true
+    editable: false
+    jsonData:
+      database: morning_deck
+      sslmode: disable
+      postgresVersion: 1600
+      timescaledb: false
+      maxOpenConns: 5
+    secureJsonData:
+      password: $GRAFANA_DB_PASSWORD

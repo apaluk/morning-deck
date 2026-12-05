@@ -1,0 +1,188 @@
+-- Read-only access for Grafana. The grafana-init service of docker-compose.yml runs this file after db/schema.sql,
+-- each time Grafana starts. Every statement is idempotent.
+-- psql variable: grafana_password (from GRAFANA_DB_PASSWORD in .env).
+
+-- The role. ALTER keeps the password the same as in .env.
+SELECT 'CREATE ROLE grafana_ro LOGIN' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'grafana_ro') \gexec
+ALTER ROLE grafana_ro WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD :'grafana_password';
+ALTER ROLE grafana_ro SET default_transaction_read_only = on;
+
+-- A JSON array, or an empty array for null and other types. jsonb_array_elements fails on a scalar.
+CREATE OR REPLACE FUNCTION grafana_array(j jsonb) RETURNS jsonb LANGUAGE sql IMMUTABLE AS
+$$ SELECT CASE WHEN jsonb_typeof(j) = 'array' THEN j ELSE '[]'::jsonb END $$;
+
+-- Views turn the panel snapshots (panel_state.data) into plain columns. Grafana reads only the views and crash_metrics.
+-- A changed view is dropped and created again, because CREATE OR REPLACE VIEW cannot remove or rename columns.
+DROP VIEW IF EXISTS grafana_prs, grafana_incidents, grafana_incident_queue, grafana_incident_others, grafana_crash_apps, grafana_crash_issues, grafana_errors, grafana_updates;
+
+-- One row per pull request: list 'mine' or 'review'.
+CREATE VIEW grafana_prs AS
+SELECT r->>'label' AS repo,
+       l.list,
+       (p->>'prId')::int AS pr_id,
+       p->>'title' AS title,
+       p->>'url' AS url,
+       p->>'author' AS author,
+       COALESCE((p->>'isDraft')::boolean, false) AS is_draft,
+       COALESCE((p->>'hasConflicts')::boolean, false) AS has_conflicts,
+       p->>'targetBranch' AS target_branch,
+       COALESCE(p->'build'->>'state', 'none') AS build_state,
+       p->'build'->>'failedStep' AS failed_step,
+       p->'build'->>'url' AS build_url,
+       (p->'comments'->>'unresolved')::int AS unresolved_comments,
+       (p->'comments'->>'total')::int AS comments,
+       (SELECT count(*) FROM jsonb_array_elements(grafana_array(p->'reviewers')) v
+         WHERE (v->>'vote')::int >= 5 AND NOT COALESCE((v->>'isGroup')::boolean, false))::int AS approvals,
+       (SELECT string_agg(CASE (v->>'vote')::int WHEN 10 THEN '✓ ' WHEN 5 THEN '✓ ' WHEN -5 THEN '⏳ ' WHEN -10 THEN '✗ ' END
+                          || (v->>'name'), ', ' ORDER BY (v->>'vote')::int DESC)
+          FROM jsonb_array_elements(grafana_array(p->'reviewers')) v
+         WHERE (v->>'vote')::int <> 0 AND NOT COALESCE((v->>'isGroup')::boolean, false)) AS reviewers,
+       (SELECT COALESCE(jsonb_agg(jsonb_build_object('name', v->>'name', 'vote', (v->>'vote')::int) ORDER BY (v->>'vote')::int DESC), '[]')
+          FROM jsonb_array_elements(grafana_array(p->'reviewers')) v
+         WHERE (v->>'vote')::int <> 0 AND NOT COALESCE((v->>'isGroup')::boolean, false)) AS reviewer_votes,
+       (p->>'createdAt')::timestamptz AS created_at,
+       (p->>'lastPushAt')::timestamptz AS last_push_at,
+       COALESCE((p->>'ready')::boolean, false) AS ready,
+       COALESCE((p->>'problem')::boolean, false) AS problem,
+       COALESCE((p->>'needsMe')::boolean, false) AS needs_me,
+       -- The build button of my PRs: {label, title, params}. params is the body for the n8n webhook <path>/action.
+       CASE WHEN l.list = 'mine' THEN
+         (SELECT jsonb_build_object('label', a.label, 'title', a.title,
+                   'params', jsonb_build_object('org', r->>'org', 'project', r->>'project') || a.params)
+            FROM (SELECT * FROM (VALUES
+                    (1, 'Rerun', 'Retry the failed jobs',
+                     CASE WHEN p->'build'->>'state' = 'failed' AND p->'build'->>'failedBuildId' IS NOT NULL
+                          THEN jsonb_build_object('action', 'rerun', 'buildId', p->'build'->>'failedBuildId') END),
+                    (2, 'Rebuild', 'Queue the build again',
+                     CASE WHEN p->'build'->>'state' = 'expired' AND p->'build'->'expired'->0 IS NOT NULL THEN
+                       CASE WHEN p->'build'->'expired'->0->>'evaluationId' IS NOT NULL
+                            THEN jsonb_build_object('action', 'rebuild', 'evaluationId', p->'build'->'expired'->0->>'evaluationId')
+                            ELSE jsonb_build_object('action', 'rebuild', 'definitionId', p->'build'->'expired'->0->>'definitionId', 'prId', p->>'prId') END
+                     END),
+                    (3, 'Run build', 'Queue a build of this PR',
+                     CASE WHEN COALESCE(p->'build'->>'state', 'none') = 'none' AND r->>'buildDefinitionId' IS NOT NULL
+                          THEN jsonb_build_object('action', 'rebuild', 'definitionId', r->>'buildDefinitionId', 'prId', p->>'prId') END)
+                  ) v(ord, label, title, params)) a
+           WHERE a.params IS NOT NULL ORDER BY a.ord LIMIT 1)
+       END AS action,
+       s.generated_at
+FROM panel_state s
+CROSS JOIN LATERAL jsonb_array_elements(grafana_array(s.data->'repos')) r
+CROSS JOIN LATERAL (VALUES ('mine', r->'mine'), ('review', r->'review')) AS l(list, items)
+CROSS JOIN LATERAL jsonb_array_elements(grafana_array(l.items)) p
+WHERE s.panel = 'prs';
+
+-- One row per incident: bucket 'mine' or 'unassigned'. sla_state: breached, due soon (< 24 h), paused, ok or none.
+CREATE VIEW grafana_incidents AS
+SELECT l.bucket,
+       i->>'key' AS key,
+       i->>'title' AS title,
+       i->>'url' AS url,
+       i->>'type' AS type,
+       i->>'status' AS status,
+       i->>'priority' AS priority,
+       (i->'sla'->>'remainingMs')::bigint AS sla_remaining_ms,
+       i->'sla'->>'remaining' AS sla_remaining,
+       (i->'sla'->>'breachAt')::timestamptz AS sla_breach_at,
+       CASE
+         WHEN jsonb_typeof(i->'sla') IS DISTINCT FROM 'object' THEN 'none'
+         WHEN COALESCE((i->'sla'->>'breached')::boolean, false) OR (i->'sla'->>'remainingMs')::bigint < 0 THEN 'breached'
+         WHEN COALESCE((i->'sla'->>'paused')::boolean, false) THEN 'paused'
+         WHEN (i->'sla'->>'remainingMs')::bigint < 86400000 THEN 'due soon'
+         ELSE 'ok'
+       END AS sla_state,
+       s.data->>'queue' AS queue,
+       s.data->>'queueUrl' AS queue_url,
+       s.generated_at
+FROM panel_state s
+CROSS JOIN LATERAL (VALUES ('mine', s.data->'mine'), ('unassigned', s.data->'unassigned')) AS l(bucket, items)
+CROSS JOIN LATERAL jsonb_array_elements(grafana_array(l.items)) i
+WHERE s.panel = 'incidents';
+
+-- The queue: one row.
+CREATE VIEW grafana_incident_queue AS
+SELECT s.data->>'queue' AS queue,
+       s.data->>'queueUrl' AS queue_url,
+       (s.data->>'total')::int AS total,
+       (s.data->>'othersCount')::int AS others,
+       COALESCE((s.data->>'truncated')::boolean, false) AS truncated,
+       s.generated_at
+FROM panel_state s
+WHERE s.panel = 'incidents';
+
+-- Incidents of other people: one row per person.
+CREATE VIEW grafana_incident_others AS
+SELECT o.key AS person, o.value::int AS incidents, s.generated_at
+FROM panel_state s
+CROSS JOIN LATERAL jsonb_each_text(CASE WHEN jsonb_typeof(s.data->'othersByPerson') = 'object' THEN s.data->'othersByPerson' ELSE '{}'::jsonb END) o
+WHERE s.panel = 'incidents';
+
+-- Each app in the latest Crashlytics snapshot: all versions and the latest release.
+CREATE VIEW grafana_crash_apps AS
+SELECT a->>'label' AS app,
+       (a->>'crashFreeUsers')::numeric AS crash_free_users,
+       (a->>'crashFreeSessions')::numeric AS crash_free_sessions,
+       (a->>'anrRate')::numeric AS anr_rate,
+       (a->>'users')::bigint AS users,
+       (a->>'crashFreeMin')::numeric AS crash_free_min,
+       (a->>'anrMax')::numeric AS anr_max,
+       a->'latest'->>'version' AS version,
+       (a->'latest'->>'crashFreeUsers')::numeric AS release_crash_free_users,
+       (a->'latest'->>'crashFreeSessions')::numeric AS release_crash_free_sessions,
+       (a->'latest'->>'anrRate')::numeric AS release_anr_rate,
+       (a->'latest'->>'users')::bigint AS release_users,
+       s.generated_at
+FROM panel_state s
+CROSS JOIN LATERAL jsonb_array_elements(grafana_array(s.data->'apps')) a
+WHERE s.panel = 'crash';
+
+-- Crashes of the latest snapshot: kind 'top' or 'new' (latest release), or 'all' (top crashes of all versions).
+CREATE VIEW grafana_crash_issues AS
+SELECT a->>'label' AS app,
+       l.kind,
+       l.rank::int AS rank,
+       i->>'title' AS title,
+       i->>'subtitle' AS subtitle,
+       (i->>'users')::bigint AS users,
+       (i->>'events')::bigint AS events,
+       i->>'url' AS url,
+       CASE WHEN l.kind = 'all' THEN NULL ELSE a->>'issuesVersion' END AS version,
+       s.generated_at
+FROM panel_state s
+CROSS JOIN LATERAL jsonb_array_elements(grafana_array(s.data->'apps')) a
+CROSS JOIN LATERAL (
+  SELECT 'top' AS kind, e.value, e.ordinality AS rank FROM jsonb_array_elements(grafana_array(a->'top')) WITH ORDINALITY e
+  UNION ALL
+  SELECT 'new', e.value, e.ordinality FROM jsonb_array_elements(grafana_array(a->'fresh')) WITH ORDINALITY e
+  UNION ALL
+  SELECT 'all', e.value, e.ordinality FROM jsonb_array_elements(grafana_array(a->'topAll')) WITH ORDINALITY e
+) AS l(kind, i, rank)
+WHERE s.panel = 'crash';
+
+-- Errors of the last run, from all panels.
+CREATE VIEW grafana_errors AS
+SELECT 'Pull requests' AS panel, r->>'label' AS source, r->>'error' AS message, s.generated_at
+FROM panel_state s CROSS JOIN LATERAL jsonb_array_elements(grafana_array(s.data->'repos')) r
+WHERE s.panel = 'prs' AND r->>'error' IS NOT NULL
+UNION ALL
+SELECT 'Crashlytics', a->>'label', e, s.generated_at
+FROM panel_state s CROSS JOIN LATERAL jsonb_array_elements(grafana_array(s.data->'apps')) a
+CROSS JOIN LATERAL jsonb_array_elements_text(grafana_array(a->'errors')) e
+WHERE s.panel = 'crash'
+UNION ALL
+SELECT 'Incidents', s.data->>'queue', e, s.generated_at
+FROM panel_state s CROSS JOIN LATERAL jsonb_array_elements_text(grafana_array(s.data->'errors')) e
+WHERE s.panel = 'incidents';
+
+-- The time of the last run of each panel.
+CREATE VIEW grafana_updates AS
+SELECT CASE panel WHEN 'prs' THEN 'Pull requests' WHEN 'crash' THEN 'Crashlytics' WHEN 'incidents' THEN 'Incidents' ELSE panel END AS panel,
+       generated_at
+FROM panel_state;
+
+-- Grafana reads only these objects.
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM grafana_ro;
+GRANT CONNECT ON DATABASE morning_deck TO grafana_ro;
+GRANT USAGE ON SCHEMA public TO grafana_ro;
+GRANT SELECT ON crash_metrics, grafana_prs, grafana_incidents, grafana_incident_queue, grafana_incident_others, grafana_crash_apps, grafana_crash_issues,
+                grafana_errors, grafana_updates TO grafana_ro;

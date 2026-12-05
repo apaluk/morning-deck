@@ -19,3 +19,6 @@ Read `README.md` and `docs/architecture.md` first. `docs/adding-a-panel.md` expl
   Use `config.example.json` and `.env.example` for placeholders.
 - Deploy to the live n8n only when the user asks.
 - Commit and push only when the user asks.
+- Never commit sensitive data. Before each commit, run `npm test` and read the staged diff (`git diff --cached`).
+  Look for tokens, keys, passwords, emails, real names, org or project names and real IDs. Only placeholders and
+  made-up demo data are allowed. `.env`, `config.json`, `config.json.bak` and `dist/` must never be staged.

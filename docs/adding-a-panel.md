@@ -40,17 +40,13 @@ A panel lives in `panels/<name>/` and has three parts:
 2. Add the nodes to `workflow/template.json`, without connections to other panels. Point Code nodes to their source
    with `"jsCode": "@file:panels/<name>/<file>.js"` and use `%%path.in.config%%` for config values in other
    parameters. For a credential, use `"@credential:<key>"`.
-3. Save the data in Postgres. Copy `panels/incidents/store.sql` to `panels/<name>/store.sql` and change the panel name
-   (the `panel_state` key). Add a Postgres node *Store <name>* after the snapshot node. Set `operation` to
-   `executeQuery`, `query` to `@file:panels/<name>/store.sql`, `options.queryReplacement` to
-   `={{ [JSON.stringify($json)] }}`, and the credential to `@credential:postgres`. Set `onError` to
-   `continueRegularOutput` and `alwaysOutputData` to true. Use only `$1` in the SQL, and no `{{ }}`. Keep
-   the schema placeholder on the first line. For a history, add tables to `db/schema.sql` and write the insert and
-   the delete of old rows in the same file.
+3. Save the data in Postgres. Copy `panels/incidents/store.sql` and its *Store* node, and change the panel name (the
+   `panel_state` key). Use only `$1` in the SQL, and keep the schema placeholder on the first line. For a history,
+   add a table to `db/schema.sql` and delete the old rows in the same file (see `panels/crashlytics/store.sql`).
 4. Add your data to `page/collect.js` and `page/render-page.js`, next to `crash` and `incidents`. They read the rows of
    `panel_state` (`panel` and `data`).
 
-Building the nodes in the n8n editor first and then copying them into the template is often the fastest way.
+Tip: build the nodes in the n8n editor first, then copy them into the template.
 
 ## 3. Show the data (page)
 
@@ -83,9 +79,17 @@ export default async function setup(ctx, { previous, defaults, credentials }) {
 - `ctx` also has `ask`, `secret` (hidden input), `yes`, `choose` (numbered list), `say` and `http(url, { user, password })`.
 - Never write tokens to a file. Return only names and IDs.
 
-## 5. Test
+## 5. Grafana (optional)
+
+1. Add a view `grafana_<name>` to `db/grafana.sql` that turns your `jsonb` into columns. Add it to the `DROP VIEW` and
+   `GRANT SELECT` lines.
+2. Add a card or a table in `scripts/grafana.mjs` (templates in `grafana/cards`), then run `npm run grafana`.
+3. Run `docker compose run --rm grafana-init` to update the views of a running Grafana.
+
+## 6. Test
 
 - Add a test in `test/<name>.test.mjs`. `runAll` and `runEach` in `test/harness.mjs` run a Code node with fake n8n
   inputs.
 - Add demo data to `test/fixtures/demo-data.json` and check the look with `npm run preview`.
-- `npm test` (it checks that each query starts with the schema and uses only `$1`), then `npm run setup` (to add the panel and its credential) or `npm run deploy`.
+- Run `npm test`. It also checks the queries and runs the Grafana queries against the demo data. Then run
+  `npm run setup` (to add the panel and its credential) or `npm run deploy`.

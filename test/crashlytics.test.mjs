@@ -17,7 +17,8 @@ test('latest release issues: top and new crashes filtered to the newest version'
   const reqs = runAll('panels/crashlytics/crash-config.js', { now: NOW }).output;
   const responses = reqs.map((r) => (r.key === 'versions' ? { groups: [{ version: { displayName: '2.0.0 (200)' } }, { version: { displayName: '1.9.0 (190)' } }] } : { groups: [] }));
   const { output } = runAll('panels/crashlytics/latest-issues.js', { input: responses, nodes: { 'Crashlytics config': reqs } });
-  assert.deepEqual(output.map((r) => r.key), ['top', 'new']);
+  assert.deepEqual(output.map((r) => r.key), ['top', 'new', 'topAll']);
+  assert.doesNotMatch(output[2].url, /filter\.version/, 'topAll is for all versions');
   assert.equal(output[0].issuesVersion, '2.0.0 (200)');
   assert.match(output[0].url, /reports\/topIssues\?.*filter\.version\.display_names=2\.0\.0%20\(200\)/);
   assert.match(output[1].url, /filter\.issue\.signals=SIGNAL_FRESH/);

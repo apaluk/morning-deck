@@ -1,15 +1,13 @@
 # Setup
 
-The fastest way is the setup wizard: `npm run setup`. This page tells what to prepare before you start it, and how to
-set up without the wizard.
+Use the setup wizard: `npm run setup`. This page tells what to prepare, and how to set up without it.
 
 ## What you need
 
 - Node.js 20 or later. With Homebrew: `brew install node`. With winget: `winget install OpenJS.NodeJS.LTS`.
-- Nothing else for n8n. The wizard runs n8n in Docker with `docker-compose.yml`. If Docker is not installed, the
-  wizard installs Docker Desktop with Homebrew (macOS) or winget (Windows), when you agree. On Linux, or without
-  Homebrew or winget, it shows the installation steps and waits. You can also use an n8n 2.x that you already run.
-- For each panel that you want, the access below. You can leave out a panel and add it later with `npm run setup`.
+- Docker. If it is missing, the wizard installs Docker Desktop with Homebrew or winget, or shows the steps. You can
+  also use an n8n 2.x that you already run.
+- For each panel that you want, the access below. You can add a panel later with `npm run setup`.
 
 ### Pull requests (Azure DevOps)
 
@@ -51,30 +49,21 @@ The wizard lists the service desks and queues that you can see and finds the "Ti
 npm run setup
 ```
 
-1. **n8n.** Type the n8n URL, or press Enter for `http://localhost:5678`. If n8n does not answer, the wizard:
-   - checks Docker. It installs Docker Desktop and starts it, or it shows the steps and waits for you.
-   - finds a free port. If another program uses port 5678, it asks for a different port.
-   - starts n8n with `docker compose up -d` and waits until n8n answers.
-   It writes your time zone to `.env` (`TZ`), because the hourly schedule uses it.
-2. **Owner account and API key.** The wizard opens n8n in the browser and shows each step:
-   - If this n8n is new, create the owner account (the n8n administrator) on the `/setup` page. It stays on this
-     computer.
-   - On **Settings → n8n API**, create an API key with the expiration **No expiration**, and paste it. The input is
-     hidden. The key is saved in `.env`.
-3. **Database.** The wizard starts Postgres next to n8n with `docker compose up -d`. n8n restarts only if its settings
-   changed. If `.env` has no `POSTGRES_PASSWORD`, the wizard generates one and saves it there. Then it creates the n8n
-   credential for Postgres, or uses one that you already have. If your n8n does not run from `docker-compose.yml`, the
-   wizard asks for the host and port of a Postgres that n8n can reach.
-4. **Panels.** Answer `y` or `n` for each panel. For each panel that you select:
-   - Select an n8n credential that you already have, or create a new one. To create one, paste the token or the path
-     to the key file. The wizard checks the token where it can.
-   - Answer the panel questions. When the wizard has the token, it shows lists to select from.
-5. **Workflow.** The wizard writes `config.json` and keeps the earlier version as `config.json.bak`. Then it creates
-   the workflow in n8n (or replaces the one in `.env`), publishes it and fetches the data once.
+1. **n8n.** Type the n8n URL, or press Enter for `http://localhost:5678`. If n8n does not answer, the wizard installs or
+   starts Docker, finds a free port and starts n8n with `docker compose up -d`. It writes your time zone to `.env`
+   (`TZ`) for the hourly schedule.
+2. **API key.** The wizard opens n8n. Create the owner account if the n8n is new. Then create an API key on
+   **Settings → n8n API** with **No expiration**, and paste it. The key is saved in `.env`.
+3. **Database.** The wizard starts Postgres, generates `POSTGRES_PASSWORD` if needed and creates the n8n credential.
+   If your n8n does not run from `docker-compose.yml`, it asks for a Postgres that n8n can reach.
+   Then it asks if you want **Grafana**. Yes sets `COMPOSE_PROFILES=grafana` and the Grafana passwords in `.env`, and
+   starts Grafana.
+4. **Panels.** For each panel that you select, use an existing n8n credential or paste a token to create one. Then
+   answer the panel questions. With a token, the wizard shows lists to select from.
+5. **Workflow.** The wizard writes `config.json` (the earlier version stays as `config.json.bak`), creates or replaces
+   the workflow, publishes it and fetches the data once.
 
-At the end it shows the page URL: `http://localhost:5678/webhook/morning-deck`.
-
-To change something later, run `npm run setup` again (press Enter to keep an answer), or edit `config.json` and run
+To change something later, run `npm run setup` again (Enter keeps an answer), or edit `config.json` and run
 `npm run deploy`.
 
 ## Settings in config.json
@@ -106,6 +95,10 @@ The wizard writes these values. You can also edit them by hand. Start from `conf
 | `N8N_WORKFLOW_ID` | The workflow that `npm run deploy` replaces. Empty: deploy creates a new workflow. |
 | `POSTGRES_PASSWORD` | The password of the Postgres container. The wizard generates it. `docker compose` needs it to start. |
 | `TZ`, `N8N_PORT`, `N8N_VERSION` | For `docker-compose.yml`: time zone, port and n8n image version. |
+| `COMPOSE_PROFILES` | `grafana` starts Grafana with `docker compose up -d`. Empty: no Grafana. |
+| `GRAFANA_DB_PASSWORD` | The password of the read-only database role `grafana_ro`. The wizard generates it. |
+| `GRAFANA_ADMIN_PASSWORD` | The password of the Grafana user `admin`, used only at the first start. Change it later in Grafana. |
+| `GRAFANA_PORT`, `GRAFANA_VERSION` | The Grafana port (default 3000) and image version. |
 
 ## Setup without the wizard
 
@@ -127,9 +120,8 @@ The wizard writes these values. You can also edit them by hand. Start from `conf
 
 ## Deploy
 
-`npm run deploy` builds the workflow and writes it into the workflow in `N8N_WORKFLOW_ID`. It keeps the workflow ID,
-the URL and the workflow settings, and then publishes the workflow. Use `npm run deploy -- --dry` to see what it will
-change first.
+`npm run deploy` builds the workflow, writes it into the workflow in `N8N_WORKFLOW_ID` (same ID, URL and settings) and
+publishes it. `npm run deploy -- --dry` shows the changes first.
 
 Warning: the deploy replaces all nodes. Changes that you made in the n8n editor are lost. Copy them into the repo first.
 
@@ -146,4 +138,6 @@ Warning: the deploy replaces all nodes. Changes that you made in the n8n editor 
 | The wizard says Docker has no permission (Linux) | Run `sudo usermod -aG docker $USER`, sign out and sign in again. |
 | The wizard says n8n did not start in 3 minutes | Read the log lines that it shows, or run `docker compose logs n8n`. |
 | `npm run setup` says n8n does not accept the key | The key was deleted or has expired. Create a new one in **Settings → n8n API**. |
-| Refresh button fails only in some browsers | n8n serves the page in a sandbox (`Origin: null`). The refresh and action webhooks allow all origins for this reason. |
+| Grafana does not start | `grafana-init` failed. Run `docker compose logs grafana-init`. |
+| Grafana cards show "No data" after a change of `db/grafana.sql` | The views are old. Run `docker compose run --rm grafana-init`. |
+| A Grafana build button shows *Failed* | n8n does not run at `action_url`, or the workflow is not published. See `ACTION_URL` in `scripts/grafana.mjs`. |

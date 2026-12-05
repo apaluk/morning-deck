@@ -2,6 +2,8 @@
 # TZ (time zone of the schedule), N8N_PORT and N8N_VERSION come from .env; `npm run setup` sets TZ and N8N_PORT.
 # Postgres keeps the dashboard data. It has no published port: n8n reaches it at host `postgres` on the Docker network.
 # POSTGRES_PASSWORD comes from .env; `npm run setup` generates it.
+# Grafana (optional) is in the profile "grafana". `npm run setup` turns it on with COMPOSE_PROFILES=grafana in .env.
+# It reads Postgres as the read-only role grafana_ro (db/grafana.sql). GRAFANA_* values come from .env.
 # A fixed project name keeps the same containers, network (morning-deck_default) and volumes in every checkout.
 name: morning-deck
 services:
@@ -35,6 +37,64 @@ services:
     volumes:
       - n8n_data:/home/node/.n8n
 
+  # Runs once each time Grafana starts: creates the tables, the views and the read-only role grafana_ro.
+  grafana-init:
+    image: postgres:16-alpine
+    profiles: [grafana]
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      - PGHOST=postgres
+      - PGUSER=morning_deck
+      - PGDATABASE=morning_deck
+      - PGPASSWORD=${POSTGRES_PASSWORD:-}
+      - PGOPTIONS=-c client_min_messages=warning
+      - GRAFANA_DB_PASSWORD=${GRAFANA_DB_PASSWORD:-}
+      - GRAFANA_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-}
+    volumes:
+      - ./db:/db:ro
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        if [ -z "$$GRAFANA_DB_PASSWORD" ] || [ -z "$$GRAFANA_ADMIN_PASSWORD" ]; then
+        echo 'Set GRAFANA_DB_PASSWORD and GRAFANA_ADMIN_PASSWORD in .env (npm run setup does it).'; exit 1; fi;
+        psql -q -v ON_ERROR_STOP=1 -v grafana_password="$$GRAFANA_DB_PASSWORD" -f /db/schema.sql -f /db/grafana.sql
+
+  # Dashboards for the data in Postgres. Bound to 127.0.0.1, like n8n. The datasource and the dashboard come
+  # from grafana/ (provisioning), so they are the same in every checkout.
+  grafana:
+    image: grafana/grafana:${GRAFANA_VERSION:-12.3.0}
+    profiles: [grafana]
+    restart: unless-stopped
+    depends_on:
+      grafana-init:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
+    environment:
+      - TZ=${TZ:-UTC}
+      - GRAFANA_DB_PASSWORD=${GRAFANA_DB_PASSWORD:-}
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-}
+      - GF_USERS_ALLOW_SIGN_UP=false
+      - GF_AUTH_ANONYMOUS_ENABLED=false
+      - GF_ANALYTICS_REPORTING_ENABLED=false
+      - GF_ANALYTICS_CHECK_FOR_UPDATES=false
+      - GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES=false
+      - GF_NEWS_NEWS_FEED_ENABLED=false
+      - GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=/var/lib/grafana/dashboards/morning-deck.json
+      # Business Text: the custom cards of the dashboard. Installed at start from its
+      # GitHub release, because some networks block the Grafana catalog download host (storage.googleapis.com).
+      - GF_PLUGINS_PREINSTALL_SYNC=marcusolsson-dynamictext-panel@6.1.0@https://github.com/VolkovLabs/business-text/releases/download/v6.1.0/marcusolsson-dynamictext-panel-6.1.0.zip
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+
 volumes:
   n8n_data:
   pg_data:
+  grafana_data:
