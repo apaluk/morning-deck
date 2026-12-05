@@ -9,8 +9,8 @@
 <div><div class="mid">{{num people}}</div><div class="cap">users</div></div>
 </div>
 <div class="cc-charts">
-<div><div class="cap">Crash-free users</div><div class="chart users"><span class="series">{{users_series}}</span><span class="limit">{{users_limit}}</span></div></div>
-<div><div class="cap">ANR rate</div><div class="chart anr"><span class="series">{{anr_series}}</span><span class="limit">{{anr_limit}}</span></div></div>
+<div><div class="cap">Crash-free users · {{range_text}}</div><div class="chart users"><span class="series">{{users_series}}</span><span class="limit">{{users_limit}}</span></div></div>
+<div><div class="cap">ANR rate · {{range_text}}</div><div class="chart anr"><span class="series">{{anr_series}}</span><span class="limit">{{anr_limit}}</span></div></div>
 </div>
 {{#if (expanded __PANEL__)}}
 <div class="crashes">
@@ -32,5 +32,5 @@
 {{/if}}
 </div>
 {{/each}}
-{{#if (expanded __PANEL__)}}<a class="cc-toggle" href="{{viewUrl __PANEL__ false}}">← Back to the board</a>{{else}}<a class="cc-toggle" href="{{viewUrl __PANEL__ true}}">Top crashes ↗</a>{{/if}}
+<div class="cc-foot">{{#if (expanded __PANEL__)}}<a class="cc-toggle" href="{{viewUrl __PANEL__ false}}">← Back to the board</a>{{else}}<a class="cc-toggle" href="{{viewUrl __PANEL__ true}}">Top crashes ↗</a>{{/if}}{{#with (first data)}}<span class="cap">Numbers: {{numbers_range}}</span>{{/with}}</div>
 </div>

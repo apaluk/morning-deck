@@ -41,8 +41,9 @@ A panel lives in `panels/<name>/` and has three parts:
    with `"jsCode": "@file:panels/<name>/<file>.js"` and use `%%path.in.config%%` for config values in other
    parameters. For a credential, use `"@credential:<key>"`.
 3. Save the data in Postgres. Copy `panels/incidents/store.sql` and its *Store* node, and change the panel name (the
-   `panel_state` key). Use only `$1` in the SQL, and keep the schema placeholder on the first line. For a history,
-   add a table to `db/schema.sql` and delete the old rows in the same file (see `panels/crashlytics/store.sql`).
+   `panel_state` key). Use only `$1` in the SQL, and keep the schema placeholder on the first line. For a history, save it
+   in the snapshot when the source keeps it (see the Crashlytics history in `docs/architecture.md`). If the source
+   has no history, add a table to `db/schema.sql` and delete the old rows in the store query.
 4. Add your data to `page/collect.js` and `page/render-page.js`, next to `crash` and `incidents`. They read the rows of
    `panel_state` (`panel` and `data`).
 

@@ -31,6 +31,24 @@
 .mdk .calm { color: var(--muted); font-size: 14px; padding: 0 2px; }
 .mdk .brief-more { font-size: 12px; color: var(--muted); padding: 2px 4px; }
 
+/* Range chooser: a segmented control (24h, 7d, 30d, 90d) with a pill that slides to the choice (range.js) */
+.mdk.rng { display: flex; align-items: center; gap: 16px; padding: 0 6px; }
+.mdk .rng-track { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); flex: none; width: 288px; padding: 3px;
+  border-radius: 13px; background: var(--none-bg); border: 1px solid var(--line); }
+.mdk .rng-pill { position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc((100% - 6px) / 4); border-radius: 10px; background: var(--card);
+  border: 1px solid var(--line); box-shadow: 0 1px 2px rgba(20, 24, 31, 0.08), 0 2px 8px rgba(20, 24, 31, 0.1); pointer-events: none; }
+.mdk.rng.dark .rng-pill { box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 2px 8px rgba(0, 0, 0, 0.35); }
+.mdk.rng.ready .rng-pill { transition: transform 180ms cubic-bezier(0.3, 0.7, 0.3, 1); }
+.mdk .rng-seg { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  padding: 5px 0 4px; border-radius: 10px; color: var(--muted); cursor: pointer; user-select: none; outline: none; transition: color 120ms; }
+.mdk .rng-seg b { font-size: 13px; font-weight: 700; line-height: 1.15; }
+.mdk .rng-seg span { font-size: 10px; font-weight: 500; letter-spacing: 0.04em; line-height: 1.2; opacity: 0.85; }
+.mdk .rng-seg:hover, .mdk .rng-seg[aria-checked="true"] { color: var(--text); }
+.mdk .rng-seg:focus-visible { box-shadow: 0 0 0 2px var(--link); }
+.mdk .rng-cap { min-width: 0; font-size: 12px; color: var(--muted); }
+.mdk .rng-cap b { font-weight: 600; color: var(--text); }
+@media (prefers-reduced-motion: reduce) { .mdk.rng.ready .rng-pill, .mdk .rng-seg { transition: none; } }
+
 /* Crashlytics cards: 4 numbers and 2 small graphs; the top crashes in the panel view */
 .mdk.cc { display: flex; flex-direction: column; gap: 8px; padding: 0 6px 2px; overflow-y: auto; }
 .mdk .cc-app { display: flex; flex-direction: column; gap: 8px; }
@@ -57,7 +75,9 @@
 .mdk .chart.users .line { stroke: var(--good); } .mdk .chart.users .area { fill: var(--good); }
 .mdk .chart.anr .line { stroke: var(--warn); } .mdk .chart.anr .area { fill: var(--warn); }
 .mdk .chart-none { font-size: 12px; color: var(--muted); padding-top: 24px; }
-.mdk .cc-toggle { font-size: 12px; font-weight: 600; color: var(--link); margin-top: auto; }
+.mdk .cc-toggle { font-size: 12px; font-weight: 600; color: var(--link); }
+.mdk .cc-foot { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-top: auto; }
+.mdk .cc-foot .cap { margin-top: 0; }
 .mdk.cc.open { padding: 8px 16px; gap: 16px; }
 .mdk.cc.open .cc-grid { gap: 8px 48px; }
 .mdk.cc.open .big { font-size: 40px; } .mdk.cc.open .mid { font-size: 28px; }

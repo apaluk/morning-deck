@@ -1,7 +1,8 @@
 // Business Text runs this after each render (afterRender). It draws the small graphs of the Crashlytics cards as SVG.
 // Each .chart holds its points as JSON text in .series: [[time in ms, value], ...]. The graph shows only the time
 // range that has data, at most 3 grid lines, no points, and it never goes above 100 %. It does not zoom.
-// On hover, a tooltip shows the value and the date and time of the nearest point.
+// On hover, a tooltip shows the value and the date and time of the nearest point. Daily points (30 and 90 days) show
+// only the date, because the step is a day. The points come from the range chooser: the graph draws what it gets.
 // .limit holds the bad-behaviour value: a red dashed line. The data always fills at least 40 % of the height, so the
 // line does not look flat. The axis takes in the red line only when the data can still fill 40 %; otherwise a red
 // line out of range is not drawn. The axis keeps a little space above and below the highest and lowest value.
@@ -9,7 +10,7 @@ const root = context.element || document;
 const NS = 'http://www.w3.org/2000/svg';
 const trim = (v) => String(Number(v.toFixed(2))) + '%';
 const sameDay = (a, b) => new Date(a).toDateString() === new Date(b).toDateString();
-const timeLabel = (t, withDay) => new Date(t).toLocaleString('en-GB', withDay ? { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' } : { hour: '2-digit', minute: '2-digit' });
+const timeLabel = (t, withDay, daily) => new Date(t).toLocaleString('en-GB', daily ? { day: 'numeric', month: 'short' } : withDay ? { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' } : { hour: '2-digit', minute: '2-digit' });
 // The smallest round step (1, 2, 2.5 or 5 × 10^n) with at most 3 values between lo and hi
 const niceStep = (lo, hi) => {
   let p = 10 ** Math.floor(Math.log10((hi - lo) / 3));
@@ -65,8 +66,9 @@ root.querySelectorAll('.mdk .chart').forEach((el) => {
     add(svg, 'text', { class: 'tick', x: left - 6, y: y(v) + 3, 'text-anchor': 'end' }, trim(v));
   }
   const withDay = !sameDay(t0, t1);
-  add(svg, 'text', { class: 'tick', x: left, y: H - 3, 'text-anchor': 'start' }, timeLabel(t0, withDay));
-  if (t1 !== t0) add(svg, 'text', { class: 'tick', x: W - right, y: H - 3, 'text-anchor': 'end' }, timeLabel(t1, withDay));
+  const daily = pts.length > 1 && pts[1][0] - pts[0][0] >= 20 * 3600000; // one point per day
+  add(svg, 'text', { class: 'tick', x: left, y: H - 3, 'text-anchor': 'start' }, timeLabel(t0, withDay, daily));
+  if (t1 !== t0) add(svg, 'text', { class: 'tick', x: W - right, y: H - 3, 'text-anchor': 'end' }, timeLabel(t1, withDay, daily));
   const line = pts.map((p, i) => (i ? 'L' : 'M') + x(p[0]).toFixed(1) + ' ' + y(Number(p[1])).toFixed(1)).join(' ');
   if (pts.length > 1) {
     add(svg, 'path', { class: 'area', d: `${line} L${x(t1).toFixed(1)} ${y(y0)} L${x(t0).toFixed(1)} ${y(y0)} Z` });
@@ -101,7 +103,7 @@ root.querySelectorAll('.mdk .chart').forEach((el) => {
     guide.setAttribute('visibility', 'visible');
     dot.setAttribute('visibility', 'visible');
     tipValue.textContent = Number(best[1]).toFixed(2) + '% ' + name;
-    tipTime.textContent = new Date(best[0]).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    tipTime.textContent = new Date(best[0]).toLocaleString('en-GB', daily ? { weekday: 'short', day: 'numeric', month: 'short' } : { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
     tip.style.display = 'block';
     const tw = tip.offsetWidth;
     const th = tip.offsetHeight;

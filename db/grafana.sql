@@ -11,9 +11,9 @@ ALTER ROLE grafana_ro SET default_transaction_read_only = on;
 CREATE OR REPLACE FUNCTION grafana_array(j jsonb) RETURNS jsonb LANGUAGE sql IMMUTABLE AS
 $$ SELECT CASE WHEN jsonb_typeof(j) = 'array' THEN j ELSE '[]'::jsonb END $$;
 
--- Views turn the panel snapshots (panel_state.data) into plain columns. Grafana reads only the views and crash_metrics.
+-- Views turn the panel snapshots (panel_state.data) into plain columns. Grafana reads only the views.
 -- A changed view is dropped and created again, because CREATE OR REPLACE VIEW cannot remove or rename columns.
-DROP VIEW IF EXISTS grafana_prs, grafana_incidents, grafana_incident_queue, grafana_incident_others, grafana_crash_apps, grafana_crash_issues, grafana_errors, grafana_updates;
+DROP VIEW IF EXISTS grafana_prs, grafana_incidents, grafana_incident_queue, grafana_incident_others, grafana_crash_apps, grafana_crash_issues, grafana_crash_history, grafana_crash_totals, grafana_errors, grafana_updates;
 
 -- One row per pull request: list 'mine' or 'review'.
 CREATE VIEW grafana_prs AS
@@ -124,6 +124,7 @@ SELECT a->>'label' AS app,
        (a->>'crashFreeSessions')::numeric AS crash_free_sessions,
        (a->>'anrRate')::numeric AS anr_rate,
        (a->>'users')::bigint AS users,
+       (a->>'days')::int AS days,
        (a->>'crashFreeMin')::numeric AS crash_free_min,
        (a->>'anrMax')::numeric AS anr_max,
        a->'latest'->>'version' AS version,
@@ -159,6 +160,44 @@ CROSS JOIN LATERAL (
 ) AS l(kind, i, rank)
 WHERE s.panel = 'crash';
 
+-- The history of the rates: one row per point. scope 'all' (all versions) or 'release' (the latest release, with its
+-- version), granularity 'hour' (last 7 days) or 'day' (last 90 days). young: the release has fewer than 7 daily points.
+CREATE VIEW grafana_crash_history AS
+SELECT a->>'label' AS app,
+       l.scope,
+       l.version,
+       g.granularity,
+       COALESCE((l.history->>'young')::boolean, false) AS young,
+       (p->>'t')::timestamptz AS t,
+       (p->>'crashFreeUsers')::numeric AS crash_free_users,
+       (p->>'crashFreeSessions')::numeric AS crash_free_sessions,
+       (p->>'anrRate')::numeric AS anr_rate,
+       (p->>'users')::bigint AS users,
+       (p->>'sessions')::bigint AS sessions
+FROM panel_state s
+CROSS JOIN LATERAL jsonb_array_elements(grafana_array(s.data->'apps')) a
+CROSS JOIN LATERAL (VALUES ('all', NULL::text, a->'history'), ('release', a->'latest'->>'version', a->'latest'->'history')) AS l(scope, version, history)
+CROSS JOIN LATERAL (VALUES ('hour', l.history->'hour'), ('day', l.history->'day')) AS g(granularity, points)
+CROSS JOIN LATERAL jsonb_array_elements(grafana_array(g.points)) p
+WHERE s.panel = 'crash';
+
+-- The totals of each range of the range chooser (24h, 7d, 30d, 90d), for the card numbers. scope 'all' or 'release'.
+-- users are distinct users in the whole range, not a sum of the points.
+CREATE VIEW grafana_crash_totals AS
+SELECT a->>'label' AS app,
+       l.scope,
+       r.key AS range,
+       (r.value->>'crashFreeUsers')::numeric AS crash_free_users,
+       (r.value->>'crashFreeSessions')::numeric AS crash_free_sessions,
+       (r.value->>'anrRate')::numeric AS anr_rate,
+       (r.value->>'users')::bigint AS users,
+       (r.value->>'sessions')::bigint AS sessions
+FROM panel_state s
+CROSS JOIN LATERAL jsonb_array_elements(grafana_array(s.data->'apps')) a
+CROSS JOIN LATERAL (VALUES ('all', a->'totals'), ('release', a->'latest'->'totals')) AS l(scope, totals)
+CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(l.totals) = 'object' THEN l.totals ELSE '{}'::jsonb END) r
+WHERE s.panel = 'crash';
+
 -- Errors of the last run, from all panels.
 CREATE VIEW grafana_errors AS
 SELECT 'Pull requests' AS panel, r->>'label' AS source, r->>'error' AS message, s.generated_at
@@ -184,5 +223,5 @@ FROM panel_state;
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM grafana_ro;
 GRANT CONNECT ON DATABASE morning_deck TO grafana_ro;
 GRANT USAGE ON SCHEMA public TO grafana_ro;
-GRANT SELECT ON crash_metrics, grafana_prs, grafana_incidents, grafana_incident_queue, grafana_incident_others, grafana_crash_apps, grafana_crash_issues,
-                grafana_errors, grafana_updates TO grafana_ro;
+GRANT SELECT ON grafana_prs, grafana_incidents, grafana_incident_queue, grafana_incident_others, grafana_crash_apps, grafana_crash_issues,
+                grafana_crash_history, grafana_crash_totals, grafana_errors, grafana_updates TO grafana_ro;
