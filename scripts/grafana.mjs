@@ -7,8 +7,10 @@
 // Layout (one 1440 x 900 screen): the brief (what needs you now), then the rows Crashlytics, Pull requests and
 // Incidents. Collapsed rows under the screen hold the detail tables. The cards are Business Text panels: their
 // templates, styles (light and dark) and helpers are in grafana/cards. The queries read only the views of
-// db/grafana.sql and the crash_metrics table.
-// Threshold defaults match config.example.json: crash-free above 90 % is green, ANR above 1 % is red.
+// db/grafana.sql.
+// The range chooser (grafana/cards/range.hbs) sets the hidden variable `range`. The Crashlytics graphs show that
+// range: hourly points up to 7 days, daily points for 30 and 90 days (see rangeSeries).
+// Crashlytics thresholds: from config.json through the snapshot (see cfMin and anrMax below).
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,12 +18,18 @@ import { ROOT } from './n8n.mjs';
 
 export const DASHBOARD_FILE = join(ROOT, 'grafana', 'dashboards', 'morning-deck.json');
 const DS = { type: 'grafana-postgresql-datasource', uid: 'morning-deck-pg' };
+// The thresholds come from config.json (crashlytics.crashFreeMin and anrMax), through the snapshot: the columns
+// crash_free_min and anr_max of grafana_crash_apps. They color the numbers, draw the red line of the graphs and make the
+// alerts of the brief. These defaults (as config.example.json) are used only when the snapshot has no value.
 const CRASH_FREE_MIN = 90;
 const ANR_MAX = 1;
-// The bad-behaviour lines in the Crashlytics graphs (red, dashed)
-const CRASH_FREE_BAD = 98.91;
-const ANR_BAD = 0.47;
+const cfMin = (alias) => `COALESCE(${alias}.crash_free_min, ${CRASH_FREE_MIN})`;
+const anrMax = (alias) => `COALESCE(${alias}.anr_max, ${ANR_MAX})`;
 const BRIEF_MAX = 8;
+// The range chooser: [value, name]. The value goes into `interval '${range}'` in SQL and into the relative time
+// (`timeFrom`) of a panel, which Grafana reads as 24h, 7d, 30d, 90d. 90 days is the limit of the Crashlytics API.
+const RANGES = [['24h', 'Last 24 hours'], ['7d', 'Last 7 days'], ['30d', 'Last 30 days'], ['90d', 'Last 90 days']];
+const RANGE_DEFAULT = '7d';
 // Target branches that the PR table does not show (as defaultBranches in config.example.json)
 const ACTION_URL = 'http://localhost:5678/webhook/morning-deck/action';
 const DEFAULT_BRANCHES = ['develop', 'main', 'master']; // the most items the brief column shows
@@ -73,9 +81,10 @@ function table(title, pos, sql, { overrides = [], sortBy, description } = {}) {
 }
 
 // No points. Straight lines: a smooth line can go above 100 % between two points.
-function timeseries(title, pos, sql, { unit = 'percent', decimals = 2, min, max, softMin, softMax, color, thresholds, thresholdsStyle = 'off', overrides = [], description, legendCalcs = ['lastNotNull', 'min', 'max'], legend = 'table', showLegend = true, drawStyle = 'line', fill = 18 } = {}) {
+function timeseries(title, pos, sql, { timeFrom, unit = 'percent', decimals = 2, min, max, softMin, softMax, color, thresholds, thresholdsStyle = 'off', overrides = [], description, legendCalcs = ['lastNotNull', 'min', 'max'], legend = 'table', showLegend = true, drawStyle = 'line', fill = 18 } = {}) {
   return panel('timeseries', title, pos, {
     description,
+    ...(timeFrom ? { timeFrom } : {}),
     targets: [target(sql, 'time_series')],
     fieldConfig: {
       defaults: {
@@ -153,7 +162,10 @@ function card(pos, sql, file, { title = '', empty = 'Nothing here.', emptyFile, 
 }
 
 const tone = (col, good) => `CASE WHEN ${col} IS NULL THEN 'none' WHEN ${good} THEN 'good' ELSE 'bad' END`;
-const manyApps = '(SELECT count(DISTINCT app_id) FROM crash_metrics) > 1';
+// The step of the Crashlytics graphs: hourly up to 7 days; daily above. `young` is a boolean SQL expression: a release
+// with fewer than 7 daily points uses the hourly points in every range, so its graph is full.
+const shortRange = "interval '${range}' <= interval '7 days'";
+const stepOf = (young) => `CASE WHEN ${shortRange}${young ? ` OR ${young}` : ''} THEN 'hour' ELSE 'day' END`;
 const daysAgo = (col) => `CASE WHEN now() - ${col} < interval '1 day' THEN 'today' WHEN now() - ${col} < interval '2 days' THEN '1 day' ELSE extract(day FROM now() - ${col})::int || ' days' END`;
 
 export function buildDashboard() {
@@ -168,8 +180,8 @@ export function buildDashboard() {
   // ---- The brief: always visible, on the left --------------------------------------------------------------
   panels.push(card([0, 0, L, H], `
 WITH latest AS (
-  SELECT DISTINCT ON (app_id) COALESCE(label, app_id) AS app, crash_free_users, anr_rate, latest_version, latest_anr_rate
-  FROM crash_metrics ORDER BY app_id, recorded_at DESC
+  SELECT app, crash_free_users, anr_rate, version AS latest_version, release_anr_rate AS latest_anr_rate,
+         ${cfMin('a')} AS cf_min, ${anrMax('a')} AS anr_max FROM grafana_crash_apps a
 ), review AS (
   SELECT count(*) AS n, (array_agg(title ORDER BY created_at))[1] AS oldest, min(created_at) AS since
   FROM grafana_prs WHERE list = 'review' AND needs_me AND NOT is_draft
@@ -188,15 +200,15 @@ WITH latest AS (
   SELECT 2, '◷', 'Old data: ' || panel, 'The last n8n run was ' || ${daysAgo('generated_at').replace("'today'", "extract(hour FROM now() - generated_at)::int || ' hours'")} || ' ago', NULL, 'warn', 0
   FROM grafana_updates WHERE generated_at < now() - interval '2 hours'
   UNION ALL
-  SELECT 1, '↯', 'Crash-free users at ' || round(crash_free_users, 2) || '%', app || ' · below ${CRASH_FREE_MIN}%', NULL, 'bad', 0
-  FROM latest WHERE crash_free_users <= ${CRASH_FREE_MIN}
+  SELECT 1, '↯', 'Crash-free users at ' || round(crash_free_users, 2) || '%', app || ' · below ' || cf_min || '%', NULL, 'bad', 0
+  FROM latest WHERE crash_free_users <= cf_min
   UNION ALL
   SELECT 2, '◷', key || ' is due in ' || sla_remaining, title || ' · ' || bucket, url, 'warn', sla_remaining_ms
   FROM grafana_incidents WHERE sla_state = 'due soon'
   UNION ALL
-  SELECT 2, '↯', 'ANR rate is ' || round(anr_rate, 2) || '%, above ${ANR_MAX}%',
+  SELECT 2, '↯', 'ANR rate is ' || round(anr_rate, 2) || '%, above ' || anr_max || '%',
          app || COALESCE(' · release ' || regexp_replace(latest_version, '-[0-9a-f]{6,}$', '') || ' at ' || round(latest_anr_rate, 2) || '%', ''), NULL, 'warn', 0
-  FROM latest WHERE anr_rate > ${ANR_MAX}
+  FROM latest WHERE anr_rate > anr_max
   UNION ALL
   SELECT 3, '✓', 'Merge “' || title || '”', repo || ' · ' || approvals || ' approvals', url, 'good', 0
   FROM grafana_prs WHERE list = 'mine' AND ready
@@ -213,36 +225,52 @@ SELECT icon, title, sub, url, tone, count(*) OVER () AS total FROM items ORDER B
 
   let y = 0;
 
+  // ---- The range chooser: a segmented control above the Crashlytics cards -----------------------------------
+  // It reads the current value of the hidden variable `range` and sets it again on a click (grafana/cards/range.js).
+  panels.push(card([L, y, 24 - L, 2], "SELECT '${range}' AS range", 'range.hbs', { transparent: true, afterRender: readCard('range.js') }));
+  y += 2;
+
   // ---- Crashlytics: all versions and the latest release, side by side ---------------------------------------
   // Each card has 4 numbers and 2 small graphs (grafana/cards/charts.js draws them; Grafana graphs zoom and cannot
   // be inside a card). *Top crashes* opens the panel view, where the card also shows the top crashes.
   const issuesJson = (kind) => `(SELECT COALESCE(json_agg(json_build_object('title', i.title, 'sub', i.subtitle, 'url', i.url, 'users', i.users, 'events', i.events) ORDER BY i.rank), '[]')
          FROM grafana_crash_issues i WHERE i.app = a.app AND i.kind = '${kind}')`;
-  const series = (col) => `(SELECT COALESCE(json_agg(json_build_array(round(extract(epoch FROM m.recorded_at) * 1000), m.${col}) ORDER BY m.recorded_at), '[]')
-         FROM crash_metrics m WHERE COALESCE(m.label, m.app_id) = a.app AND m.${col} IS NOT NULL AND $__timeFilter(m.recorded_at))`;
+  // The points of the chosen range ('all' = all versions, 'release' = the latest release). It does not use $__timeFilter:
+  // the range chooser sets the variable, and the time range of the dashboard stays hidden.
+  const young = "h.young";
+  const rangeSeries = (scope, col) => `(SELECT COALESCE(json_agg(json_build_array(round(extract(epoch FROM h.t) * 1000), h.${col}) ORDER BY h.t), '[]')
+         FROM grafana_crash_history h WHERE h.app = a.app AND h.scope = '${scope}' AND h.${col} IS NOT NULL
+           AND h.t > now() - interval '\${range}' AND h.granularity = ${stepOf(scope === 'release' ? young : '')})`;
+  // The subtitle of the graphs, for example "last 30 days, daily"
+  const rangeText = (scope) => `CASE '\${range}' ${RANGES.map(([v, t]) => `WHEN '${v}' THEN '${t.toLowerCase()}'`).join(' ')} END || ', ' || CASE WHEN ${scope === 'release'
+    ? `${shortRange} OR EXISTS (SELECT 1 FROM grafana_crash_history y WHERE y.app = a.app AND y.scope = 'release' AND y.young)` : shortRange} THEN 'hourly' ELSE 'daily' END`;
+  // The card numbers: the totals of the chosen range (distinct users in the whole range, not a sum of the points)
+  const totalsJoin = (scope) => `LEFT JOIN grafana_crash_totals t ON t.app = a.app AND t.scope = '${scope}' AND t.range = '\${range}'`;
+  const rangeName = `CASE '\${range}' ${RANGES.map(([v, t]) => `WHEN '${v}' THEN '${t.toLowerCase()}'`).join(' ')} END`;
   const charts = readCard('charts.js');
-  const limits = `${CRASH_FREE_BAD} AS users_limit, ${ANR_BAD} AS anr_limit`;
+  // The red line of the graphs: the same thresholds as the colors
+  const limits = `${cfMin('a')} AS users_limit, ${anrMax('a')} AS anr_limit`;
   const half = (24 - L) / 2;
   panels.push(
     card([L, y, half, 7], `
 SELECT a.app, (SELECT count(*) FROM grafana_crash_apps) > 1 AS many,
-       a.crash_free_users AS users, a.crash_free_sessions AS sessions, a.anr_rate AS anr, a.users AS people,
-       ${tone('a.crash_free_users', `a.crash_free_users > ${CRASH_FREE_MIN}`)} AS users_tone,
-       ${tone('a.crash_free_sessions', `a.crash_free_sessions > ${CRASH_FREE_MIN}`)} AS sessions_tone,
-       ${tone('a.anr_rate', `a.anr_rate <= ${ANR_MAX}`)} AS anr_tone,
-       ${series('crash_free_users')} AS users_series, ${series('anr_rate')} AS anr_series, ${limits},
+       t.crash_free_users AS users, t.crash_free_sessions AS sessions, t.anr_rate AS anr, t.users AS people, ${rangeName} AS numbers_range,
+       ${tone('t.crash_free_users', `t.crash_free_users > ${cfMin('a')}`)} AS users_tone,
+       ${tone('t.crash_free_sessions', `t.crash_free_sessions > ${cfMin('a')}`)} AS sessions_tone,
+       ${tone('t.anr_rate', `t.anr_rate <= ${anrMax('a')}`)} AS anr_tone,
+       ${rangeSeries('all', 'crash_free_users')} AS users_series, ${rangeSeries('all', 'anr_rate')} AS anr_series, ${limits}, ${rangeText('all')} AS range_text,
        ${issuesJson('all')} AS crashes
-FROM grafana_crash_apps a ORDER BY a.app`, 'crash-card.hbs', { title: 'Crashlytics · all versions', empty: 'No Crashlytics data yet.', afterRender: charts }),
+FROM grafana_crash_apps a ${totalsJoin('all')} ORDER BY a.app`, 'crash-card.hbs', { title: 'Crashlytics · all versions', empty: 'No Crashlytics data yet.', afterRender: charts }),
     card([L + half, y, half, 7], `
 SELECT a.app, (SELECT count(*) FROM grafana_crash_apps) > 1 AS many,
        regexp_replace(a.version, '-[0-9a-f]{6,}$', '') AS version,
-       a.release_crash_free_users AS users, a.release_crash_free_sessions AS sessions, a.release_anr_rate AS anr, a.release_users AS people,
-       ${tone('a.release_crash_free_users', `a.release_crash_free_users > ${CRASH_FREE_MIN}`)} AS users_tone,
-       ${tone('a.release_crash_free_sessions', `a.release_crash_free_sessions > ${CRASH_FREE_MIN}`)} AS sessions_tone,
-       ${tone('a.release_anr_rate', `a.release_anr_rate <= ${ANR_MAX}`)} AS anr_tone,
-       ${series('latest_crash_free_users')} AS users_series, ${series('latest_anr_rate')} AS anr_series, ${limits},
+       t.crash_free_users AS users, t.crash_free_sessions AS sessions, t.anr_rate AS anr, t.users AS people, ${rangeName} AS numbers_range,
+       ${tone('t.crash_free_users', `t.crash_free_users > ${cfMin('a')}`)} AS users_tone,
+       ${tone('t.crash_free_sessions', `t.crash_free_sessions > ${cfMin('a')}`)} AS sessions_tone,
+       ${tone('t.anr_rate', `t.anr_rate <= ${anrMax('a')}`)} AS anr_tone,
+       ${rangeSeries('release', 'crash_free_users')} AS users_series, ${rangeSeries('release', 'anr_rate')} AS anr_series, ${limits}, ${rangeText('release')} AS range_text,
        ${issuesJson('top')} AS crashes, ${issuesJson('new')} AS fresh
-FROM grafana_crash_apps a WHERE a.version IS NOT NULL ORDER BY a.app`, 'crash-card.hbs', { title: 'Crashlytics · latest release', empty: 'No release data yet.', afterRender: charts }),
+FROM grafana_crash_apps a ${totalsJoin('release')} WHERE a.version IS NOT NULL ORDER BY a.app`, 'crash-card.hbs', { title: 'Crashlytics · latest release', empty: 'No release data yet.', afterRender: charts }),
   );
   y += 7;
 
@@ -330,12 +358,16 @@ FROM grafana_crash_issues WHERE kind = '${kind}' ORDER BY app, rank`, {
   panels.push(row('Crash details', y, true, [
     issues('Top crashes · latest release', 'top', 0),
     issues('New crashes · latest release', 'new', 12),
+    // timeFrom: the x axis follows the range chooser (Grafana puts the variable into the relative time of the panel)
     timeseries('Users and sessions', [0, y + 8, 24, 7], `
-SELECT recorded_at AS time, COALESCE(label, app_id) || ' · users' AS metric, users AS value FROM crash_metrics WHERE $__timeFilter(recorded_at)
+SELECT t AS time, app || ' · users' AS metric, users AS value FROM grafana_crash_history
+WHERE scope = 'all' AND t > now() - interval '\${range}' AND granularity = ${stepOf('')}
 UNION ALL
-SELECT recorded_at, COALESCE(label, app_id) || ' · sessions', sessions FROM crash_metrics WHERE $__timeFilter(recorded_at)
+SELECT t, app || ' · sessions', sessions FROM grafana_crash_history
+WHERE scope = 'all' AND t > now() - interval '\${range}' AND granularity = ${stepOf('')}
 ORDER BY 1`, {
-      unit: 'short', decimals: 0, legendCalcs: ['lastNotNull'], description: 'In the Crashlytics window of each run. Sessions use the right axis.',
+      timeFrom: '${range}',
+      unit: 'short', decimals: 0, legendCalcs: ['lastNotNull'], description: 'All versions, in the range of the range chooser (hourly up to 7 days, else daily). Users and sessions of each point are the counts of the Crashlytics window of that step. Sessions use the right axis.',
       overrides: [
         { matcher: { id: 'byRegexp', options: '.*users$' }, properties: [prop('color', { mode: 'fixed', fixedColor: 'yellow' })] },
         { matcher: { id: 'byRegexp', options: '.*sessions$' }, properties: [prop('color', { mode: 'fixed', fixedColor: 'blue' }), prop('custom.axisPlacement', 'right')] },
@@ -397,7 +429,18 @@ FROM grafana_incidents WHERE bucket = '${bucket}' ORDER BY sla_remaining_ms NULL
     annotations: { list: [] },
     // action_url: the n8n webhook for the build buttons (Rerun, Rebuild, Run build). The default fits N8N_URL and
     // webhookPath of .env.example and config.example.json. Change it here if your n8n has another address or path.
-    templating: { list: [{ name: 'action_url', type: 'constant', hide: 2, query: ACTION_URL, current: { text: ACTION_URL, value: ACTION_URL } }] },
+    // range: the Crashlytics graphs (hidden: the range chooser card sets it, and a link with var-range=7d works too)
+    templating: {
+      list: [
+        { name: 'action_url', type: 'constant', hide: 2, query: ACTION_URL, current: { text: ACTION_URL, value: ACTION_URL } },
+        {
+          name: 'range', label: 'Range', type: 'custom', hide: 2, multi: false, includeAll: false,
+          query: RANGES.map(([v, t]) => `${t} : ${v}`).join(', '),
+          current: { selected: true, text: RANGES.find(([v]) => v === RANGE_DEFAULT)[1], value: RANGE_DEFAULT },
+          options: RANGES.map(([v, t]) => ({ selected: v === RANGE_DEFAULT, text: t, value: v })),
+        },
+      ],
+    },
     links: [],
     panels,
   };

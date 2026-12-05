@@ -1,0 +1,5 @@
+# Git-ignored files that Claude Code copies into each new worktree (gitignore syntax).
+# They hold personal settings and keys: see CLAUDE.md. Keep the working copies in the main checkout.
+.env
+config.json
+CLAUDE.local.md

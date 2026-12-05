@@ -1115,7 +1115,7 @@
         "Crashlytics snapshot",
         "Store Crashlytics"
       ],
-      "description": "Crash-free users/sessions, ANR rate, top and new crashes from the Crashlytics Reports API; saved in Postgres, with the history of the rates"
+      "description": "Crash-free users/sessions, ANR rate, top and new crashes from the Crashlytics Reports API; saved in Postgres, with hourly (7 days) and daily (90 days) history of the rates for all versions and the latest release"
     },
     {
       "id": "8f0207ce-e26e-45b0-a193-af3bf93d2d63",

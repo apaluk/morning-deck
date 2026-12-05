@@ -1,0 +1,12 @@
+<div class="mdk rng {{mode}}">
+{{#each data}}
+<div class="rng-track" role="radiogroup" aria-label="Range of the Crashlytics graphs" data-current="{{range}}">
+<span class="rng-pill"></span>
+<div class="rng-seg" role="radio" tabindex="-1" aria-checked="false" data-value="24h" aria-label="Last 24 hours, hourly"><b>24h</b><span>hourly</span></div>
+<div class="rng-seg" role="radio" tabindex="-1" aria-checked="false" data-value="7d" aria-label="Last 7 days, hourly"><b>7d</b><span>hourly</span></div>
+<div class="rng-seg" role="radio" tabindex="-1" aria-checked="false" data-value="30d" aria-label="Last 30 days, daily"><b>30d</b><span>daily</span></div>
+<div class="rng-seg" role="radio" tabindex="-1" aria-checked="false" data-value="90d" aria-label="Last 90 days, daily"><b>90d</b><span>daily</span></div>
+</div>
+<div class="rng-cap"><b>Crashlytics</b> · <span class="rng-text"></span></div>
+{{/each}}
+</div>

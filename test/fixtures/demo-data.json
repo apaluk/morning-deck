@@ -238,7 +238,116 @@
           "crashFreeUsers": 99.65,
           "crashFreeSessions": 99.92,
           "anrUsers": 40,
-          "anrRate": 0.49
+          "anrRate": 0.49,
+          "history": {
+            "hour": [
+              {
+                "t": "2026-11-22T05:00:00.000Z",
+                "crashFreeUsers": 99.6,
+                "crashFreeSessions": 99.8,
+                "users": 8000,
+                "sessions": 64000,
+                "anrRate": 0.4
+              },
+              {
+                "t": "2026-11-22T06:00:00.000Z",
+                "crashFreeUsers": 99.7,
+                "crashFreeSessions": 99.86,
+                "users": 8010,
+                "sessions": 64070,
+                "anrRate": 0.6
+              },
+              {
+                "t": "2026-11-22T07:00:00.000Z",
+                "crashFreeUsers": 99.8,
+                "crashFreeSessions": 99.84,
+                "users": 8020,
+                "sessions": 64140,
+                "anrRate": 0.4
+              },
+              {
+                "t": "2026-11-22T08:00:00.000Z",
+                "crashFreeUsers": 99.65,
+                "crashFreeSessions": 99.82,
+                "users": 8030,
+                "sessions": 64210,
+                "anrRate": 0.6
+              },
+              {
+                "t": "2026-11-22T09:00:00.000Z",
+                "crashFreeUsers": 99.75,
+                "crashFreeSessions": 99.8,
+                "users": 8040,
+                "sessions": 64280,
+                "anrRate": 0.4
+              },
+              {
+                "t": "2026-11-22T10:00:00.000Z",
+                "crashFreeUsers": 99.6,
+                "crashFreeSessions": 99.86,
+                "users": 8050,
+                "sessions": 64350,
+                "anrRate": 0.6
+              }
+            ],
+            "day": [
+              {
+                "t": "2026-11-20T10:00:00.000Z",
+                "crashFreeUsers": 99.6,
+                "crashFreeSessions": 99.8,
+                "users": 7800,
+                "sessions": 62400,
+                "anrRate": 0.4
+              },
+              {
+                "t": "2026-11-21T10:00:00.000Z",
+                "crashFreeUsers": 99.7,
+                "crashFreeSessions": 99.86,
+                "users": 7810,
+                "sessions": 62470,
+                "anrRate": 0.6
+              },
+              {
+                "t": "2026-11-22T10:00:00.000Z",
+                "crashFreeUsers": 99.8,
+                "crashFreeSessions": 99.84,
+                "users": 7820,
+                "sessions": 62540,
+                "anrRate": 0.4
+              }
+            ],
+            "young": true
+          },
+          "totals": {
+            "24h": {
+              "crashFreeUsers": 99.8,
+              "crashFreeSessions": 99.9,
+              "users": 3240,
+              "sessions": 12960,
+              "anrRate": 0.2
+            },
+            "7d": {
+              "crashFreeUsers": 99.8,
+              "crashFreeSessions": 99.9,
+              "users": 8100,
+              "sessions": 32400,
+              "anrRate": 0.2
+            },
+            "30d": {
+              "crashFreeUsers": 99.8,
+              "crashFreeSessions": 99.9,
+              "users": 10530,
+              "sessions": 42120,
+              "anrRate": 0.2
+            },
+            "90d": {
+              "crashFreeUsers": 99.8,
+              "crashFreeSessions": 99.9,
+              "users": 10530,
+              "sessions": 42120,
+              "anrRate": 0.2
+            }
+          }
         },
         "issuesVersion": "3.4.0-1a2b3c4d (30400)",
         "top": [
@@ -288,7 +397,131 @@
             "events": 11,
             "url": "#"
           }
-        ]
+        ],
+        "history": {
+          "hour": [
+            {
+              "t": "2026-11-22T05:00:00.000Z",
+              "crashFreeUsers": 99.1,
+              "crashFreeSessions": 99.8,
+              "users": 51000,
+              "sessions": 408000,
+              "anrRate": 0.4
+            },
+            {
+              "t": "2026-11-22T06:00:00.000Z",
+              "crashFreeUsers": 99.2,
+              "crashFreeSessions": 99.86,
+              "users": 51010,
+              "sessions": 408070,
+              "anrRate": 0.6
+            },
+            {
+              "t": "2026-11-22T07:00:00.000Z",
+              "crashFreeUsers": 99.3,
+              "crashFreeSessions": 99.84,
+              "users": 51020,
+              "sessions": 408140,
+              "anrRate": 0.4
+            },
+            {
+              "t": "2026-11-22T08:00:00.000Z",
+              "crashFreeUsers": 99.15,
+              "crashFreeSessions": 99.82,
+              "users": 51030,
+              "sessions": 408210,
+              "anrRate": 0.6
+            },
+            {
+              "t": "2026-11-22T09:00:00.000Z",
+              "crashFreeUsers": 99.25,
+              "crashFreeSessions": 99.8,
+              "users": 51040,
+              "sessions": 408280,
+              "anrRate": 0.4
+            },
+            {
+              "t": "2026-11-22T10:00:00.000Z",
+              "crashFreeUsers": 99.1,
+              "crashFreeSessions": 99.86,
+              "users": 51050,
+              "sessions": 408350,
+              "anrRate": 0.6
+            }
+          ],
+          "day": [
+            {
+              "t": "2026-11-18T10:00:00.000Z",
+              "crashFreeUsers": 99.1,
+              "crashFreeSessions": 99.8,
+              "users": 50000,
+              "sessions": 400000,
+              "anrRate": 0.4
+            },
+            {
+              "t": "2026-11-19T10:00:00.000Z",
+              "crashFreeUsers": 99.2,
+              "crashFreeSessions": 99.86,
+              "users": 50010,
+              "sessions": 400070,
+              "anrRate": 0.6
+            },
+            {
+              "t": "2026-11-20T10:00:00.000Z",
+              "crashFreeUsers": 99.3,
+              "crashFreeSessions": 99.84,
+              "users": 50020,
+              "sessions": 400140,
+              "anrRate": 0.4
+            },
+            {
+              "t": "2026-11-21T10:00:00.000Z",
+              "crashFreeUsers": 99.15,
+              "crashFreeSessions": 99.82,
+              "users": 50030,
+              "sessions": 400210,
+              "anrRate": 0.6
+            },
+            {
+              "t": "2026-11-22T10:00:00.000Z",
+              "crashFreeUsers": 99.25,
+              "crashFreeSessions": 99.8,
+              "users": 50040,
+              "sessions": 400280,
+              "anrRate": 0.4
+            }
+          ]
+        },
+        "totals": {
+          "24h": {
+            "crashFreeUsers": 99.6,
+            "crashFreeSessions": 99.8,
+            "users": 15600,
+            "sessions": 78000,
+            "anrRate": 0.3
+          },
+          "7d": {
+            "crashFreeUsers": 99.4,
+            "crashFreeSessions": 99.6,
+            "users": 52000,
+            "sessions": 260000,
+            "anrRate": 0.4
+          },
+          "30d": {
+            "crashFreeUsers": 99.2,
+            "crashFreeSessions": 99.4,
+            "users": 135200,
+            "sessions": 676000,
+            "anrRate": 0.45
+          },
+          "90d": {
+            "crashFreeUsers": 99.1,
+            "crashFreeSessions": 99.3,
+            "users": 301600,
+            "sessions": 1508000,
+            "anrRate": 0.5
+          }
+        }
       }
     ]
   },

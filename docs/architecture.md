@@ -16,8 +16,7 @@ flowchart TB
   end
 
   subgraph pg["Postgres"]
-    state[("panel_state<br/><i>latest snapshot per panel</i>")]
-    metrics[("crash_metrics<br/><i>rate history, 30 rows per app</i>")]
+    state[("panel_state<br/><i>latest snapshot per panel,<br/>with the Crashlytics history</i>")]
     views[["grafana_* views<br/><i>jsonb to columns</i>"]]
     state --> views
   end
@@ -35,11 +34,10 @@ flowchart TB
   you(("You"))
 
   ado & fcr & jsm --> panels
-  store -- "save" --> state & metrics
+  store -- "save" --> state
   state -- "read" --> page
   init -. "each start" .-> views
   views -- "SELECT as grafana_ro" --> dash
-  metrics --> dash
   page -- "n8n page" --> you
   dash -- ":3000" --> you
   you -. "Rerun / Rebuild / Run build" .-> action
@@ -52,7 +50,7 @@ flowchart TB
   classDef user fill:#fbe9e7,stroke:#c8423b,color:#1b1d21
   class ado,fcr,jsm ext
   class trig,panels,store,page,action flow
-  class state,metrics,views db
+  class state,views db
   class init,dash gr
   class you user
   classDef group fill:none,stroke:#9aa0a8,stroke-dasharray:4 3,color:#7a808a
@@ -80,8 +78,11 @@ are created on the first run.
 
 | Table | Content |
 |---|---|
-| `panel_state` | One row per panel (`prs`, `crash`, `incidents`): the latest snapshot as `jsonb` and `generated_at`. |
-| `crash_metrics` | The history of the Crashlytics rates, one row per app on each run. Only the newest 30 rows per app stay. |
+| `panel_state` | One row per panel (`prs`, `crash`, `incidents`): the latest snapshot as `jsonb` and `generated_at`. The `crash` snapshot holds the history of the rates (see Crashlytics). |
+
+There is no history table. The Crashlytics API returns a time series, so each run saves it again in the snapshot.
+`db/schema.sql` drops the old table `crash_metrics` (`DROP TABLE IF EXISTS`), so a database from an earlier version
+loses it on the next run.
 
 The *Store* nodes send the snapshot as one parameter (`$1`), so the SQL text never contains data.
 
@@ -91,11 +92,15 @@ Grafana is optional: the compose profile `grafana` (`COMPOSE_PROFILES=grafana` i
 
 - `grafana-init` runs at each start. It applies `db/schema.sql` and `db/grafana.sql`: the tables, the `grafana_*` views
   and the role `grafana_ro` (password `GRAFANA_DB_PASSWORD`). Grafana starts only after it succeeds.
-- `grafana_ro` is read-only and can read only the views and `crash_metrics`. The views turn the `jsonb` snapshots into
+- `grafana_ro` is read-only and can read only the views. The views turn the `jsonb` snapshots into
   columns. If a snapshot changes its shape, change the view, not the dashboard.
 - The dashboard is generated: edit `scripts/grafana.mjs` and run `npm run grafana`. A test checks that the JSON is up
-  to date and runs every query as `grafana_ro` against demo data. The thresholds are constants in the same file
-  (`CRASH_FREE_BAD`, `ANR_BAD`, `ACTION_URL` and others). The dashboard does not read `config.json`.
+  to date and runs every query as `grafana_ro` against demo data. Other settings are constants in the same file
+  (`ACTION_URL` and others).
+- The Crashlytics thresholds come from `config.json` (`crashlytics.crashFreeMin` and `anrMax`), through the snapshot
+  (columns `crash_free_min` and `anr_max` of `grafana_crash_apps`). One threshold is used for the color of the
+  numbers, the red line of the graphs and the alerts of the brief. For the Google Play bad-behavior limits, set
+  `crashFreeMin` to 98.91 and `anrMax` to 0.47.
 - The cards are [Business Text](https://grafana.com/grafana/plugins/marcusolsson-dynamictext-panel/) panels
   (version 6.1.0, installed from its GitHub release, because some networks block the Grafana catalog). The templates,
   CSS and scripts are in `grafana/cards`. Each template becomes one line, because it goes through Markdown.
@@ -105,8 +110,11 @@ Grafana is optional: the compose profile `grafana` (`COMPOSE_PROFILES=grafana` i
   fills at least 40 % of the height. The red bad-behaviour line shows only when that rule still holds.
 - The build buttons (`pr-actions.js`) send the column `action` of `grafana_prs` to the n8n webhook `<path>/action`
   (the hidden variable `action_url`).
-- The control bar is hidden. The time range is 24 hours, the board refreshes every 5 minutes, and the brief has a
-  *Refresh* button (`refresh.js`).
+- The control bar is hidden. The board refreshes every 5 minutes, and the brief has a *Refresh* button (`refresh.js`).
+- The **range chooser** (`range.hbs`, `range.js`) is a card above the Crashlytics cards: a segmented control with
+  24h, 7d, 30d and 90d. It sets the hidden dashboard variable `range` (`24h`, `7d`, `30d`, `90d`; the default is 7d)
+  with `locationService.partial`, so the panels run again without a page reload. A link with `var-range=30d` works too.
+  The Crashlytics graphs and the 4 numbers on each card show that range (see below).
 
 ## Setup and deploy
 
@@ -149,6 +157,45 @@ Data comes from the Crashlytics Reports API:
 | `topIssues`, filter FATAL + latest version | Top 3 crashes. |
 | `topIssues`, filter FATAL, all versions | Top 5 crashes of all versions (`topAll`). |
 | `topIssues`, filter FATAL + SIGNAL_FRESH + latest version | New crashes. |
+| `appSummary` with `granularity`, filter FATAL and ANR | The history: crash-free users and sessions, users, sessions and ANR users for each hour or day. |
+| `appSummary` over 24 h and 30 d, filter FATAL and ANR | The card numbers of those ranges. |
+
+### History and the range chooser
+
+For all versions and for the latest release, the workflow asks for 2 series: hourly points for the last 7 days
+(`granularity=TIME_GRANULARITY_HOUR`) and daily points for the last 90 days (`TIME_GRANULARITY_DAY`). That is 4
+requests per app, and 8 when the app has ANR (Android) because the ANR users come from their own requests. 90 days is the limit of the API. The snapshot keeps them as
+`history: { hour: [points], day: [points] }` (for the release in `latest.history`, with `young`). A point is
+`{ t, crashFreeUsers, crashFreeSessions, users, sessions, anrRate }`. The ANR rate of a point is the ANR users ÷ all
+users of that point. The view `grafana_crash_history` turns the points into rows.
+
+| Range | Step | Points | Series |
+|---|---|---|---|
+| 24 hours | hour | 24 | hourly |
+| 7 days | hour | 168 | hourly |
+| 30 days | day | 30 | daily |
+| 90 days | day | 90 | daily |
+
+Grafana cuts the series to the range. A release that is less than 7 days old has fewer than 7 daily points
+(`young`). In the 30- and 90-day views its graph uses the hourly points, which cover its whole life, so the graph is
+full.
+
+With a granularity, `groups[0].metrics[]` holds one entry per step, each with `startTime` and `endTime`. Steps with
+no data have no user counts. The first entry is a summary of the whole interval. `crash-snapshot.js` skips every entry
+that is longer than 1.5 steps, so the summary is not a point.
+
+### Card numbers of each range
+
+The 4 numbers on each card (crash-free users and sessions, ANR rate, users) follow the range chooser. They are
+totals of the whole range: users are distinct users, not a sum of the points, because one person can be in many
+points. The snapshot keeps them as `totals: { '24h', '7d', '30d', '90d' }` (for the release in `latest.totals`), and the
+view `grafana_crash_totals` turns them into rows.
+
+- 7 d and 90 d: the summary entry of the hourly and daily history.
+- 24 h and 30 d: their own `appSummary` requests with no granularity (`total24h`, `total30d`, and the same with ANR and
+  for the release). That is 2 to 4 more requests per scope and app.
+
+The brief still uses the `days` window of `config.json` (`grafana_crash_apps`) for its crash-free and ANR alerts.
 
 ## Incidents
 

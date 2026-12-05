@@ -10,6 +10,26 @@ import { buildWorkflow } from '../scripts/build.mjs';
 import { buildDashboard, dashboardJson, DASHBOARD_FILE } from '../scripts/grafana.mjs';
 import { ROOT, exampleConfig } from './harness.mjs';
 
+const HOUR = 3600000;
+const DAY = 86400000;
+const iso = (ms) => new Date(ms).toISOString();
+// Moves the history of a demo app in time so that its last hourly point is the current hour and its last daily point is
+// today. With `sizes`, it makes longer series: all versions (hours, days) and the release (young: { hours, days }).
+function retime(app, clock, sizes) {
+  const hourEnd = Math.floor(clock / HOUR) * HOUR;
+  const dayEnd = Math.floor(clock / DAY) * DAY;
+  const shift = (points, end, step) => points.map((p, i) => ({ ...p, t: iso(end - (points.length - 1 - i) * step) }));
+  const make = (n, end, step, from) => shift(Array.from({ length: n }, (_, i) => ({ ...from[i % from.length] })), end, step);
+  const { history, latest } = app;
+  if (!sizes) return { ...app, history: { hour: shift(history.hour, hourEnd, HOUR), day: shift(history.day, dayEnd, DAY) }, latest: { ...latest, history: { ...latest.history, hour: shift(latest.history.hour, hourEnd, HOUR), day: shift(latest.history.day, dayEnd, DAY) } } };
+  const r = sizes.young;
+  return {
+    ...app,
+    history: { hour: make(sizes.hours, hourEnd, HOUR, history.hour), day: make(sizes.days, dayEnd, DAY, history.day) },
+    latest: { ...latest, history: { hour: make(r.hours, hourEnd, HOUR, latest.history.hour), day: make(r.days, dayEnd, DAY, latest.history.day), young: r.days < 7 } },
+  };
+}
+
 const demo = JSON.parse(readFileSync(join(ROOT, 'test', 'fixtures', 'demo-data.json'), 'utf8'));
 const allPanels = (d) => d.panels.flatMap((p) => [p, ...(p.panels ?? [])]);
 const queries = () => allPanels(buildDashboard()).filter((p) => p.targets).map((p) => [p.title || p.fieldConfig.defaults.displayName || `panel ${p.id}`, p.targets[0].rawSql]);
@@ -32,19 +52,32 @@ test('the dashboard: the brief on the left, the sections on the right, collapsed
   assert.equal(brief.h, rows[0].gridPos.y, 'the brief is as high as the screen part');
   for (const p of top.slice(1)) assert.ok(p.gridPos.x >= brief.w, `${p.title} is right of the brief`);
   assert.deepEqual(top.map((p) => p.title).filter(Boolean), ['Crashlytics · all versions', 'Crashlytics · latest release', 'Pull requests', 'Incidents']);
-  // the 2 crash cards share one line, half each; they draw their graphs and link to their own panel view
+  // the range chooser is the first card of the right column, as wide as the column, above the Crashlytics cards
+  const chooser = top[1];
+  assert.equal(chooser.title, '');
+  assert.deepEqual([chooser.gridPos.x, chooser.gridPos.y, chooser.gridPos.w], [brief.w, 0, 24 - brief.w]);
+  // the 2 crash cards share one line, half each, under the chooser; they draw their graphs and link to their own panel view
   const crash = top.filter((p) => p.title.startsWith('Crashlytics'));
-  assert.deepEqual(crash.map((c) => [c.gridPos.x, c.gridPos.y, c.gridPos.w]), [[brief.w, 0, (24 - brief.w) / 2], [brief.w + (24 - brief.w) / 2, 0, (24 - brief.w) / 2]]);
+  const crashY = chooser.gridPos.y + chooser.gridPos.h;
+  assert.deepEqual(crash.map((c) => [c.gridPos.x, c.gridPos.y, c.gridPos.w]), [[brief.w, crashY, (24 - brief.w) / 2], [brief.w + (24 - brief.w) / 2, crashY, (24 - brief.w) / 2]]);
   for (const c of crash) {
     assert.ok(c.options.content.includes(`(expanded ${c.id})`) && c.options.content.includes(`{{viewUrl ${c.id} true}}`), c.title);
     assert.match(c.options.afterRender, /querySelectorAll\('\.mdk \.chart'\)/, c.title);
     assert.match(c.targets[0].rawSql, /AS users_series,[\s\S]*AS anr_series/, c.title);
-    assert.match(c.targets[0].rawSql, /98\.91 AS users_limit, 0\.47 AS anr_limit/, c.title);
+    // one threshold from config.json (through the snapshot) for the colors and the red line
+    assert.match(c.targets[0].rawSql, /COALESCE\(a\.crash_free_min, 90\) AS users_limit, COALESCE\(a\.anr_max, 1\) AS anr_limit/, c.title);
+    assert.match(c.targets[0].rawSql, /t\.crash_free_users > COALESCE\(a\.crash_free_min, 90\)/, c.title);
+    assert.match(c.targets[0].rawSql, /t\.anr_rate <= COALESCE\(a\.anr_max, 1\)/, c.title);
   }
   assert.ok(!top.some((p) => p.type === 'timeseries'), 'no Grafana graphs on the screen part: they zoom');
   // pull requests and incidents share the next line; the PR card opens its own panel view with the tables
-  const [prs, sla] = top.slice(3);
-  assert.deepEqual([prs.gridPos.x, sla.gridPos.x, prs.gridPos.y], [brief.w, brief.w + (24 - brief.w) / 2, crash[0].gridPos.h]);
+  const [prs, sla] = top.slice(4);
+  assert.deepEqual([prs.gridPos.x, sla.gridPos.x, prs.gridPos.y], [brief.w, brief.w + (24 - brief.w) / 2, crashY + crash[0].gridPos.h]);
+  // no panel of the screen part overlaps another one
+  const rects = top.map((p) => p.gridPos);
+  rects.forEach((a, i) => rects.slice(i + 1).forEach((b) => {
+    assert.ok(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y, `panels overlap: ${JSON.stringify(a)} and ${JSON.stringify(b)}`);
+  }));
   assert.ok(prs.options.content.includes(`(expanded ${prs.id})`) && prs.options.content.includes(`{{viewUrl ${prs.id} true}}`));
   assert.match(prs.targets[0].rawSql, /reviewer_votes, action/);
   // the build buttons: in my rows only, with a click handler and the webhook URL as a hidden dashboard variable
@@ -55,6 +88,28 @@ test('the dashboard: the brief on the left, the sections on the right, collapsed
   assert.match(prs.options.afterRender, /replaceVariables\('\$\{action_url\}'\)/);
   const v = buildDashboard().templating.list.find((x) => x.name === 'action_url');
   assert.deepEqual([v.type, v.hide, v.query], ['constant', 2, 'http://localhost:5678/webhook/morning-deck/action']);
+});
+
+test('the range variable and the range chooser card', () => {
+  const d = buildDashboard();
+  const range = d.templating.list.find((x) => x.name === 'range');
+  assert.deepEqual([range.type, range.hide, range.multi, range.current.value], ['custom', 2, false, '7d'], 'hidden, with the default 7 days');
+  assert.deepEqual(range.options.map((o) => [o.value, o.text]), [['24h', 'Last 24 hours'], ['7d', 'Last 7 days'], ['30d', 'Last 30 days'], ['90d', 'Last 90 days']]);
+  assert.equal(range.query, 'Last 24 hours : 24h, Last 7 days : 7d, Last 30 days : 30d, Last 90 days : 90d');
+  assert.deepEqual(range.options.filter((o) => o.selected).map((o) => o.value), ['7d']);
+  assert.equal(d.timepicker.hidden, true, 'the time picker stays hidden');
+  const chooser = d.panels[1];
+  assert.equal(chooser.targets[0].rawSql, "SELECT '${range}' AS range", 'the card reads the current value from its query');
+  assert.match(chooser.options.content, /role="radiogroup"/);
+  assert.equal(chooser.options.content.match(/role="radio"/g).length, 4);
+  assert.deepEqual([...chooser.options.content.matchAll(/data-value="(\w+)"/g)].map((m) => m[1]), ['24h', '7d', '30d', '90d'], 'the segments are the variable values');
+  assert.deepEqual([...chooser.options.content.matchAll(/<span>(\w+)<\/span>/g)].map((m) => m[1]), ['hourly', 'hourly', 'daily', 'daily']);
+  assert.match(chooser.options.afterRender, /locationService/);
+  assert.match(chooser.options.afterRender, /'var-range'/);
+  assert.match(chooser.options.styles, /prefers-reduced-motion/);
+  // the users and sessions graph follows the variable: its relative time is the variable
+  const users = allPanels(d).find((p) => p.title === 'Users and sessions');
+  assert.equal(users.timeFrom, '${range}');
 });
 
 test('the card helpers are valid JavaScript and every card template has a root with the theme class', () => {
@@ -68,10 +123,11 @@ test('the card helpers are valid JavaScript and every card template has a root w
   }
 });
 
-test('the dashboard reads only the Grafana views and crash_metrics', () => {
+test('the dashboard reads only the Grafana views', () => {
   for (const [title, sql] of queries()) {
-    assert.doesNotMatch(sql, /panel_state/, title);
-    assert.match(sql, /\b(grafana_\w+|crash_metrics)\b/, title);
+    assert.doesNotMatch(sql, /panel_state|crash_metrics/, title);
+    // the range chooser reads no table: it only returns the value of the variable
+    if (sql !== "SELECT '${range}' AS range") assert.match(sql, /\bgrafana_\w+\b/, title);
   }
 });
 
@@ -117,8 +173,8 @@ test('every dashboard query runs as grafana_ro, and grafana_ro cannot write', { 
   const { crash, incidents, ...prs } = demo;
   sql(withData(store['Store PRs'], { ...prs, generatedAt: now, repos: [...prs.repos, { label: 'Broken', error: 'HTTP 401', mine: [], review: [] }] }));
   sql(withData(store['Store incidents'], { ...incidents, generatedAt: now }));
-  // demo apps have no appId; crash_metrics needs one
-  sql(withData(store['Store Crashlytics'], { ...crash, generatedAt: now, apps: crash.apps.map((a) => ({ appId: 'app-1', ...a })) }));
+  // the demo history is from the past: move it so that its last point is now
+  sql(withData(store['Store Crashlytics'], { ...crash, generatedAt: now, apps: crash.apps.map((a) => retime(a, Date.now())) }));
 
   const counts = (q) => sql(q, 'grafana_ro');
   assert.equal(counts("select count(*) from grafana_prs where list = 'mine'"), '3');
@@ -146,13 +202,54 @@ test('every dashboard query runs as grafana_ro, and grafana_ro cannot write', { 
   assert.equal(sql(brief(), 'grafana_ro').split('\n')[0].split('|')[5], '8', 'the brief counts all items');
 
   for (const [title, query] of queries()) {
-    const text = query.replaceAll(/\$__timeFilter\(([\w.]+)\)/g, "$1 > now() - interval '2 days'");
+    const text = query.replaceAll('${range}', '7d').replaceAll(/\$__timeFilter\(([\w.]+)\)/g, "$1 > now() - interval '2 days'");
     const r = psql('grafana_ro', text);
     assert.equal(r.status, 0, `${title}: ${r.stderr}`);
     assert.notEqual(r.stdout.trim(), '', `${title} returns no rows with demo data`);
   }
 
-  for (const write of ["insert into panel_state values ('x', '{}', now())", 'delete from crash_metrics', 'select * from panel_state']) {
+  // Every crash query once per range value: the points and the step (hour or day) that the graphs get.
+  // Android: all versions with 90 days, and a release of 3 days (young). iOS: a release of 40 days (not young).
+  const clock = Date.now();
+  const android = retime(crash.apps[0], clock, { hours: 168, days: 90, young: { hours: 72, days: 3 } });
+  const ios = { ...retime(crash.apps[0], clock, { hours: 168, days: 90, young: { hours: 168, days: 40 } }), label: 'iOS PROD' };
+  sql(withData(store['Store Crashlytics'], { ...crash, generatedAt: new Date().toISOString(), apps: [android, ios] }));
+  const dashboard = buildDashboard();
+  const cardSql = (title) => allPanels(dashboard).find((p) => p.title === title).targets[0].rawSql;
+  const asJson = (query, range) => JSON.parse(sql(`select json_agg(row_to_json(q)) from (${query.replaceAll('${range}', range)}) q`, 'grafana_ro'));
+  const stepOf = (series) => (series.length < 2 ? null : (series[1][0] - series[0][0]) / 3600000 === 1 ? 'hour' : (series[1][0] - series[0][0]) / 86400000 === 1 ? 'day' : 'other');
+  const expected = {
+    // range: [all versions: points, step], [young release: points, step], [old release: points, step]
+    '24h': [[24, 'hour'], [24, 'hour'], [24, 'hour']],
+    '7d': [[168, 'hour'], [72, 'hour'], [168, 'hour']],
+    '30d': [[30, 'day'], [72, 'hour'], [30, 'day']],
+    '90d': [[90, 'day'], [72, 'hour'], [40, 'day']],
+  };
+  for (const [range, [all, young, old]] of Object.entries(expected)) {
+    const everything = asJson(cardSql('Crashlytics · all versions'), range).find((r) => r.app === 'Android PROD');
+    const release = asJson(cardSql('Crashlytics · latest release'), range);
+    for (const [series, want, what] of [
+      [everything.users_series, all, `all versions, ${range}`],
+      [everything.anr_series, all, `all versions ANR, ${range}`],
+      [release.find((r) => r.app === 'Android PROD').users_series, young, `young release, ${range}`],
+      [release.find((r) => r.app === 'Android PROD').anr_series, young, `young release ANR, ${range}`],
+      [release.find((r) => r.app === 'iOS PROD').users_series, old, `old release, ${range}`],
+    ]) assert.deepEqual([series.length, stepOf(series)], want, what);
+    assert.deepEqual(asJson("SELECT '${range}' AS range", range), [{ range }]);
+    // the subtitle names the range and the step
+    const text = (r) => r.range_text;
+    assert.equal(text(everything), { '24h': 'last 24 hours, hourly', '7d': 'last 7 days, hourly', '30d': 'last 30 days, daily', '90d': 'last 90 days, daily' }[range]);
+    assert.equal(text(release.find((r) => r.app === 'Android PROD')), { '24h': 'last 24 hours, hourly', '7d': 'last 7 days, hourly', '30d': 'last 30 days, hourly', '90d': 'last 90 days, hourly' }[range]);
+    assert.equal(text(release.find((r) => r.app === 'iOS PROD')), { '24h': 'last 24 hours, hourly', '7d': 'last 7 days, hourly', '30d': 'last 30 days, daily', '90d': 'last 90 days, daily' }[range]);
+    // the graph "Users and sessions": the same points and step, for each app
+    const graph = asJson(cardSql('Users and sessions'), range);
+    const users = graph.filter((r) => r.metric === 'Android PROD · users');
+    assert.deepEqual([users.length, graph.filter((r) => r.metric === 'iOS PROD · sessions').length], [all[0], all[0]], `users and sessions, ${range}`);
+    assert.equal(stepOf(users.map((r) => [Date.parse(r.time), 0])), all[1], `users and sessions step, ${range}`);
+  }
+  assert.equal(sql("select count(*) from pg_class where relname = 'crash_metrics'"), '0');
+
+  for (const write of ["insert into panel_state values ('x', '{}', now())", 'select * from panel_state']) {
     assert.notEqual(psql('grafana_ro', write).status, 0, `grafana_ro must not run: ${write}`);
   }
 });

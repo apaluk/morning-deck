@@ -5,19 +5,6 @@ CREATE TABLE IF NOT EXISTS panel_state (
   data         jsonb NOT NULL,
   generated_at timestamptz NOT NULL
 );
-CREATE TABLE IF NOT EXISTS crash_metrics (
-  id                      bigserial PRIMARY KEY,
-  app_id                  text NOT NULL,
-  label                   text,
-  recorded_at             timestamptz NOT NULL DEFAULT now(),
-  crash_free_users        numeric,
-  crash_free_sessions     numeric,
-  crash_rate              numeric,
-  anr_rate                numeric,
-  users                   bigint,
-  sessions                bigint,
-  latest_version          text,
-  latest_crash_free_users numeric,
-  latest_anr_rate         numeric
-);
-CREATE INDEX IF NOT EXISTS crash_metrics_app_time ON crash_metrics (app_id, recorded_at DESC);
+-- The Crashlytics history is now saved in the panel_state snapshot. The old table held only about 30 hours of
+-- snapshots, so it is dropped (a no-op once it is gone).
+DROP TABLE IF EXISTS crash_metrics;
