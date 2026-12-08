@@ -261,4 +261,8 @@ the numbers of each filter (`summary.all`, `android`, `ios`, `bff`).
 - **SP**: *planned* = all SP of the sprint, *done* = SP in done, *in progress* = SP in progress, in review and in test.
   Tickets without SP count as 0 and are counted as *unestimated*.
 - The sprint name and end date come from `sprint.sprintField` (the active sprint that most tickets are in).
-- The Jira credential is the same as for the incidents. There is no Grafana view or card for the sprint yet: the data is in `panel_state` (`panel = 'sprint'`).
+- The Jira credential is the same as for the incidents.
+- **Grafana**: the views `grafana_sprint` (a row per ticket) and `grafana_sprint_summary` (a row per filter: `all`,
+  `android`, `ios`, `bff`). The *Sprint* card shows the five stages with tickets and SP, and the SP bar. Its chips set
+  the hidden variable `platform` (like the range chooser sets `range`); the table *Sprint tickets* in the collapsed row
+  *Sprint details* follows the same chip.

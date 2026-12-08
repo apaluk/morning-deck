@@ -13,7 +13,7 @@ $$ SELECT CASE WHEN jsonb_typeof(j) = 'array' THEN j ELSE '[]'::jsonb END $$;
 
 -- Views turn the panel snapshots (panel_state.data) into plain columns. Grafana reads only the views.
 -- A changed view is dropped and created again, because CREATE OR REPLACE VIEW cannot remove or rename columns.
-DROP VIEW IF EXISTS grafana_prs, grafana_incidents, grafana_incident_queue, grafana_incident_others, grafana_crash_apps, grafana_crash_issues, grafana_crash_history, grafana_crash_totals, grafana_honeycomb_slos, grafana_honeycomb_queries, grafana_honeycomb_rows, grafana_errors, grafana_updates;
+DROP VIEW IF EXISTS grafana_sprint, grafana_sprint_summary, grafana_prs, grafana_incidents, grafana_incident_queue, grafana_incident_others, grafana_crash_apps, grafana_crash_issues, grafana_crash_history, grafana_crash_totals, grafana_honeycomb_slos, grafana_honeycomb_queries, grafana_honeycomb_rows, grafana_errors, grafana_updates;
 
 -- One row per pull request: list 'mine' or 'review'.
 CREATE VIEW grafana_prs AS
@@ -243,6 +243,59 @@ CROSS JOIN LATERAL jsonb_array_elements(grafana_array(s.data->'queries')) WITH O
 CROSS JOIN LATERAL jsonb_array_elements(grafana_array(q.query->'rows')) WITH ORDINALITY AS r(item, rank)
 WHERE s.panel = 'honeycomb';
 
+-- One row per ticket of the current sprint. stage: open, progress, review, test or done (stage_order sorts them).
+-- platforms: the names for display; is_android, is_ios and is_bff filter (a ticket can have two platforms).
+CREATE VIEW grafana_sprint AS
+SELECT i->>'key' AS key,
+       i->>'title' AS title,
+       i->>'url' AS url,
+       i->>'type' AS type,
+       i->>'status' AS status,
+       i->>'stage' AS stage,
+       CASE i->>'stage' WHEN 'open' THEN 1 WHEN 'progress' THEN 2 WHEN 'review' THEN 3 WHEN 'test' THEN 4 WHEN 'done' THEN 5 END AS stage_order,
+       (i->>'sp')::numeric AS sp,
+       i->>'assignee' AS assignee,
+       (SELECT string_agg(CASE v WHEN 'ios' THEN 'iOS' WHEN 'bff' THEN 'BFF' ELSE initcap(v) END, ', ' ORDER BY v)
+          FROM jsonb_array_elements_text(grafana_array(i->'platforms')) v) AS platforms,
+       grafana_array(i->'platforms') @> '"android"' AS is_android,
+       grafana_array(i->'platforms') @> '"ios"' AS is_ios,
+       grafana_array(i->'platforms') @> '"bff"' AS is_bff,
+       s.generated_at
+FROM panel_state s
+CROSS JOIN LATERAL jsonb_array_elements(grafana_array(s.data->'issues')) i
+WHERE s.panel = 'sprint';
+
+-- The numbers of each filter: one row per platform ('all', 'android', 'ios', 'bff'), with the tickets and the story
+-- points (SP) of each stage, and the sprint itself. SP: planned = all, done, in progress (progress + review + test), open.
+CREATE VIEW grafana_sprint_summary AS
+SELECT p.key AS platform,
+       (p.value->>'count')::int AS tickets,
+       COALESCE((p.value->>'unestimated')::int, 0) AS unestimated,
+       COALESCE((p.value->'sp'->>'planned')::numeric, 0) AS sp_planned,
+       COALESCE((p.value->'sp'->>'done')::numeric, 0) AS sp_done,
+       COALESCE((p.value->'sp'->>'inProgress')::numeric, 0) AS sp_in_progress,
+       COALESCE((p.value->'sp'->>'open')::numeric, 0) AS sp_open,
+       COALESCE((p.value->'byStage'->'open'->>'count')::int, 0) AS open_tickets,
+       COALESCE((p.value->'byStage'->'open'->>'sp')::numeric, 0) AS open_sp,
+       COALESCE((p.value->'byStage'->'progress'->>'count')::int, 0) AS progress_tickets,
+       COALESCE((p.value->'byStage'->'progress'->>'sp')::numeric, 0) AS progress_sp,
+       COALESCE((p.value->'byStage'->'review'->>'count')::int, 0) AS review_tickets,
+       COALESCE((p.value->'byStage'->'review'->>'sp')::numeric, 0) AS review_sp,
+       COALESCE((p.value->'byStage'->'test'->>'count')::int, 0) AS test_tickets,
+       COALESCE((p.value->'byStage'->'test'->>'sp')::numeric, 0) AS test_sp,
+       COALESCE((p.value->'byStage'->'done'->>'count')::int, 0) AS done_tickets,
+       COALESCE((p.value->'byStage'->'done'->>'sp')::numeric, 0) AS done_sp,
+       s.data->'sprint'->>'name' AS sprint,
+       (s.data->'sprint'->>'startDate')::timestamptz AS start_at,
+       (s.data->'sprint'->>'endDate')::timestamptz AS end_at,
+       s.data->>'url' AS sprint_url,
+       (s.data->>'total')::int AS total,
+       COALESCE((s.data->>'truncated')::boolean, false) AS truncated,
+       s.generated_at
+FROM panel_state s
+CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(s.data->'summary') = 'object' THEN s.data->'summary' ELSE '{}'::jsonb END) p
+WHERE s.panel = 'sprint';
+
 -- Errors of the last run, from all panels.
 CREATE VIEW grafana_errors AS
 SELECT 'Pull requests' AS panel, r->>'label' AS source, r->>'error' AS message, s.generated_at
@@ -260,11 +313,15 @@ WHERE s.panel = 'incidents'
 UNION ALL
 SELECT 'Honeycomb', s.data->>'environment', e, s.generated_at
 FROM panel_state s CROSS JOIN LATERAL jsonb_array_elements_text(grafana_array(s.data->'errors')) e
-WHERE s.panel = 'honeycomb';
+WHERE s.panel = 'honeycomb'
+UNION ALL
+SELECT 'Sprint', s.data->'sprint'->>'name', e, s.generated_at
+FROM panel_state s CROSS JOIN LATERAL jsonb_array_elements_text(grafana_array(s.data->'errors')) e
+WHERE s.panel = 'sprint';
 
 -- The time of the last run of each panel.
 CREATE VIEW grafana_updates AS
-SELECT CASE panel WHEN 'prs' THEN 'Pull requests' WHEN 'crash' THEN 'Crashlytics' WHEN 'incidents' THEN 'Incidents' WHEN 'honeycomb' THEN 'Honeycomb' ELSE panel END AS panel,
+SELECT CASE panel WHEN 'prs' THEN 'Pull requests' WHEN 'crash' THEN 'Crashlytics' WHEN 'incidents' THEN 'Incidents' WHEN 'honeycomb' THEN 'Honeycomb' WHEN 'sprint' THEN 'Sprint' ELSE panel END AS panel,
        generated_at
 FROM panel_state;
 
@@ -274,4 +331,4 @@ GRANT CONNECT ON DATABASE morning_deck TO grafana_ro;
 GRANT USAGE ON SCHEMA public TO grafana_ro;
 GRANT SELECT ON grafana_prs, grafana_incidents, grafana_incident_queue, grafana_incident_others, grafana_crash_apps, grafana_crash_issues,
                 grafana_crash_history, grafana_crash_totals, grafana_honeycomb_slos, grafana_honeycomb_queries, grafana_honeycomb_rows,
-                grafana_errors, grafana_updates TO grafana_ro;
+                grafana_sprint, grafana_sprint_summary, grafana_errors, grafana_updates TO grafana_ro;
