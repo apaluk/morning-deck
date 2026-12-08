@@ -159,7 +159,7 @@ test('the range variable and the range chooser card', () => {
   assert.match(chooser.options.content, /role="radiogroup"/);
   assert.equal(chooser.options.content.match(/role="radio"/g).length, 4);
   assert.deepEqual([...chooser.options.content.matchAll(/data-value="(\w+)"/g)].map((m) => m[1]), ['24h', '7d', '30d', '90d'], 'the segments are the variable values');
-  assert.deepEqual([...chooser.options.content.matchAll(/<span>(\w+)<\/span>/g)].map((m) => m[1]), ['hourly', 'hourly', 'daily', 'daily']);
+  assert.doesNotMatch(chooser.options.content, /hourly|daily/, 'no granularity: the range is also for the pipelines');
   assert.match(chooser.options.afterRender, /locationService/);
   assert.match(chooser.options.afterRender, /'var-range'/);
   assert.match(chooser.options.styles, /prefers-reduced-motion/);
