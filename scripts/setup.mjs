@@ -7,7 +7,7 @@
 //    (scripts/preflight.mjs), and finds a free port.
 // 2. Guides the user through the n8n owner account and the API key, and saves the key in .env (git-ignored).
 // 3. Starts Postgres next to n8n (docker-compose.yml) and creates its n8n credential. The password is in .env.
-//    Optional: starts Grafana with a dashboard of the same data (profile "grafana" of docker-compose.yml).
+//    Starts Grafana, which shows the dashboard of this data (docker-compose.yml).
 // 4. Asks which panels to show. Each panel asks its own questions (panels/<name>/setup.mjs) and creates its
 //    n8n credential. Tokens and keys go straight into n8n; this script does not save them anywhere.
 // 5. Writes config.json, creates or updates the workflow in n8n and publishes it.
@@ -76,7 +76,7 @@ async function main() {
   const config = previous
     ? structuredClone(previous)
     : { n8n: example.n8n, credentials: {}, page: example.page };
-  config.page = { ...config.page, panels: enabled };
+  config.page = { panels: enabled };
   config.credentials ??= {};
   config.credentials.postgres = dbCredential;
 
@@ -112,19 +112,24 @@ async function main() {
 
   // 5. First fetch
   title('6. First fetch');
-  const page = `${url}/webhook/${config.n8n.webhookPath}`;
-  // n8n registers the webhooks a moment after the publish.
-  for (let i = 0; i < 15 && (await fetch(page).then((r) => r.status, () => 0)) === 404; i++) await new Promise((r) => setTimeout(r, 1000));
+  const refresh = `${url}/webhook/${config.n8n.webhookPath}/refresh`;
   say('Fetching the data for the first time. This can take a minute.');
   try {
-    const res = await fetch(`${page}/refresh`, { method: 'POST', signal: AbortSignal.timeout(180000) });
-    say(res.ok ? 'Done. If a card shows "⚠ errors", hover over it to see the cause.' : `The refresh returned HTTP ${res.status}. Open the workflow in n8n and look at the last execution.`);
+    // n8n registers the webhooks a moment after the publish. Until then, the refresh webhook answers 404.
+    let res;
+    for (let i = 0; i < 15; i++) {
+      res = await fetch(refresh, { method: 'POST', signal: AbortSignal.timeout(180000) });
+      if (res.status !== 404) break;
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    say(res.ok ? 'Done.' : `The refresh returned HTTP ${res.status}. Open the workflow in n8n and look at the last execution.`);
   } catch (e) {
-    say(`The refresh did not finish (${e.message}). The page fetches again when you open it.`);
+    say(`The refresh did not finish (${e.message}). The workflow fetches the data again at the next scheduled run.`);
   }
-  say(`\nYour page: ${page}`);
+  const grafana = `http://localhost:${readDotEnv().GRAFANA_PORT || '3000'}`;
+  say(`\nYour dashboard: ${grafana} (user admin, password GRAFANA_ADMIN_PASSWORD in .env)`);
   say('To change a setting later, edit config.json and run `npm run deploy`, or run `npm run setup` again.');
-  if (await yes('Open the page in the browser now?', true)) openUrl(page);
+  if (await yes('Open the dashboard in the browser now?', true)) openUrl(grafana);
 }
 
 async function healthy(url) {
@@ -158,13 +163,13 @@ async function startN8n(url) {
   }
   url = `${u.protocol}//${u.hostname}:${port}`;
 
-  ensurePostgresPassword();
+  ensurePasswords();
   const tz = readDotEnv().TZ || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   writeDotEnv({ TZ: tz, N8N_PORT: port });
   say(`Time zone for the schedule: ${tz} (TZ in .env).`);
   say('Starting n8n. The first time, Docker downloads the n8n image. This can take a few minutes.');
-  if (!run('docker', ['compose', 'up', '-d'], { cwd: ROOT, stdio: 'inherit', timeout: 0 }).ok) {
-    throw new Error('`docker compose up -d` failed. Read the message above. Then run `npm run setup` again.');
+  if (!run('docker', ['compose', 'up', '-d', 'postgres', 'n8n'], { cwd: ROOT, stdio: 'inherit', timeout: 0 }).ok) {
+    throw new Error('`docker compose up -d postgres n8n` failed. Read the message above. Then run `npm run setup` again.');
   }
   say('Waiting for n8n to start…');
   for (let i = 0; i < 90; i++) {
@@ -178,14 +183,23 @@ async function startN8n(url) {
   throw new Error('n8n did not start in 3 minutes. The last lines of its log are above. Run `docker compose logs n8n` for all of it.');
 }
 
-/** The Postgres password is in .env (git-ignored). docker-compose.yml needs it. Generates one if it is missing. */
-function ensurePostgresPassword() {
-  const current = readDotEnv().POSTGRES_PASSWORD;
-  if (current) return current;
-  const password = randomBytes(24).toString('hex');
-  writeDotEnv({ POSTGRES_PASSWORD: password });
-  say('Generated a password for the database. It is saved in .env (git-ignored).');
-  return password;
+/**
+ * The passwords of Postgres and Grafana are in .env (git-ignored). docker-compose.yml needs them.
+ * Generates the missing ones. Returns the Postgres password.
+ */
+function ensurePasswords() {
+  const env = readDotEnv();
+  const missing = {
+    POSTGRES_PASSWORD: randomBytes(24).toString('hex'),
+    GRAFANA_DB_PASSWORD: randomBytes(24).toString('hex'),
+    GRAFANA_ADMIN_PASSWORD: randomBytes(12).toString('hex'),
+  };
+  for (const key of Object.keys(missing)) if (env[key]) delete missing[key];
+  if (Object.keys(missing).length) {
+    writeDotEnv(missing);
+    say(`Generated ${Object.keys(missing).join(', ')}. They are saved in .env (git-ignored).`);
+  }
+  return readDotEnv().POSTGRES_PASSWORD;
 }
 
 /**
@@ -193,15 +207,15 @@ function ensurePostgresPassword() {
  * Returns the credential reference ({ name, id }). The n8n of this compose project reaches Postgres at host `postgres`.
  */
 async function databaseStep(url, api, credentials, current) {
-  const password = ensurePostgresPassword();
+  const password = ensurePasswords();
   const compose = (...args) => run('docker', ['compose', ...args], { cwd: ROOT });
   const managed = compose('ps', '-q', 'n8n').out.trim() !== '';
   let host = 'postgres';
   let port = 5432;
   if (managed) {
     say('Starting Postgres next to n8n. n8n restarts only if its settings changed.');
-    if (!run('docker', ['compose', 'up', '-d'], { cwd: ROOT, stdio: 'inherit', timeout: 0 }).ok) {
-      throw new Error('`docker compose up -d` failed. Read the message above. Then run `npm run setup` again.');
+    if (!run('docker', ['compose', 'up', '-d', 'postgres', 'n8n'], { cwd: ROOT, stdio: 'inherit', timeout: 0 }).ok) {
+      throw new Error('`docker compose up -d postgres n8n` failed. Read the message above. Then run `npm run setup` again.');
     }
     for (let i = 0; i < 30 && !compose('exec', '-T', 'postgres', 'pg_isready', '-U', 'morning_deck').ok; i++) {
       await new Promise((r) => setTimeout(r, 2000));
@@ -223,30 +237,16 @@ async function databaseStep(url, api, credentials, current) {
 
 /**
  * Grafana shows the database in a dashboard (grafana/). It needs the Postgres of docker-compose.yml.
- * Turns on the compose profile "grafana" in .env and generates its passwords there.
+ * Starts it. Its passwords are in .env (ensurePasswords).
  */
 async function grafanaStep() {
   const compose = (...args) => run('docker', ['compose', ...args], { cwd: ROOT });
   if (!compose('ps', '-q', 'postgres').out.trim()) {
-    say('Grafana needs the Postgres of docker-compose.yml. It does not run here, so Grafana is skipped.');
+    say('Grafana needs the Postgres of docker-compose.yml. It does not run here, so the setup does not start Grafana.');
+    say('Point a Grafana of your own at your database: see db/grafana.sql and grafana/.');
     return;
   }
-  const env = readDotEnv();
-  const profiles = (env.COMPOSE_PROFILES ?? '').split(',').map((s) => s.trim()).filter(Boolean);
-  const on = profiles.includes('grafana');
-  if (!(await yes('Start Grafana with a dashboard of this data (http://localhost:3000)?', on))) {
-    if (on) {
-      writeDotEnv({ COMPOSE_PROFILES: profiles.filter((s) => s !== 'grafana').join(',') });
-      compose('stop', 'grafana');
-      say('Grafana is turned off. Its data stays in the Docker volume.');
-    }
-    return;
-  }
-  writeDotEnv({
-    COMPOSE_PROFILES: [...new Set([...profiles, 'grafana'])].join(','),
-    GRAFANA_DB_PASSWORD: env.GRAFANA_DB_PASSWORD || randomBytes(24).toString('hex'),
-    GRAFANA_ADMIN_PASSWORD: env.GRAFANA_ADMIN_PASSWORD || randomBytes(12).toString('hex'),
-  });
+  ensurePasswords();
   say('Starting Grafana. The first start downloads the image and can take some minutes.');
   if (!run('docker', ['compose', 'up', '-d', 'grafana'], { cwd: ROOT, stdio: 'inherit', timeout: 0 }).ok) {
     throw new Error('`docker compose up -d grafana` failed. Read the message above. Then run `npm run setup` again.');

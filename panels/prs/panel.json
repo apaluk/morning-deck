@@ -1,7 +1,6 @@
 {
   "title": "Pull requests (Azure DevOps)",
   "order": 1,
-  "cardId": "prs",
   "credentials": {
     "azureDevOps": "httpBasicAuth"
   },

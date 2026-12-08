@@ -204,60 +204,6 @@
     },
     {
       "parameters": {
-        "path": "%%n8n.webhookPath%%",
-        "responseMode": "responseNode",
-        "options": {}
-      },
-      "id": "eedb4d64-a434-4179-a126-748f209425bd",
-      "name": "Dashboard page",
-      "type": "n8n-nodes-base.webhook",
-      "typeVersion": 2.2,
-      "position": [
-        0,
-        288
-      ],
-      "webhookId": "809ae94d-5f8e-4fe8-bece-b819f034873b"
-    },
-    {
-      "parameters": {
-        "jsCode": "@file:page/render-page.js"
-      },
-      "id": "8a723acc-2ffd-468d-a5ad-a558ce8f0527",
-      "name": "Render page",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        512,
-        416
-      ]
-    },
-    {
-      "parameters": {
-        "respondWith": "text",
-        "responseBody": "={{ $json.html }}",
-        "options": {
-          "responseHeaders": {
-            "entries": [
-              {
-                "name": "Content-Type",
-                "value": "text/html; charset=utf-8"
-              }
-            ]
-          },
-          "enableStreaming": false
-        }
-      },
-      "id": "05b41a33-4a4f-48dd-b624-fadf830e0d3a",
-      "name": "Respond with HTML",
-      "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.5,
-      "position": [
-        736,
-        416
-      ]
-    },
-    {
-      "parameters": {
         "url": "=https://dev.azure.com/{{ $('Last push').item.json.org }}/{{ encodeURIComponent($('Last push').item.json.project) }}/_apis/policy/evaluations?artifactId={{ encodeURIComponent('vstfs:///CodeReview/CodeReviewId/' + $('Last push').item.json.projectId + '/' + $('Last push').item.json.prId) }}&api-version=7.1-preview.1",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpBasicAuth",
@@ -601,7 +547,7 @@
       "parameters": {
         "mode": "runOnceForAllItems",
         "language": "javaScript",
-        "jsCode": "@file:page/collect.js"
+        "jsCode": "@file:workflow/collect.js"
       },
       "id": "6f1d2c3a-0b7e-4c55-9a1e-2d4b8c7e9f10",
       "name": "Collect snapshots",
@@ -681,7 +627,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "@file:page/load.sql",
+        "query": "@file:workflow/load.sql",
         "options": {}
       },
       "id": "39784ddc-0fb4-4548-9fc7-9ef26a229223",
@@ -691,26 +637,6 @@
       "position": [
         6000,
         100
-      ],
-      "credentials": {
-        "postgres": "@credential:postgres"
-      },
-      "onError": "continueRegularOutput",
-      "alwaysOutputData": true
-    },
-    {
-      "parameters": {
-        "operation": "executeQuery",
-        "query": "@file:page/load.sql",
-        "options": {}
-      },
-      "id": "a893ec0f-1c09-4a1c-9b9e-c3e0979078f6",
-      "name": "Load page data",
-      "type": "n8n-nodes-base.postgres",
-      "typeVersion": 2.5,
-      "position": [
-        288,
-        416
       ],
       "credentials": {
         "postgres": "@credential:postgres"
@@ -791,28 +717,6 @@
         [
           {
             "node": "Get builds",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Dashboard page": {
-      "main": [
-        [
-          {
-            "node": "Load page data",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Render page": {
-      "main": [
-        [
-          {
-            "node": "Respond with HTML",
             "type": "main",
             "index": 0
           }
@@ -1045,17 +949,6 @@
           }
         ]
       ]
-    },
-    "Load page data": {
-      "main": [
-        [
-          {
-            "node": "Render page",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
     }
   },
   "settings": {
@@ -1084,16 +977,6 @@
         "Store PRs"
       ],
       "description": "Lists active PRs per repo, adds comments, pushes, builds (and the failed step of my failed builds), saves the snapshot in Postgres"
-    },
-    {
-      "id": "2e42b6b5-ab19-4bfa-925c-a62e4ba623ee",
-      "name": "Serve dashboard",
-      "nodeNames": [
-        "Load page data",
-        "Render page",
-        "Respond with HTML"
-      ],
-      "description": "GET /webhook/%%n8n.webhookPath%% returns the HTML page with the snapshot saved in Postgres"
     },
     {
       "id": "bdd8312b-f85b-47d5-8c9d-f80a830b8d74",

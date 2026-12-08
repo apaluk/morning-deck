@@ -1,4 +1,4 @@
-// Answer of the refresh webhook: the saved data of all panels, in the shape the page uses.
+// Answer of the refresh webhook: the saved data of all panels in one object.
 // scripts/build.mjs connects the last panel to Load snapshots, which reads the rows from Postgres.
 // A failed load gives an item without `panel`. It is ignored, so the panels are empty.
 const rows = $input.all().map((i) => i.json).filter((r) => r && r.panel);

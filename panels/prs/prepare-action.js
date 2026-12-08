@@ -1,4 +1,4 @@
-// Turns a button press on the page (POST …/dashboard/action, form-encoded) into one Azure DevOps call.
+// Turns a build button press in Grafana (POST …/<webhookPath>/action, form-encoded) into one Azure DevOps call.
 //   rerun   → retry the failed jobs of a build          (buildId)
 //   rebuild → re-queue an expired build-policy evaluation (evaluationId)
 //             or queue a new PR run of the pipeline      (definitionId + prId)

@@ -21,12 +21,11 @@ flowchart TB
     state --> views
   end
 
-  subgraph serve["n8n · webhooks"]
-    page["GET /webhook/&lt;path&gt;<br/>Render page"]
+  subgraph serve["n8n · webhook"]
     action["POST …/action<br/>Prepare action → Call DevOps"]
   end
 
-  subgraph graf["Grafana (optional)"]
+  subgraph graf["Grafana"]
     init["grafana-init<br/><i>schema, views, grafana_ro</i>"]
     dash["Morning Deck dashboard<br/><i>brief, cards, detail rows</i>"]
   end
@@ -35,10 +34,8 @@ flowchart TB
 
   ado & fcr & jsm --> panels
   store -- "save" --> state
-  state -- "read" --> page
   init -. "each start" .-> views
   views -- "SELECT as grafana_ro" --> dash
-  page -- "n8n page" --> you
   dash -- ":3000" --> you
   you -. "Rerun / Rebuild / Run build" .-> action
   action -. "retry or queue a build" .-> ado
@@ -49,7 +46,7 @@ flowchart TB
   classDef gr fill:#f3e8fd,stroke:#8a4fd8,color:#1b1d21
   classDef user fill:#fbe9e7,stroke:#c8423b,color:#1b1d21
   class ado,fcr,jsm ext
-  class trig,panels,store,page,action flow
+  class trig,panels,store,action flow
   class state,views db
   class init,dash gr
   class you user
@@ -57,17 +54,17 @@ flowchart TB
   class apis,collect,pg,serve,graf group
 ```
 
-Solid lines show the data, dotted lines the build buttons and the Grafana start. Only the hourly run (or *Refresh*)
-calls the APIs. The n8n page and Grafana read the same data from Postgres.
+Solid lines show the data, dotted lines the build buttons and the Grafana start. Only the hourly run (or a POST to
+`…/refresh`) calls the APIs. Grafana reads the data from Postgres. n8n does not serve a page.
 
 ## Workflow
 
 - Each panel is described in `panels/<name>/panel.json`: its nodes, its first and last node and its credentials.
   `scripts/build.mjs` keeps the panels in `page.panels` and connects them in that order.
 - The panels do not depend on each other. Each ends with a *Store* node that saves its snapshot. After the last panel,
-  *Collect snapshots* (`page/collect.js`) builds the answer of the refresh webhook.
-- The HTTP and Postgres nodes continue on errors. A broken credential shows as an error on that card only. If the
-  database load fails, the page fetches the data by itself.
+  *Collect snapshots* (`workflow/collect.js`) builds the answer of the refresh webhook.
+- The HTTP and Postgres nodes continue on errors. A broken credential shows as an error of that source only, in the
+  view `grafana_errors` (the brief and the row *Errors of the last run*).
 - Manual test runs in the n8n editor also write to the database.
 
 ## Storage
@@ -88,7 +85,7 @@ The *Store* nodes send the snapshot as one parameter (`$1`), so the SQL text nev
 
 ## Grafana
 
-Grafana is optional: the compose profile `grafana` (`COMPOSE_PROFILES=grafana` in `.env`).
+Grafana is the `grafana` service in `docker-compose.yml`. It shows the dashboard at http://localhost:3000.
 
 - `grafana-init` runs at each start. It applies `db/schema.sql` and `db/grafana.sql`: the tables, the `grafana_*` views
   and the role `grafana_ro` (password `GRAFANA_DB_PASSWORD`). Grafana starts only after it succeeds.
@@ -205,9 +202,3 @@ The brief still uses the `days` window of `config.json` (`grafana_crash_apps`) f
 
 The time left is `ongoingCycle.remainingTime` of the SLA field: red when breached, amber under 24 hours, grey when
 paused.
-
-## Page
-
-The page is plain HTML, CSS and JavaScript, with no build step. Each `panels/<name>/panel.js` calls
-`registerPanel({ id, render })` from `page/core.js`. Open cards are kept in the URL hash, because n8n serves the page
-in a sandbox without `localStorage`. The page sends "simple" requests (no JSON body), so there is no CORS preflight.

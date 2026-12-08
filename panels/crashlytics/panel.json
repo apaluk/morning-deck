@@ -1,7 +1,6 @@
 {
   "title": "Crashlytics (Firebase)",
   "order": 2,
-  "cardId": "crash",
   "credentials": {
     "google": "googleApi"
   },

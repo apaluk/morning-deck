@@ -30,9 +30,9 @@ const BRIEF_MAX = 8;
 // (`timeFrom`) of a panel, which Grafana reads as 24h, 7d, 30d, 90d. 90 days is the limit of the Crashlytics API.
 const RANGES = [['24h', 'Last 24 hours'], ['7d', 'Last 7 days'], ['30d', 'Last 30 days'], ['90d', 'Last 90 days']];
 const RANGE_DEFAULT = '7d';
-// Target branches that the PR table does not show (as defaultBranches in config.example.json)
 const ACTION_URL = 'http://localhost:5678/webhook/morning-deck/action';
-const DEFAULT_BRANCHES = ['develop', 'main', 'master']; // the most items the brief column shows
+// Target branches that the PR table does not show
+const DEFAULT_BRANCHES = ['develop', 'main', 'master'];
 
 const steps = (...s) => ({ mode: 'absolute', steps: s.map(([color, value]) => ({ color, value })) });
 const grey = '#5c6370';
