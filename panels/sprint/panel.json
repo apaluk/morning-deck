@@ -1,0 +1,15 @@
+{
+  "title": "Sprint overview (Jira)",
+  "order": 5,
+  "credentials": {
+    "jira": "jiraSoftwareCloudApi"
+  },
+  "entry": "Sprint config",
+  "exit": "Store sprint",
+  "nodes": [
+    "Sprint config",
+    "Search sprint issues",
+    "Sprint snapshot",
+    "Store sprint"
+  ]
+}

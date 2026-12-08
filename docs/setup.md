@@ -57,6 +57,15 @@ the permission **Manage SLOs**, which can also change them. The MCP server accep
 The setup page has a row for each query. The terminal wizard asks for the key and the SLO filter only: add the
 queries on the setup page or in `config.json`.
 
+### Sprint (Jira)
+
+- The same Jira site and API token as the incidents panel.
+- The key of your Jira project, for example `ABC`, and optionally the components of your team.
+
+The wizard builds the JQL from these, for example `project = ABC AND sprint in openSprints() AND component in (…) ORDER BY Rank`,
+and lets you edit it. It finds the story points field and the sprint field. The stages and the platforms are found from the status
+and component names (see [architecture](architecture.md#sprint)).
+
 ## The setup
 
 ```bash
@@ -113,6 +122,7 @@ The wizard writes these values. You can also edit them by hand. Start from `conf
 | `honeycomb.mcpUrl`, `honeycomb.environment` | The MCP server of your region (`https://mcp.eu1.honeycomb.io/mcp` or `https://mcp.honeycomb.io/mcp`) and the environment slug. |
 | `honeycomb.slos` | Which SLOs to show: `tags` (all must match, for example `team:mobile`) and `nameContains` (one must be in the name). Empty lists show all SLOs. |
 | `honeycomb.queries` | Queries to run: `label`, `dataset` (slug), `window` (for example `24h`, `7d`) and `spec` (the Honeycomb query JSON; its time range is replaced by the window). |
+| `sprint.*` | Jira site, the project key and components, the `jql` of the sprint tickets (the only one used), the story points and sprint field IDs, and optional `statuses` and `platforms` to map your status and component names. |
 
 ## .env
 

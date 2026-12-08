@@ -772,6 +772,84 @@
       },
       "onError": "continueRegularOutput",
       "alwaysOutputData": true
+    },
+    {
+      "id": "6b0c5f0e-3d1a-4c7e-9a52-1e7d4a9c2b01",
+      "name": "Sprint config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5040,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "@file:panels/sprint/sprint-config.js"
+      }
+    },
+    {
+      "id": "2f8a9d4c-7b36-4e1f-8c05-5a3e9b7d1c02",
+      "name": "Search sprint issues",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        5280,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "%%sprint.jiraUrl%%/rest/api/3/search/jql",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "jiraSoftwareCloudApi",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "jiraSoftwareCloudApi": "@credential:jira"
+      }
+    },
+    {
+      "id": "9d4e1b7a-5c28-4f63-a1b9-7c2f6e8a3d03",
+      "name": "Sprint snapshot",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5520,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "@file:panels/sprint/sprint-snapshot.js"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "4a7c2e9f-1b53-4d80-b6e4-3f9a5c1d7e04",
+      "name": "Store sprint",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        5760,
+        300
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "@file:panels/sprint/store.sql",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify($json)] }}"
+        }
+      },
+      "credentials": {
+        "postgres": "@credential:postgres"
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
     }
   ],
   "connections": {
@@ -1122,6 +1200,39 @@
           }
         ]
       ]
+    },
+    "Sprint config": {
+      "main": [
+        [
+          {
+            "node": "Search sprint issues",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search sprint issues": {
+      "main": [
+        [
+          {
+            "node": "Sprint snapshot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sprint snapshot": {
+      "main": [
+        [
+          {
+            "node": "Store sprint",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "settings": {
@@ -1196,6 +1307,17 @@
         "Store honeycomb"
       ],
       "description": "SLOs and query results through the Honeycomb MCP server (JSON-RPC, read-only key); saved in Postgres"
+    },
+    {
+      "id": "c5e83a21-6f09-4b7d-8e12-9a4d7b3f5c05",
+      "name": "Sprint",
+      "nodeNames": [
+        "Sprint config",
+        "Search sprint issues",
+        "Sprint snapshot",
+        "Store sprint"
+      ],
+      "description": "Jira sprint overview: the tickets of the current sprint by stage and platform, with story points planned, done and in progress; saved in Postgres"
     }
   ]
 }

@@ -16,7 +16,8 @@
       "prs",
       "crashlytics",
       "incidents",
-      "honeycomb"
+      "honeycomb",
+      "sprint"
     ]
   },
   "prs": {
@@ -97,5 +98,39 @@
         }
       }
     ]
+  },
+  "sprint": {
+    "jiraUrl": "https://your-site.atlassian.net",
+    "jql": "project = PROJ AND sprint in openSprints() ORDER BY Rank",
+    "storyPointsField": "customfield_10001",
+    "sprintField": "customfield_10002",
+    "statuses": {
+      "open": [
+        "To Do"
+      ],
+      "progress": [
+        "In Progress"
+      ],
+      "review": [
+        "In Review"
+      ],
+      "test": [
+        "In Test"
+      ],
+      "done": [
+        "Done"
+      ]
+    },
+    "platforms": {
+      "android": [
+        "Android"
+      ],
+      "ios": [
+        "iOS"
+      ],
+      "bff": [
+        "BFF"
+      ]
+    }
   }
 }
