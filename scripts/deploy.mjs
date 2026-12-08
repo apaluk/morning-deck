@@ -11,7 +11,7 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildWorkflow } from './build.mjs';
-import { ROOT, n8nEnv, n8nApi, deployWorkflow, writeDotEnv } from './n8n.mjs';
+import { ROOT, n8nEnv, n8nApi, deployWorkflow, writeDotEnv, readDotEnv } from './n8n.mjs';
 
 const env = n8nEnv();
 const dry = process.argv.includes('--dry');
@@ -20,11 +20,11 @@ const configPath = join(ROOT, 'config.json');
 if (!existsSync(configPath)) fail('No config.json. Run `npm run setup`, or copy config.example.json to config.json.');
 const config = JSON.parse(readFileSync(configPath, 'utf8'));
 const wf = buildWorkflow(config);
-const page = `${env.url}/webhook/${config.n8n.webhookPath}`;
+const grafana = `http://localhost:${readDotEnv().GRAFANA_PORT || '3000'}`;
 
 if (dry) {
   console.log(env.workflowId ? `Would update workflow ${env.workflowId} at ${env.url}` : `Would create a new workflow at ${env.url}`);
-  console.log(`  name: ${wf.name}, nodes: ${wf.nodes.length}, page: ${page}`);
+  console.log(`  name: ${wf.name}, nodes: ${wf.nodes.length}`);
   process.exit(0);
 }
 if (!env.apiKey) fail('N8N_API_KEY is not set. Run `npm run setup`, or put the key in .env.');
@@ -33,7 +33,7 @@ try {
   const id = await deployWorkflow(n8nApi(env), wf, env.workflowId);
   if (id !== env.workflowId) writeDotEnv({ N8N_WORKFLOW_ID: id });
   console.log(`Deployed "${wf.name}" (${wf.nodes.length} nodes) to ${env.url}/workflow/${id} and published it.`);
-  console.log(`Page: ${page}`);
+  console.log(`Dashboard: ${grafana}`);
 } catch (e) {
   fail(e.message);
 }

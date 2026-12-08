@@ -1,7 +1,7 @@
 {
   "name": "morning-deck",
   "version": "0.1.0",
-  "description": "A personal morning dashboard served by n8n: pull requests, crash rates and incidents in collapsible panels.",
+  "description": "A personal morning dashboard in Grafana, with data from n8n: pull requests, crash rates and incidents.",
   "private": true,
   "type": "module",
   "engines": {
@@ -11,7 +11,6 @@
     "setup": "node scripts/setup.mjs",
     "build": "node scripts/build.mjs",
     "test": "node --test test/*.test.mjs",
-    "preview": "node scripts/preview.mjs",
     "deploy": "node scripts/deploy.mjs",
     "grafana": "node scripts/grafana.mjs"
   }

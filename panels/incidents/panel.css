@@ -1,9 +1,0 @@
-.inc { display: grid; grid-template-columns: minmax(0, 1fr) 150px 110px; gap: 14px; padding: 6px 14px; border-top: 1px solid var(--line); align-items: center; }
-.group + .inc { border-top: 0; }
-.inc:hover { background: var(--hover); }
-.inc a { color: var(--text); text-decoration: none; }
-.inc a:hover { text-decoration: underline; }
-.inc .key { color: var(--muted); font-size: 12px; margin-right: 6px; }
-.ttr-bad { color: var(--red); font-weight: 600; } .ttr-warn { color: var(--amber); font-weight: 600; } .ttr-paused { color: var(--muted); }
-.others { padding: 8px 14px 12px; color: var(--muted); border-top: 1px solid var(--line); }
-.others { border-top-color: var(--line-strong) !important; }

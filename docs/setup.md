@@ -14,7 +14,7 @@ Use the setup wizard: `npm run setup`. This page tells what to prepare, and how 
 - The organization and project, from the URL `https://dev.azure.com/<organization>/<project>`.
 - A Personal Access Token (Azure DevOps → **User settings → Personal access tokens → New Token**) with these scopes:
   - **Code (Read)**
-  - **Build (Read & execute)**: the page works with *Read*; the Rerun, Rebuild and Run build buttons need *execute*.
+  - **Build (Read & execute)**: the dashboard works with *Read*; the Rerun, Rebuild and Run build buttons need *execute*.
   - Re-queuing an expired build policy can also need **Code (Status)**.
 
 The wizard lists the repos of the project. You select the ones to show and give each a short label.
@@ -56,12 +56,11 @@ npm run setup
    **Settings → n8n API** with **No expiration**, and paste it. The key is saved in `.env`.
 3. **Database.** The wizard starts Postgres, generates `POSTGRES_PASSWORD` if needed and creates the n8n credential.
    If your n8n does not run from `docker-compose.yml`, it asks for a Postgres that n8n can reach.
-   Then it asks if you want **Grafana**. Yes sets `COMPOSE_PROFILES=grafana` and the Grafana passwords in `.env`, and
-   starts Grafana.
+   Then it generates the Grafana passwords in `.env` and starts **Grafana**, which shows the dashboard.
 4. **Panels.** For each panel that you select, use an existing n8n credential or paste a token to create one. Then
    answer the panel questions. With a token, the wizard shows lists to select from.
 5. **Workflow.** The wizard writes `config.json` (the earlier version stays as `config.json.bak`), creates or replaces
-   the workflow, publishes it and fetches the data once.
+   the workflow, publishes it and fetches the data once. Then it opens Grafana at `http://localhost:3000`.
 
 To change something later, run `npm run setup` again (Enter keeps an answer), or edit `config.json` and run
 `npm run deploy`.
@@ -73,12 +72,10 @@ The wizard writes these values. You can also edit them by hand. Start from `conf
 | Key | Meaning |
 |---|---|
 | `n8n.workflowName` | Name of the workflow in n8n. |
-| `n8n.webhookPath` | Page URL: `<n8n URL>/webhook/<webhookPath>`. |
+| `n8n.webhookPath` | Webhook URLs: `<n8n URL>/webhook/<webhookPath>/refresh` and `…/action`. |
 | `n8n.schedule` | Cron expression for the automatic fetch. The default is every hour. |
 | `credentials.*` | The n8n credentials (also `postgres`, the database): a name, or `{ "name": …, "id": … }`. The ID is in the credential URL in n8n. |
-| `page.panels` | Panels on the page, in order. A panel that is not in this list has no nodes in the workflow. |
-| `page.staleMinutes` | The page refreshes itself when the data is older than this. |
-| `page.defaultBranches` | PRs into these branches do not show a target-branch tag. |
+| `page.panels` | The panels to fetch, in order. A panel that is not in this list has no nodes in the workflow. |
 | `prs.me` | Your Azure DevOps login (`uniqueName`, usually your email). It decides which PRs are "mine". |
 | `prs.repos` | Repos to show. Repos can be in different organizations and projects. Optional `buildDefinitionId`: the pipeline that **Run build** starts. |
 | `crashlytics.*` | Firebase project, apps, time window (`days`) and colour thresholds (`crashFreeMin`, `anrMax`, in %). |
@@ -95,15 +92,14 @@ The wizard writes these values. You can also edit them by hand. Start from `conf
 | `N8N_WORKFLOW_ID` | The workflow that `npm run deploy` replaces. Empty: deploy creates a new workflow. |
 | `POSTGRES_PASSWORD` | The password of the Postgres container. The wizard generates it. `docker compose` needs it to start. |
 | `TZ`, `N8N_PORT`, `N8N_VERSION` | For `docker-compose.yml`: time zone, port and n8n image version. |
-| `COMPOSE_PROFILES` | `grafana` starts Grafana with `docker compose up -d`. Empty: no Grafana. |
 | `GRAFANA_DB_PASSWORD` | The password of the read-only database role `grafana_ro`. The wizard generates it. |
 | `GRAFANA_ADMIN_PASSWORD` | The password of the Grafana user `admin`, used only at the first start. Change it later in Grafana. |
 | `GRAFANA_PORT`, `GRAFANA_VERSION` | The Grafana port (default 3000) and image version. |
 
 ## Setup without the wizard
 
-1. Put a password in `.env` as `POSTGRES_PASSWORD`. Start n8n and Postgres: `docker compose up -d`. Create the owner
-   account in the browser.
+1. Put passwords in `.env` as `POSTGRES_PASSWORD`, `GRAFANA_DB_PASSWORD` and `GRAFANA_ADMIN_PASSWORD`. Start n8n,
+   Postgres and Grafana: `docker compose up -d`. Create the n8n owner account in the browser.
 2. Copy `config.example.json` to `config.json` and fill it in.
 3. In n8n, create the credentials (**Overview → Credentials → Create credential**) with the names from
    `config.json → credentials`:
@@ -129,11 +125,12 @@ Warning: the deploy replaces all nodes. Changes that you made in the n8n editor 
 
 | Problem | Cause |
 |---|---|
-| Page returns 404 "webhook is not registered" | The workflow is not published. |
-| A card shows "⚠ errors" | Hover over it, or open the card. Usually a credential is wrong or has too few rights. |
+| The refresh webhook returns 404 "webhook is not registered" | The workflow is not published. |
+| The brief shows "No fresh data" | The last run had an error. The row *Errors of the last run* shows it. Usually a credential is wrong or has too few rights. |
 | The PR card shows "404" or "203" for a repo | Wrong Azure DevOps token, or the token has no access to that repo. |
-| The page or the refresh has no data, and the Postgres nodes show errors | The `postgres` credential is wrong, or the container does not run. Run `docker compose ps`, and check the credential in n8n. |
+| Grafana or the refresh has no data, and the Postgres nodes show errors | The `postgres` credential is wrong, or the container does not run. Run `docker compose ps`, and check the credential in n8n. |
 | `docker compose up` says `POSTGRES_PASSWORD` is not set | Put a password in `.env`, or run `npm run setup`. |
+| `grafana-init` says to set `GRAFANA_DB_PASSWORD` | Put the Grafana passwords in `.env`, or run `npm run setup`. |
 | Crashlytics says it needs a quota project | The service account does not have **Service Usage Consumer**. |
 | The wizard says Docker has no permission (Linux) | Run `sudo usermod -aG docker $USER`, sign out and sign in again. |
 | The wizard says n8n did not start in 3 minutes | Read the log lines that it shows, or run `docker compose logs n8n`. |

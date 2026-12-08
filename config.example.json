@@ -11,17 +11,10 @@
     "postgres": "Morning Deck DB"
   },
   "page": {
-    "title": "Morning Deck",
     "panels": [
       "prs",
       "crashlytics",
       "incidents"
-    ],
-    "staleMinutes": 10,
-    "defaultBranches": [
-      "develop",
-      "main",
-      "master"
     ]
   },
   "prs": {
