@@ -127,3 +127,16 @@ test('Postgres queries: schema first, one parameter, no data in SQL text', () =>
     }
   }
 });
+
+test('deploy sends the node groups by node ID', async () => {
+  const { nodeGroupsById } = await import('../scripts/n8n.mjs');
+  const wf = buildWorkflow(exampleConfig);
+  const groups = nodeGroupsById(wf);
+  const ids = new Set(wf.nodes.map((n) => n.id));
+  assert.equal(groups.length, wf.nodeGroups.length);
+  for (const g of groups) {
+    assert.equal(g.nodeNames, undefined);
+    assert.ok(g.description.length <= 155, `${g.name}: n8n allows 155 characters in a description`);
+    assert.ok(g.nodeIds.length > 0 && g.nodeIds.every((id) => ids.has(id)), g.name);
+  }
+});

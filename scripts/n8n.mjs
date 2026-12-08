@@ -77,6 +77,8 @@ export async function createCredential(api, { name, type, data }) {
  */
 export async function deployWorkflow(api, wf, workflowId) {
   const body = { name: wf.name, nodes: wf.nodes, connections: wf.connections, settings: wf.settings ?? {} };
+  // n8n keeps node groups by node ID. Send them, or n8n keeps the old groups, which can point to removed nodes.
+  if (wf.nodeGroups) body.nodeGroups = nodeGroupsById(wf);
   let id = workflowId;
   if (id) {
     const current = await api('GET', `/workflows/${id}`);
@@ -93,4 +95,10 @@ export async function deployWorkflow(api, wf, workflowId) {
   }
   await api('POST', `/workflows/${id}/activate`);
   return id;
+}
+
+/** The template's node groups (nodeNames) in the shape of the n8n API (nodeIds). */
+export function nodeGroupsById(wf) {
+  const ids = new Map(wf.nodes.map((n) => [n.name, n.id]));
+  return wf.nodeGroups.map(({ nodeNames, ...g }) => ({ ...g, nodeIds: nodeNames.map((name) => ids.get(name)).filter(Boolean) }));
 }
