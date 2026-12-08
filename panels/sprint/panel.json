@@ -11,5 +11,76 @@
     "Search sprint issues",
     "Sprint snapshot",
     "Store sprint"
-  ]
+  ],
+  "setup": {
+    "intro": "The panel reads the tickets of the current sprint from Jira.",
+    "credential": {
+      "key": "jira",
+      "defaultName": "Jira",
+      "help": "Create an API token at https://id.atlassian.com/manage-profile/security/api-tokens. The token has the same access as your Jira account. The Incidents panel can use the same credential.",
+      "fields": [
+        {
+          "key": "email",
+          "label": "Your Atlassian email",
+          "help": "The email of your Atlassian account."
+        },
+        {
+          "key": "apiToken",
+          "label": "API token",
+          "secret": true,
+          "help": "id.atlassian.com → Security → API tokens → Create API token."
+        }
+      ]
+    },
+    "lookup": "Check the token and find the fields",
+    "lookupHelp": "Type the Jira site URL and the project key first, and the email and token. n8n does not show a saved token, so type it again to look up. The token is not saved.",
+    "fields": [
+      {
+        "key": "jiraUrl",
+        "label": "Jira site URL",
+        "pattern": "^https://[^/]+/?$",
+        "patternHelp": "use the form https://<site>.atlassian.net",
+        "help": "The start of the address of your Jira, for example https://your-site.atlassian.net."
+      },
+      {
+        "key": "project",
+        "label": "Jira project key",
+        "pattern": "^[A-Z][A-Z0-9_]+$",
+        "patternHelp": "use the project key in capitals, for example ABC.",
+        "help": "The letters in the ticket keys (ABC in ABC-123)."
+      },
+      {
+        "key": "components",
+        "label": "Components of your team",
+        "type": "list",
+        "required": false,
+        "help": "Only tickets with one of these components. Empty: the whole project. \"Check the token\" lists the components of the project."
+      },
+      {
+        "key": "storyPointsField",
+        "label": "Story points field",
+        "pattern": "^customfield_\\d+$",
+        "patternHelp": "use the form customfield_12345.",
+        "help": "For example customfield_10001. \"Check the token\" finds it. By hand: open <site>/rest/api/3/issue/<a ticket key>?expand=names and search for \"Story Points\"."
+      },
+      {
+        "key": "sprintField",
+        "label": "Sprint field",
+        "pattern": "^customfield_\\d+$",
+        "patternHelp": "use the form customfield_12345.",
+        "help": "For example customfield_10002. \"Check the token\" finds it. By hand: the same address, search for \"Sprint\"."
+      },
+      {
+        "key": "customJql",
+        "label": "Own JQL (advanced)",
+        "required": false,
+        "help": "Empty: the JQL is built from the project and the components (project = ABC AND sprint in openSprints() AND component in (…) ORDER BY Rank). Type a JQL to use it instead."
+      }
+    ],
+    "link": {
+      "label": "Paste a link to your board or project",
+      "placeholder": "https://your-site.atlassian.net/jira/software/c/projects/ABC/boards/1",
+      "help": "Open your sprint board in Jira and copy the address. It fills the site and the project key."
+    }
+  }
 }

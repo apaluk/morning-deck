@@ -101,6 +101,8 @@
   },
   "sprint": {
     "jiraUrl": "https://your-site.atlassian.net",
+    "project": "PROJ",
+    "components": [],
     "jql": "project = PROJ AND sprint in openSprints() ORDER BY Rank",
     "storyPointsField": "customfield_10001",
     "sprintField": "customfield_10002",

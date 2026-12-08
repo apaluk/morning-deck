@@ -1,6 +1,61 @@
-// Setup questions for the sprint panel (used by scripts/setup.mjs).
-// Uses the same Jira credential as the incidents panel. Without the token (an existing credential was selected),
-// the field IDs are typed instead of looked up.
+// Setup for the sprint panel: the questions of `npm run setup:cli` (the default export) and the functions of the setup
+// page (scripts/setup-ui.mjs; the fields are in panel.json → setup). Uses the same kind of Jira credential as the
+// incidents panel. n8n never shows a saved token: with an existing credential, n8n makes the call itself
+// (ctx.viaCredential), and the setup page asks for the token again to look up (it is not saved).
+
+/** The JQL of the sprint tickets, from the project key and the components. */
+export function buildJql({ project, components = [] }) {
+  const list = components.map((c) => (/^[\w.-]+$/.test(c) ? c : `"${c.replaceAll('"', '\\"')}"`));
+  return `project = ${project} AND sprint in openSprints()` + (list.length ? ` AND component in (${list.join(', ')})` : '') + ' ORDER BY Rank';
+}
+
+/** Cleans the settings and writes the JQL that the workflow uses: the own JQL if there is one, else the built one. */
+export function normalize(config) {
+  const out = { ...config, jiraUrl: config.jiraUrl.replace(/\/$/, ''), components: config.components ?? [] };
+  if (!out.customJql?.trim()) delete out.customJql;
+  out.jql = out.customJql?.trim() || buildJql(out);
+  return out;
+}
+
+export const credentialData = (input, config) => ({ email: input.email, apiToken: input.apiToken, domain: config.jiraUrl });
+
+const isSprintField = (f) => f.schema?.custom === 'com.pyxis.greenhopper.jira:gh-sprint';
+const isStoryPoints = (f) => /^story points?( estimate)?$/i.test(f.name);
+
+/** Checks the token and finds the story points field, the sprint field and the components of the project. */
+export async function lookup({ values, input, http }) {
+  const jiraUrl = (values.jiraUrl ?? '').replace(/\/$/, '');
+  if (!/^https:\/\/[^/]+$/.test(jiraUrl)) throw new Error('Type the Jira site URL first, in the form https://<site>.atlassian.net.');
+  if (!input.email || !input.apiToken) throw new Error('Type your email and the API token first. n8n does not show a saved token.');
+  const auth = { user: input.email, password: input.apiToken };
+  let me;
+  try { me = await http(`${jiraUrl}/rest/api/3/myself`, auth); } catch (e) { throw new Error(`Jira does not accept the email and token (${e.message}).`); }
+  const options = {};
+  const found = {};
+  const fields = (await http(`${jiraUrl}/rest/api/3/field`, auth).catch(() => null)) ?? [];
+  for (const [key, matches] of [['storyPointsField', isStoryPoints], ['sprintField', isSprintField]]) {
+    const list = fields.filter(matches);
+    options[key] = list.map((f) => ({ value: f.id, label: f.name }));
+    if (list.length === 1) found[key] = list[0].id;
+  }
+  let note = '';
+  if (/^[A-Z][A-Z0-9_]+$/.test(values.project ?? '')) {
+    const components = (await http(`${jiraUrl}/rest/api/3/project/${encodeURIComponent(values.project)}/components`, auth).catch(() => null)) ?? [];
+    options.components = components.map((c) => ({ value: c.name, label: c.name }));
+    if (components.length) note = ` Components of ${values.project}: ${components.map((c) => c.name).join(', ')}.`;
+  }
+  return { message: `The token works (${me.displayName}).` + note, options, values: found };
+}
+
+/** A board or project address: https://<site>.atlassian.net/jira/software/c/projects/<KEY>/boards/<id> */
+export function fromLink(link) {
+  const u = new URL(link);
+  if (u.protocol !== 'https:') return null;
+  const m = /\/projects\/([A-Z][A-Z0-9_]+)(?:\/|$)/.exec(u.pathname);
+  if (!m) return { message: 'Filled the Jira site. The address has no project: open the board of your team to get the project key too.', values: { jiraUrl: u.origin } };
+  return { message: 'Filled the site and the project key.', values: { jiraUrl: u.origin, project: m[1] } };
+}
+
 export default async function setup(ctx, { previous, defaults, credentials }) {
   const { ask, secret, yes, say, http, choose } = ctx;
   const prev = previous ?? {};
@@ -57,8 +112,8 @@ export default async function setup(ctx, { previous, defaults, credentials }) {
     say(`To find the ${label}, open ${jiraUrl}/rest/api/3/issue/<KEY>?expand=names and search for its name.`);
     return ask(`${label} ID`, current ?? '', { check: (v) => (/^customfield_\d+$/.test(v) ? '' : 'Use the form customfield_12345.') });
   };
-  const storyPointsField = await pickField('story points field', (f) => /^story points?( estimate)?$/i.test(f.name), prev.storyPointsField);
-  const sprintField = await pickField('sprint field', (f) => f.schema?.custom === 'com.pyxis.greenhopper.jira:gh-sprint', prev.sprintField);
+  const storyPointsField = await pickField('story points field', isStoryPoints, prev.storyPointsField);
+  const sprintField = await pickField('sprint field', isSprintField, prev.sprintField);
 
   const project = (await ask('Jira project key (for example ABC)', prev.project ?? '', {
     check: (v) => (/^[A-Z][A-Z0-9_]+$/.test(v) ? '' : 'Use the project key in capitals, for example ABC.'),
@@ -70,12 +125,13 @@ export default async function setup(ctx, { previous, defaults, credentials }) {
   }
   const list = await ask('Only tickets of these components (comma separated, empty for the whole project)', (prev.components ?? []).join(', '), { required: false });
   components = list.split(',').map((c) => c.trim()).filter(Boolean);
-  const generated = `project = ${project}` + ' AND sprint in openSprints()' +
-    (components.length ? ` AND component in (${components.map((c) => (/^[\w.-]+$/.test(c) ? c : `"${c}"`)).join(', ')})` : '') + ' ORDER BY Rank';
-  const sameAsBefore = prev.project === project && JSON.stringify(prev.components ?? []) === JSON.stringify(components);
+  const generated = buildJql({ project, components });
   say('The JQL selects the tickets of your sprint. Press Enter to use the one built from the answers above, or edit it.');
-  const jql = await ask('JQL of the sprint tickets', sameAsBefore && prev.jql ? prev.jql : generated, { check: (v) => (v.trim() ? '' : 'Type a JQL query.') });
+  const jql = await ask('JQL of the sprint tickets', prev.customJql ?? generated, { check: (v) => (v.trim() ? '' : 'Type a JQL query.') });
   say('Status stages (open, in progress, in review, in test, done) and platforms (android, ios, bff) are found from the status and the component names. To change this, edit sprint.statuses and sprint.platforms in config.json.');
 
-  return { config: { ...prev, jiraUrl, project, components, jql, storyPointsField, sprintField }, credentials: { jira: ref } };
+  return {
+    config: normalize({ ...prev, jiraUrl, project, components, storyPointsField, sprintField, customJql: jql === generated ? undefined : jql }),
+    credentials: { jira: ref },
+  };
 }
