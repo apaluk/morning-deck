@@ -30,6 +30,20 @@
 .mdk .todo-s { font-size: 12px; color: var(--muted); margin-top: 1px; }
 .mdk .calm { color: var(--muted); font-size: 14px; padding: 0 2px; }
 .mdk .brief-more { font-size: 12px; color: var(--muted); padding: 2px 4px; }
+/* The health banner on top of the brief (like the "Application Health" tile of the mock-up): a big round icon, the
+   verdict and the reason. Green Healthy, amber Watch, red Needs attention. */
+.mdk .health { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 14px; flex: none; min-width: 0;
+  border: 1px solid var(--hl-line); background: linear-gradient(120deg, var(--hl-bg) 0%, var(--hl-bg) 55%, var(--card) 140%); }
+.mdk .health.good { --hl: var(--good); --hl-ink: var(--good-ink); --hl-bg: var(--good-bg); --hl-line: color-mix(in srgb, var(--good) 45%, transparent); }
+.mdk .health.warn { --hl: var(--warn); --hl-ink: var(--warn-ink); --hl-bg: var(--warn-bg); --hl-line: color-mix(in srgb, var(--warn) 50%, transparent); }
+.mdk .health.bad { --hl: var(--bad); --hl-ink: var(--bad-ink); --hl-bg: var(--bad-bg); --hl-line: color-mix(in srgb, var(--bad) 50%, transparent); }
+.mdk .hl-ico { width: 54px; height: 54px; flex: none; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  background: var(--hl); color: var(--on-tone); box-shadow: 0 0 0 5px color-mix(in srgb, var(--hl) 22%, transparent); }
+.mdk .hl-ico svg { width: 32px; height: 32px; display: block; }
+.mdk .hl-main { display: flex; flex-direction: column; min-width: 0; }
+.mdk .hl-label { font-size: 12px; font-weight: 600; color: var(--text); opacity: 0.85; }
+.mdk .hl-word { font-size: 26px; font-weight: 700; line-height: 1.12; letter-spacing: -0.01em; color: var(--hl-ink); }
+.mdk .hl-why { font-size: 12px; color: var(--muted); margin-top: 1px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 
 /* Range chooser: a segmented control (24h, 7d, 30d, 90d) with a pill that slides to the choice (range.js) */
 .mdk.rng { display: flex; align-items: center; gap: 16px; padding: 0 6px; }
@@ -127,6 +141,96 @@
 .mdk .left.breached { color: var(--bad-ink); } .mdk .left.soon { color: var(--warn-ink); } .mdk .left.paused, .mdk .left.none { color: var(--muted); } .mdk .left.ok { color: var(--good-ink); }
 .mdk .more { font-size: 12px; }
 .mdk .todo > div { min-width: 0; }
+/* Google Play, Release Rollout: a header with the Play logo, then one band per app: the version, a status pill and the
+   time on the left, a stepper of the 4 tracks on the right. --on-tone: the text on a solid pill. */
+.mdk.light { --on-tone: #ffffff; } .mdk.dark { --on-tone: #0d1512; }
+.mdk.play { display: flex; flex-direction: column; gap: 8px; padding: 2px 8px 2px; overflow-y: auto; }
+.mdk .pl-top { display: flex; align-items: center; gap: 10px; min-width: 0; flex: none; }
+.mdk .pl-logo { width: 24px; height: 24px; flex: none; }
+.mdk .pl-title { font-size: 16px; font-weight: 700; min-width: 0; }
+.mdk .pl-link, .mdk .lt-link { flex: none; margin-left: auto; font-size: 12px; font-weight: 600; color: var(--link); white-space: nowrap; }
+.mdk .pl-link:hover, .mdk .lt-link:hover { color: var(--link); text-decoration: underline; }
+/* centred in the free height; with more apps than fit, the card scrolls (auto margins, not justify-content: they never
+   push the first band over the header) */
+.mdk .pl-bands { display: flex; flex-direction: column; gap: 8px; flex: 1 0 auto; }
+.mdk .pl-bands > :first-child { margin-top: auto; } .mdk .pl-bands > :last-child { margin-bottom: auto; }
+.mdk .pl-band { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.mdk .pl-band.many + .pl-band.many { border-top: 1px solid var(--line); padding-top: 8px; }
+.mdk .pl-app { font-size: 12px; font-weight: 700; color: var(--muted); max-width: 100%; }
+.mdk .pl-main .pl-app { flex-basis: 100%; font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; }
+.mdk .pl-body { display: grid; grid-template-columns: minmax(150px, 34%) minmax(0, 1fr); align-items: center; }
+.mdk .pl-main { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 0 16px 0 4px; min-width: 0; border-right: 1px solid var(--line); text-align: center; }
+.mdk .pl-ver { font-size: 34px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.05; max-width: 100%; }
+.mdk .pl-pill { display: inline-block; max-width: 100%; padding: 4px 16px; border-radius: 999px; font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  background: var(--none-bg); color: var(--none-ink); }
+.mdk .pl-pill.good { background: var(--good); color: var(--on-tone); } .mdk .pl-pill.warn { background: var(--warn); color: var(--on-tone); }
+.mdk .pl-pill.bad { background: var(--bad); color: var(--on-tone); }
+.mdk .pl-cap { font-size: 12px; color: var(--muted); max-width: 100%; }
+/* the card is as wide as the right column: the stepper keeps a moderate width, centred in its half */
+.mdk .pl-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 0 4px 0 12px; width: 100%; max-width: 560px; justify-self: center; box-sizing: border-box; }
+.mdk .pl-step { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; --dot: var(--none); }
+.mdk .pl-step i { position: relative; z-index: 1; width: 14px; height: 14px; border-radius: 50%; background: var(--dot); margin-bottom: 8px; }
+.mdk .pl-step + .pl-step::before { content: ''; position: absolute; top: 5px; height: 4px; left: -50%; right: 50%; border-radius: 2px; background: var(--dot); }
+.mdk .pl-step.empty { --dot: var(--none); } .mdk .pl-step.empty::before { opacity: 0.45; } .mdk .pl-step.empty i { background: var(--card); border: 2px solid var(--none); }
+.mdk .pl-step.good { --dot: var(--good); } .mdk .pl-step.warn { --dot: var(--warn); } .mdk .pl-step.bad { --dot: var(--bad); }
+.mdk .pl-step b { font-size: 13px; font-weight: 600; white-space: nowrap; color: var(--text); }
+.mdk .pl-step span { font-size: 13px; font-weight: 700; color: var(--muted); white-space: nowrap; }
+.mdk .pl-step.good span { color: var(--good); } .mdk .pl-step.warn span { color: var(--warn); } .mdk .pl-step.bad span { color: var(--bad); }
+/* several apps: compact bands (the version and the pill on one line) */
+.mdk .pl-band.many .pl-main { flex-direction: row; flex-wrap: wrap; justify-content: center; align-items: center; gap: 2px 10px; }
+.mdk .pl-band.many .pl-ver { font-size: 21px; } .mdk .pl-band.many .pl-pill { font-size: 12px; padding: 2px 10px; }
+.mdk .pl-band.many .pl-cap { flex-basis: 100%; }
+.mdk .pl-band.many .pl-step i { width: 12px; height: 12px; margin-bottom: 4px; } .mdk .pl-band.many .pl-step + .pl-step::before { top: 4px; height: 3px; }
+.mdk .pl-band.many .pl-step b, .mdk .pl-band.many .pl-step span { font-size: 12px; }
+.mdk .play-err { font-size: 12px; color: var(--bad-ink); overflow-wrap: anywhere; }
+/* Google Play, Latest Release: a small tile with a rocket, the stable production release of each app (100%), the time
+   and the console link */
+.mdk.latest { display: flex; gap: 14px; padding: 6px 10px 2px; overflow-y: auto; }
+.mdk .lt-ico { width: 30px; height: 30px; flex: none; color: var(--link); margin-top: 2px; }
+.mdk .lt-main { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.mdk .lt-label { font-size: 13px; color: var(--muted); font-weight: 500; }
+.mdk .lt-app { display: flex; flex-direction: column; min-width: 0; margin-bottom: 4px; }
+.mdk .lt-name { font-size: 11px; font-weight: 700; color: var(--muted); margin-top: 2px; }
+.mdk .lt-ver { font-size: 26px; font-weight: 700; line-height: 1.2; color: var(--text); }
+.mdk .lt-ver.warn { color: var(--warn-ink); } .mdk .lt-ver.bad { color: var(--bad-ink); }
+.mdk .lt-when { font-size: 13px; color: var(--muted); }
+.mdk .lt-link { margin-top: auto; align-self: flex-end; padding-top: 4px; }
+/* the parts keep their height (the tile scrolls when they do not fit); several apps: smaller versions */
+.mdk .lt-main > * { flex: none; }
+.mdk .lt-app.many { margin-bottom: 2px; } .mdk .lt-app.many .lt-ver { font-size: 19px; line-height: 1.15; } .mdk .lt-app.many .lt-when { font-size: 12px; }
+/* Google Play, Release process: a strip under the Play cards. The title on the left, then 3 cells per app (an icon, a
+   label, a value and a caption). The rollout cell is amber when stalled, red when halted, grey when there is none. */
+/* stretch and auto margins, not align-items: center: with more apps than fit, the strip scrolls and the first app is not cut */
+.mdk.proc { display: flex; align-items: stretch; gap: 16px; padding: 2px 8px; overflow-y: auto; }
+.mdk .rp-head { display: flex; align-items: center; gap: 10px; flex: none; width: 160px; align-self: center; }
+.mdk .rp-logo { width: 24px; height: 24px; flex: none; }
+.mdk .rp-head-t { display: flex; flex-direction: column; min-width: 0; }
+.mdk .rp-title { font-size: 16px; font-weight: 700; line-height: 1.2; }
+.mdk .rp-sub { font-size: 12px; color: var(--muted); }
+.mdk .rp-apps { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 0; margin: auto 0; }
+.mdk .rp-app { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.mdk .rp-cell { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 8px 12px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); }
+.mdk .rp-ico { width: 34px; height: 34px; padding: 8px; flex: none; border-radius: 10px; background: var(--info-bg); color: var(--info); }
+.mdk .rp-txt { display: flex; flex-direction: column; min-width: 0; }
+.mdk .rp-lbl { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.mdk .rp-val { font-size: 20px; font-weight: 700; line-height: 1.2; letter-spacing: -0.01em; color: var(--text); }
+.mdk .rp-val small { font-size: 12px; font-weight: 600; letter-spacing: 0; color: var(--muted); }
+.mdk .rp-cap { font-size: 12px; color: var(--muted); }
+.mdk .rp-cell.warn { border-left: 4px solid var(--warn); background: var(--warn-bg); } .mdk .rp-cell.warn .rp-ico { background: var(--card); color: var(--warn); }
+.mdk .rp-cell.warn .rp-val, .mdk .rp-cell.warn .rp-cap { color: var(--warn-ink); }
+.mdk .rp-cell.bad { border-left: 4px solid var(--bad); background: var(--bad-bg); } .mdk .rp-cell.bad .rp-ico { background: var(--card); color: var(--bad); }
+.mdk .rp-cell.bad .rp-val, .mdk .rp-cell.bad .rp-cap { color: var(--bad-ink); }
+.mdk .rp-cell.none .rp-ico { background: var(--none-bg); color: var(--muted); } .mdk .rp-cell.none .rp-val { color: var(--muted); }
+.mdk .rp-cell.none .rp-val { font-size: 15px; font-weight: 600; }
+/* several apps: a name column and compact cells (one line each); the strip scrolls when they do not fit */
+.mdk .rp-app.many { grid-template-columns: 110px repeat(3, minmax(0, 1fr)); gap: 8px; align-items: center; }
+.mdk .rp-name { font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.mdk .rp-app.many .rp-cell { padding: 3px 10px; gap: 8px; }
+.mdk .rp-app.many .rp-ico { width: 22px; height: 22px; padding: 4px; border-radius: 7px; }
+.mdk .rp-app.many .rp-lbl { display: none; }
+.mdk .rp-app.many .rp-txt { flex-direction: row; align-items: baseline; gap: 8px; }
+.mdk .rp-app.many .rp-val { font-size: 14px; flex: none; overflow: visible; }
+.mdk .rp-app.many .rp-cap { min-width: 0; }
 /* Honeycomb: one row per SLO (dot, name, compliance, budget left), and one column per query */
 .mdk.hc { display: flex; flex-direction: column; gap: 6px; padding: 0 6px 2px; }
 .mdk .hc-row { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto 104px; gap: 10px; align-items: center; }
@@ -148,7 +252,27 @@
 .mdk .act.done { border-color: var(--good); color: var(--good); cursor: default; }
 .mdk .act.fail { border-color: var(--bad); color: var(--bad-ink); }
 
-/* Pipelines: 3 count tiles; in the panel view the filter chips and one line per run */
+/* Sprint card: the platform chips, 5 stage numbers, the story point bar and its numbers (sprint.js) */
+.mdk.spr { display: flex; flex-direction: column; gap: 8px; padding: 0 6px 2px; overflow-y: auto; }
+.mdk .spr-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.mdk .spr-title { font-size: 14px; min-width: 0; }
+.mdk .spr-chips { display: flex; gap: 6px; flex: none; }
+.mdk .spr-chip { font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--muted); cursor: pointer; user-select: none; outline: none; }
+.mdk .spr-chip i { font-style: normal; font-weight: 500; opacity: 0.8; margin-left: 2px; }
+.mdk .spr-chip:hover { color: var(--text); border-color: var(--link); }
+.mdk .spr-chip[aria-checked="true"] { background: var(--info-bg); color: var(--info); border-color: var(--info); }
+.mdk .spr-chip:focus-visible { box-shadow: 0 0 0 2px var(--link); }
+.mdk .spr-stages { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.mdk .spr-st { padding: 6px 10px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--none); min-width: 0; }
+.mdk .spr-st.progress { border-left-color: var(--info); } .mdk .spr-st.review { border-left-color: var(--info); }
+.mdk .spr-st.test { border-left-color: var(--warn); } .mdk .spr-st.done { border-left-color: var(--good); }
+.mdk .spr-st .big { font-size: 22px; }
+.mdk .spr-bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--track); flex: none; }
+.mdk .spr-bar .d { background: var(--good); } .mdk .spr-bar .p { background: var(--info); }
+.mdk .spr-foot { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 12px; }
+.mdk .spr-foot a { color: var(--link); }
+.mdk .info { color: var(--info); }
+/* Pipelines: the ring card; in the panel view the filter chips and one line per run */
 .mdk.pipes { display: flex; flex-direction: column; gap: 8px; padding: 0 6px 2px; overflow-y: auto; }
 .mdk .pipe-ring a { color: inherit; text-decoration: none; }
 /* The compact card fills the panel and scales with it: the Business Text row gets the panel height, the card is a

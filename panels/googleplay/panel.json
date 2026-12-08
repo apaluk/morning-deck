@@ -1,0 +1,76 @@
+{
+  "title": "Google Play",
+  "order": 4,
+  "credentials": {
+    "googlePlay": "googleApi"
+  },
+  "entry": "Play config",
+  "exit": "Store Play",
+  "nodes": [
+    "Play config",
+    "Open Play edit",
+    "Get Play tracks",
+    "Close Play edit",
+    "Play snapshot",
+    "Store Play"
+  ],
+  "setup": {
+    "intro": "The panel reads the release tracks and rollouts of your apps from the Google Play Android Developer API. It does not change anything.",
+    "credential": {
+      "key": "googlePlay",
+      "defaultName": "Google Play viewer",
+      "help": "Not the Crashlytics key: it needs another scope and access in Play Console. Google Cloud console → APIs & Services → enable \"Google Play Android Developer API\". IAM & Admin → Service Accounts → Create service account (no Cloud role). Keys → Add key → JSON. Then Play Console → Users and permissions → Invite new users → the service account email, with the apps and the permission \"View app information (read-only)\". Delete the file after the setup.",
+      "fields": [
+        {
+          "key": "keyFile",
+          "label": "Service account key (.json file)",
+          "type": "file",
+          "secret": true,
+          "help": "The .json file that the browser downloaded at Keys → Add key → JSON."
+        }
+      ]
+    },
+    "lookup": "Check the key file and the access",
+    "lookupHelp": "Choose the key file and fill in the package names first. The check opens and deletes a Play edit for each app; a failed check only warns.",
+    "fields": [
+      {
+        "key": "apps",
+        "label": "Apps",
+        "type": "rows",
+        "help": "One row for each app on the dashboard.",
+        "columns": [
+          {
+            "key": "label",
+            "label": "Label on the dashboard",
+            "help": "A short name, for example Android PROD."
+          },
+          {
+            "key": "packageName",
+            "label": "Package name",
+            "pattern": "^[A-Za-z]\\w*(\\.[A-Za-z]\\w*)+$",
+            "patternHelp": "type a package name with dots and no spaces, for example com.example.app.",
+            "help": "The Android application ID, for example com.example.app (Play Console → the app → Dashboard, or id= in the Play Store address)."
+          },
+          {
+            "key": "console",
+            "label": "Link to the app in Play Console",
+            "required": false,
+            "help": "The address of the app in Play Console, for the link on the cards. The API does not return it. Empty: no link."
+          }
+        ]
+      },
+      {
+        "key": "stalledDays",
+        "label": "Days until a rollout is stalled",
+        "type": "number",
+        "default": 3,
+        "help": "Days a production rollout may stay at the same percent before the brief and the Release process strip call it stalled, for example 3."
+      }
+    ],
+    "link": {
+      "label": "Paste a link to the app in Play Console or in the Play Store",
+      "placeholder": "https://play.google.com/console/developers/0000000000000000000/app/0000000000000000000/app-dashboard",
+      "help": "A Play Console address fills the console link of a new app row; a Play Store address (…/store/apps/details?id=…) fills its package name."
+    }
+  }
+}

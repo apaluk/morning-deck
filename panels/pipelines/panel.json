@@ -1,6 +1,6 @@
 {
   "title": "Pipelines (Azure DevOps)",
-  "order": 5,
+  "order": 6,
   "credentials": {
     "azureDevOps": "httpBasicAuth"
   },

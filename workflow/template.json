@@ -544,6 +544,101 @@
       "onError": "continueRegularOutput"
     },
     {
+      "id": "bf7dd8a5-7894-4c98-8aa8-3427ebea0b9e",
+      "name": "Play config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6000,
+        100
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "@file:panels/googleplay/play-config.js"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "4203e7e9-55ef-451d-8da0-062961f3db73",
+      "name": "Open Play edit",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        6240,
+        100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://androidpublisher.googleapis.com/androidpublisher/v3/applications/{{ encodeURIComponent($json.packageName) }}/edits",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleApi",
+        "options": {}
+      },
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "googleApi": "@credential:googlePlay"
+      }
+    },
+    {
+      "id": "b3bf3aff-7b53-47d9-a786-ec807ea8d1be",
+      "name": "Get Play tracks",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        6480,
+        100
+      ],
+      "parameters": {
+        "url": "=https://androidpublisher.googleapis.com/androidpublisher/v3/applications/{{ encodeURIComponent($('Play config').item.json.packageName) }}/edits/{{ $json.id }}/tracks",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleApi",
+        "options": {}
+      },
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "googleApi": "@credential:googlePlay"
+      }
+    },
+    {
+      "id": "5c5f402c-ed75-4ab4-8aec-2b473bb72c7c",
+      "name": "Close Play edit",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        6720,
+        100
+      ],
+      "parameters": {
+        "method": "DELETE",
+        "url": "=https://androidpublisher.googleapis.com/androidpublisher/v3/applications/{{ encodeURIComponent($('Play config').item.json.packageName) }}/edits/{{ $('Open Play edit').item.json.id }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleApi",
+        "options": {}
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleApi": "@credential:googlePlay"
+      }
+    },
+    {
+      "id": "cd6b592a-4a00-44c1-80bf-9a7e58bdf54a",
+      "name": "Play snapshot",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6960,
+        100
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "@file:panels/googleplay/play-snapshot.js"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
       "parameters": {
         "mode": "runOnceForAllItems",
         "language": "javaScript",
@@ -555,7 +650,7 @@
       "typeVersion": 2,
       "position": [
         9216,
-        300
+        100
       ]
     },
     {
@@ -626,6 +721,28 @@
     },
     {
       "parameters": {
+        "operation": "executeQuery",
+        "query": "@file:panels/googleplay/store.sql",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify($json)] }}"
+        }
+      },
+      "id": "cf266053-4cd4-41e5-9037-1b45744bdc41",
+      "name": "Store Play",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        6960,
+        -20
+      ],
+      "credentials": {
+        "postgres": "@credential:postgres"
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
         "mode": "runOnceForAllItems",
         "language": "javaScript",
         "jsCode": "@file:panels/pipelines/pipelines-config.js"
@@ -636,7 +753,7 @@
       "typeVersion": 2,
       "position": [
         6240,
-        300
+        540
       ]
     },
     {
@@ -652,7 +769,7 @@
       "typeVersion": 4.2,
       "position": [
         6480,
-        300
+        540
       ],
       "onError": "continueRegularOutput",
       "credentials": {
@@ -671,7 +788,7 @@
       "typeVersion": 2,
       "position": [
         6720,
-        300
+        540
       ],
       "onError": "continueRegularOutput"
     },
@@ -689,7 +806,7 @@
       "typeVersion": 2.5,
       "position": [
         8736,
-        300
+        540
       ],
       "credentials": {
         "postgres": "@credential:postgres"
@@ -709,7 +826,7 @@
       "typeVersion": 2,
       "position": [
         6944,
-        300
+        540
       ],
       "onError": "continueRegularOutput",
       "alwaysOutputData": true
@@ -727,7 +844,7 @@
       "typeVersion": 4.2,
       "position": [
         7168,
-        300
+        540
       ],
       "onError": "continueRegularOutput",
       "credentials": {
@@ -746,7 +863,7 @@
       "typeVersion": 2,
       "position": [
         7392,
-        300
+        540
       ],
       "onError": "continueRegularOutput"
     },
@@ -781,7 +898,7 @@
       "typeVersion": 2.2,
       "position": [
         7616,
-        300
+        540
       ]
     },
     {
@@ -797,7 +914,7 @@
       "typeVersion": 4.2,
       "position": [
         7840,
-        220
+        460
       ],
       "onError": "continueRegularOutput",
       "credentials": {
@@ -816,7 +933,7 @@
       "typeVersion": 2,
       "position": [
         8064,
-        220
+        460
       ],
       "onError": "continueRegularOutput"
     },
@@ -828,7 +945,7 @@
       "typeVersion": 3.2,
       "position": [
         8288,
-        300
+        540
       ]
     },
     {
@@ -843,7 +960,7 @@
       "typeVersion": 2,
       "position": [
         8512,
-        300
+        540
       ],
       "onError": "continueRegularOutput"
     },
@@ -859,7 +976,7 @@
       "typeVersion": 2.5,
       "position": [
         8976,
-        300
+        100
       ],
       "credentials": {
         "postgres": "@credential:postgres"
@@ -990,6 +1107,84 @@
         6000,
         320
       ],
+      "credentials": {
+        "postgres": "@credential:postgres"
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "id": "6b0c5f0e-3d1a-4c7e-9a52-1e7d4a9c2b01",
+      "name": "Sprint config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5040,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "@file:panels/sprint/sprint-config.js"
+      }
+    },
+    {
+      "id": "2f8a9d4c-7b36-4e1f-8c05-5a3e9b7d1c02",
+      "name": "Search sprint issues",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        5280,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "%%sprint.jiraUrl%%/rest/api/3/search/jql",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "jiraSoftwareCloudApi",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "jiraSoftwareCloudApi": "@credential:jira"
+      }
+    },
+    {
+      "id": "9d4e1b7a-5c28-4f63-a1b9-7c2f6e8a3d03",
+      "name": "Sprint snapshot",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5520,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "@file:panels/sprint/sprint-snapshot.js"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "4a7c2e9f-1b53-4d80-b6e4-3f9a5c1d7e04",
+      "name": "Store sprint",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        5760,
+        300
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "@file:panels/sprint/store.sql",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify($json)] }}"
+        }
+      },
       "credentials": {
         "postgres": "@credential:postgres"
       },
@@ -1291,6 +1486,61 @@
         ]
       ]
     },
+    "Play config": {
+      "main": [
+        [
+          {
+            "node": "Open Play edit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Open Play edit": {
+      "main": [
+        [
+          {
+            "node": "Get Play tracks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Play tracks": {
+      "main": [
+        [
+          {
+            "node": "Close Play edit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Close Play edit": {
+      "main": [
+        [
+          {
+            "node": "Play snapshot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Play snapshot": {
+      "main": [
+        [
+          {
+            "node": "Store Play",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
     "Load snapshots": {
       "main": [
         [
@@ -1340,6 +1590,39 @@
         [
           {
             "node": "Store honeycomb",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sprint config": {
+      "main": [
+        [
+          {
+            "node": "Search sprint issues",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search sprint issues": {
+      "main": [
+        [
+          {
+            "node": "Sprint snapshot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sprint snapshot": {
+      "main": [
+        [
+          {
+            "node": "Store sprint",
             "type": "main",
             "index": 0
           }
@@ -1537,6 +1820,19 @@
       "description": "Jira Service Management queue: mine, unassigned and others, with time to resolution; saved in Postgres"
     },
     {
+      "id": "149dc421-2675-4db1-a747-a1fde225eb12",
+      "name": "Google Play",
+      "nodeNames": [
+        "Play config",
+        "Open Play edit",
+        "Get Play tracks",
+        "Close Play edit",
+        "Play snapshot",
+        "Store Play"
+      ],
+      "description": "Google Play release tracks per app (opens a read-only edit, reads the tracks, deletes the edit); saved in Postgres for the Grafana card"
+    },
+    {
       "id": "a6f1e5b7-8c9c-4d3f-8b6a-2e7d1c3f9a06",
       "name": "Honeycomb",
       "nodeNames": [
@@ -1547,6 +1843,17 @@
         "Store honeycomb"
       ],
       "description": "SLOs and query results through the Honeycomb MCP server (JSON-RPC, read-only key); saved in Postgres"
+    },
+    {
+      "id": "c5e83a21-6f09-4b7d-8e12-9a4d7b3f5c05",
+      "name": "Sprint",
+      "nodeNames": [
+        "Sprint config",
+        "Search sprint issues",
+        "Sprint snapshot",
+        "Store sprint"
+      ],
+      "description": "Jira sprint overview: the tickets of the current sprint by stage and platform, with story points planned, done and in progress; saved in Postgres"
     },
     {
       "id": "b5e2c4a7-3d1f-4a68-9c0e-5f7a1d3b9e12",

@@ -1,0 +1,22 @@
+<div class="mdk latest {{mode}}">
+<svg class="lt-ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M14.6 2.6c2.2-.9 4.6-1 6.6-.7.3 2 .2 4.4-.7 6.6-.8 2.1-2.4 4.1-4.6 5.6l.2 3.4c0 .4-.2.8-.5 1l-3 2.1c-.5.3-1.1.1-1.3-.4l-1-2.6-3.7-3.7-2.6-1c-.5-.2-.7-.8-.4-1.3l2.1-3c.2-.3.6-.5 1-.5l3.4.2c1.5-2.2 3.5-3.8 5.5-4.7zM16 6.3a1.7 1.7 0 1 0 0 3.4 1.7 1.7 0 0 0 0-3.4z"/><path fill="currentColor" d="M5.5 15.4c.6-.6 1.6-.6 2.2 0l.9.9c.6.6.6 1.6 0 2.2-.9.9-3.6 1.6-4.4 1.8-.3.1-.5-.2-.5-.5.2-.8.9-3.5 1.8-4.4z" opacity=".55"/></svg>
+<div class="lt-main">
+<div class="lt-label one">Latest Release</div>
+{{#with (playHead data)}}
+{{#if anyRelease}}
+{{#each (playApps @root.data)}}
+{{#if hasRelease}}
+<div class="lt-app{{#if many}} many{{/if}}">
+{{#if many}}<div class="lt-name one">{{#if url}}<a href="{{url}}" target="_blank" rel="noopener">{{app}}</a>{{else}}{{app}}{{/if}}</div>{{/if}}
+<div class="lt-ver one {{tile.tone}}" title="{{tile.codes}}">{{tile.text}}</div>
+<div class="lt-when one">{{tile.caption}}</div>
+</div>
+{{/if}}
+{{/each}}
+{{else}}
+<div class="lt-when">No release yet.</div>
+{{/if}}
+{{#if url}}<a class="lt-link" href="{{url}}" target="_blank" rel="noopener">View in Play Console →</a>{{/if}}
+{{/with}}
+</div>
+</div>

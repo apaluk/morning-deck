@@ -20,7 +20,7 @@ import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { buildWorkflow, PANELS } from './build.mjs';
-import { ROOT, n8nEnv, n8nApi, writeDotEnv, readDotEnv, listCredentials, createCredential, deployWorkflow } from './n8n.mjs';
+import { ROOT, n8nEnv, n8nApi, writeDotEnv, readDotEnv, listCredentials, createCredential, deployWorkflow, callWithCredential } from './n8n.mjs';
 import { createPrompt } from './prompt.mjs';
 import { basicGet as http } from './http.mjs';
 import { ensureDocker, needsOwner, nodeProblem, openUrl, portFree, run } from './preflight.mjs';
@@ -118,7 +118,7 @@ async function main() {
   config.credentials ??= {};
   config.credentials.postgres = dbCredential;
 
-  const ctx = { ...p, url, credential: credentialStep(api, credentials), http, title };
+  const ctx = { ...p, url, credential: credentialStep(api, credentials), http, title, viaCredential: (call) => callWithCredential(api, url, call) };
   for (const name of enabled) {
     title(PANELS[name].title);
     const mod = await import(pathToFileURL(join(ROOT, 'panels', name, 'setup.mjs')).href);

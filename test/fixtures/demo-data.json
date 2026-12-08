@@ -699,6 +699,454 @@
       }
     ]
   },
+  "sprint": {
+    "generatedAt": "2026-12-08T09:00:00.000Z",
+    "sprint": {
+      "name": "Sprint 25",
+      "startDate": "2026-12-03T10:00:00.000Z",
+      "endDate": "2026-12-16T22:00:00.000Z"
+    },
+    "url": "#",
+    "total": 15,
+    "truncated": false,
+    "summary": {
+      "all": {
+        "count": 15,
+        "unestimated": 1,
+        "byStage": {
+          "open": {
+            "count": 4,
+            "sp": 6
+          },
+          "progress": {
+            "count": 3,
+            "sp": 15
+          },
+          "review": {
+            "count": 4,
+            "sp": 10
+          },
+          "test": {
+            "count": 1,
+            "sp": 5
+          },
+          "done": {
+            "count": 3,
+            "sp": 5
+          }
+        },
+        "sp": {
+          "planned": 41,
+          "open": 6,
+          "inProgress": 30,
+          "done": 5
+        }
+      },
+      "android": {
+        "count": 6,
+        "unestimated": 0,
+        "byStage": {
+          "open": {
+            "count": 1,
+            "sp": 2
+          },
+          "progress": {
+            "count": 1,
+            "sp": 5
+          },
+          "review": {
+            "count": 2,
+            "sp": 4
+          },
+          "test": {
+            "count": 1,
+            "sp": 5
+          },
+          "done": {
+            "count": 1,
+            "sp": 2
+          }
+        },
+        "sp": {
+          "planned": 18,
+          "open": 2,
+          "inProgress": 14,
+          "done": 2
+        }
+      },
+      "ios": {
+        "count": 6,
+        "unestimated": 0,
+        "byStage": {
+          "open": {
+            "count": 1,
+            "sp": 1
+          },
+          "progress": {
+            "count": 2,
+            "sp": 10
+          },
+          "review": {
+            "count": 2,
+            "sp": 4
+          },
+          "test": {
+            "count": 0,
+            "sp": 0
+          },
+          "done": {
+            "count": 1,
+            "sp": 1
+          }
+        },
+        "sp": {
+          "planned": 16,
+          "open": 1,
+          "inProgress": 14,
+          "done": 1
+        }
+      },
+      "bff": {
+        "count": 3,
+        "unestimated": 0,
+        "byStage": {
+          "open": {
+            "count": 1,
+            "sp": 3
+          },
+          "progress": {
+            "count": 0,
+            "sp": 0
+          },
+          "review": {
+            "count": 1,
+            "sp": 3
+          },
+          "test": {
+            "count": 0,
+            "sp": 0
+          },
+          "done": {
+            "count": 1,
+            "sp": 2
+          }
+        },
+        "sp": {
+          "planned": 8,
+          "open": 3,
+          "inProgress": 3,
+          "done": 2
+        }
+      }
+    },
+    "issues": [
+      {
+        "key": "PROJ-101",
+        "title": "Android - Offline map download for selected regions",
+        "url": "#",
+        "type": "Task",
+        "status": "In Progress",
+        "stage": "progress",
+        "sp": 5,
+        "assignee": "Kim Novak",
+        "platforms": [
+          "android"
+        ]
+      },
+      {
+        "key": "PROJ-102",
+        "title": "Android - Move search to a feature module",
+        "url": "#",
+        "type": "Task",
+        "status": "In Review",
+        "stage": "review",
+        "sp": 3,
+        "assignee": "Sam Lee",
+        "platforms": [
+          "android"
+        ]
+      },
+      {
+        "key": "PROJ-103",
+        "title": "Android - Fix crash when rotating the route screen",
+        "url": "#",
+        "type": "Task",
+        "status": "Done",
+        "stage": "done",
+        "sp": 2,
+        "assignee": "Kim Novak",
+        "platforms": [
+          "android"
+        ]
+      },
+      {
+        "key": "PROJ-104",
+        "title": "Android - Dark theme for the settings screen",
+        "url": "#",
+        "type": "Task",
+        "status": "To Do",
+        "stage": "open",
+        "sp": 2,
+        "assignee": null,
+        "platforms": [
+          "android"
+        ]
+      },
+      {
+        "key": "PROJ-105",
+        "title": "Android - Upgrade the maps SDK",
+        "url": "#",
+        "type": "Task",
+        "status": "In Test",
+        "stage": "test",
+        "sp": 5,
+        "assignee": "Alex Roe",
+        "platforms": [
+          "android"
+        ]
+      },
+      {
+        "key": "PROJ-106",
+        "title": "iOS - Route preview rules for waypoints",
+        "url": "#",
+        "type": "Task",
+        "status": "In Review",
+        "stage": "review",
+        "sp": 3,
+        "assignee": "Jan Kowal",
+        "platforms": [
+          "ios"
+        ]
+      },
+      {
+        "key": "PROJ-107",
+        "title": "iOS - Add vehicle change to the transports screen",
+        "url": "#",
+        "type": "Task",
+        "status": "In Progress",
+        "stage": "progress",
+        "sp": 2,
+        "assignee": "Jan Kowal",
+        "platforms": [
+          "ios"
+        ]
+      },
+      {
+        "key": "PROJ-108",
+        "title": "iOS - Traffic switch must not turn off the sound",
+        "url": "#",
+        "type": "Task",
+        "status": "Done",
+        "stage": "done",
+        "sp": 1,
+        "assignee": "Pat Doe",
+        "platforms": [
+          "ios"
+        ]
+      },
+      {
+        "key": "PROJ-109",
+        "title": "iOS - Long values in the dimension restrictions",
+        "url": "#",
+        "type": "Task",
+        "status": "To Do",
+        "stage": "open",
+        "sp": 1,
+        "assignee": null,
+        "platforms": [
+          "ios"
+        ]
+      },
+      {
+        "key": "PROJ-110",
+        "title": "iOS - Complete rewrite of the route planning module",
+        "url": "#",
+        "type": "Task",
+        "status": "In Progress",
+        "stage": "progress",
+        "sp": 8,
+        "assignee": "Pat Doe",
+        "platforms": [
+          "ios"
+        ]
+      },
+      {
+        "key": "PROJ-111",
+        "title": "BFF - Version the company vehicle endpoints",
+        "url": "#",
+        "type": "Task",
+        "status": "In Review",
+        "stage": "review",
+        "sp": 3,
+        "assignee": "Sam Lee",
+        "platforms": [
+          "bff"
+        ]
+      },
+      {
+        "key": "PROJ-112",
+        "title": "BFF - Return the vehicle filter configuration",
+        "url": "#",
+        "type": "Task",
+        "status": "Done",
+        "stage": "done",
+        "sp": 2,
+        "assignee": "Alex Roe",
+        "platforms": [
+          "bff"
+        ]
+      },
+      {
+        "key": "PROJ-113",
+        "title": "BFF - Data platform backfill",
+        "url": "#",
+        "type": "Task",
+        "status": "To Do",
+        "stage": "open",
+        "sp": 3,
+        "assignee": null,
+        "platforms": [
+          "bff"
+        ]
+      },
+      {
+        "key": "PROJ-114",
+        "title": "Mobile - Agree on a test-first rule",
+        "url": "#",
+        "type": "Task",
+        "status": "In Review",
+        "stage": "review",
+        "sp": 1,
+        "assignee": "Kim Novak",
+        "platforms": [
+          "android",
+          "ios"
+        ]
+      },
+      {
+        "key": "PROJ-115",
+        "title": "Spike: payment provider options",
+        "url": "#",
+        "type": "Task",
+        "status": "To Do",
+        "stage": "open",
+        "sp": null,
+        "assignee": null,
+        "platforms": []
+      }
+    ],
+    "errors": []
+  },
+  "play": {
+    "generatedAt": "2026-11-22T10:21:21.518Z",
+    "apps": [
+      {
+        "label": "Android PROD",
+        "packageName": "com.example.app",
+        "consoleUrl": "#",
+        "stalledDays": 3,
+        "tracks": [
+          {
+            "track": "internal",
+            "releases": [
+              {
+                "name": "3.5.0",
+                "versionCodes": [
+                  350
+                ],
+                "status": "completed",
+                "rolloutPct": 100
+              }
+            ]
+          },
+          {
+            "track": "closed",
+            "releases": [
+              {
+                "name": "3.5.0",
+                "versionCodes": [
+                  350
+                ],
+                "status": "completed",
+                "rolloutPct": 100
+              }
+            ]
+          },
+          {
+            "track": "production",
+            "releases": [
+              {
+                "name": "3.4.1",
+                "versionCodes": [
+                  341
+                ],
+                "status": "inProgress",
+                "rolloutPct": 20
+              },
+              {
+                "name": "3.4.0",
+                "versionCodes": [
+                  340
+                ],
+                "status": "completed",
+                "rolloutPct": 100
+              }
+            ]
+          }
+        ],
+        "errors": []
+      },
+      {
+        "label": "Android BETA",
+        "packageName": "com.example.app.beta",
+        "consoleUrl": "#",
+        "stalledDays": 3,
+        "tracks": [
+          {
+            "track": "internal",
+            "releases": [
+              {
+                "name": null,
+                "versionCodes": [
+                  352
+                ],
+                "status": "draft",
+                "rolloutPct": null
+              }
+            ]
+          },
+          {
+            "track": "closed",
+            "releases": [
+              {
+                "name": "3.5.1",
+                "versionCodes": [
+                  351
+                ],
+                "status": "halted",
+                "rolloutPct": 50
+              }
+            ]
+          },
+          {
+            "track": "production",
+            "releases": [
+              {
+                "name": "3.4.0",
+                "versionCodes": [
+                  340
+                ],
+                "status": "completed",
+                "rolloutPct": 100
+              }
+            ]
+          }
+        ],
+        "errors": []
+      }
+    ],
+    "errors": []
+  },
   "pipelines": {
     "generatedAt": "2026-11-22T10:21:21.519Z",
     "failWarn": 0.1,

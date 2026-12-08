@@ -9,14 +9,17 @@
     "google": "Crashlytics viewer",
     "jira": "Jira",
     "honeycomb": "Honeycomb MCP",
-    "postgres": "Morning Deck DB"
+    "postgres": "Morning Deck DB",
+    "googlePlay": "Google Play viewer"
   },
   "page": {
     "panels": [
       "prs",
       "crashlytics",
       "incidents",
+      "googleplay",
       "honeycomb",
+      "sprint",
       "pipelines"
     ]
   },
@@ -58,6 +61,16 @@
     "queueId": 1,
     "slaField": "customfield_10000"
   },
+  "googleplay": {
+    "stalledDays": 3,
+    "apps": [
+      {
+        "label": "Android PROD",
+        "packageName": "com.example.app",
+        "console": "https://play.google.com/console/developers/0000000000000000000/app/0000000000000000000/app-dashboard"
+      }
+    ]
+  },
   "honeycomb": {
     "mcpUrl": "https://mcp.eu1.honeycomb.io/mcp",
     "environment": "prod",
@@ -98,6 +111,42 @@
         }
       }
     ]
+  },
+  "sprint": {
+    "jiraUrl": "https://your-site.atlassian.net",
+    "project": "PROJ",
+    "components": [],
+    "jql": "project = PROJ AND sprint in openSprints() ORDER BY Rank",
+    "storyPointsField": "customfield_10001",
+    "sprintField": "customfield_10002",
+    "statuses": {
+      "open": [
+        "To Do"
+      ],
+      "progress": [
+        "In Progress"
+      ],
+      "review": [
+        "In Review"
+      ],
+      "test": [
+        "In Test"
+      ],
+      "done": [
+        "Done"
+      ]
+    },
+    "platforms": {
+      "android": [
+        "Android"
+      ],
+      "ios": [
+        "iOS"
+      ],
+      "bff": [
+        "BFF"
+      ]
+    }
   },
   "pipelines": {
     "failWarn": 0.1,

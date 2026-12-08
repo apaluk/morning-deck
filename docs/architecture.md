@@ -5,13 +5,14 @@ flowchart TB
   subgraph apis["External APIs"]
     ado["Azure DevOps<br/><i>PRs, builds, pipeline runs</i>"]
     fcr["Firebase Crashlytics<br/><i>rates, top issues</i>"]
-    jsm["Jira Service Management<br/><i>incidents, SLAs</i>"]
+    jsm["Jira<br/><i>incidents, SLAs, sprint</i>"]
+    gp["Google Play Developer API<br/><i>tracks, rollouts</i>"]
     hc["Honeycomb MCP<br/><i>SLOs, queries</i>"]
   end
 
   subgraph collect["n8n · collect"]
     trig(["Every hour<br/>POST …/refresh"])
-    panels["Panels, one after the other<br/>PRs → Crashlytics → Incidents → Honeycomb → Pipelines"]
+    panels["Panels, one after the other<br/>PRs → Crashlytics → Incidents → Google Play → Honeycomb → Sprint → Pipelines"]
     store["Store nodes"]
     trig --> panels --> store
   end
@@ -33,7 +34,7 @@ flowchart TB
 
   you(("You"))
 
-  ado & fcr & jsm & hc --> panels
+  ado & fcr & jsm & gp & hc --> panels
   store -- "save" --> state
   init -. "each start" .-> views
   views -- "SELECT as grafana_ro" --> dash
@@ -46,7 +47,7 @@ flowchart TB
   classDef db fill:#e5f3ec,stroke:#1f8a5b,color:#1b1d21
   classDef gr fill:#f3e8fd,stroke:#8a4fd8,color:#1b1d21
   classDef user fill:#fbe9e7,stroke:#c8423b,color:#1b1d21
-  class ado,fcr,jsm,hc ext
+  class ado,fcr,jsm,gp,hc ext
   class trig,panels,store,action flow
   class state,views db
   class init,dash gr
@@ -76,9 +77,12 @@ are created on the first run.
 
 | Table | Content |
 |---|---|
-| `panel_state` | One row per panel (`prs`, `crash`, `incidents`, `honeycomb`, `pipelines`): the latest snapshot as `jsonb` and `generated_at`. The `crash` snapshot holds the history of the rates (see Crashlytics). |
+| `panel_state` | One row per panel (`prs`, `crash`, `incidents`, `play`, `honeycomb`, `sprint`, `pipelines`): the latest snapshot as `jsonb` and `generated_at`. The `crash` snapshot holds the history of the rates (see Crashlytics). |
+| `play_release_log` | One row per Google Play release (`package_name`, `track`, `version_code`: the first version code), with `version_name`, `first_seen` and `baseline`. *Store Play* adds the releases of each snapshot the first time it sees them and never changes a row (see Google Play). |
+| `play_rollout_log` | The status and rollout percent of each Google Play release over time (`package_name`, `track`, `version_code`, `status`, `rollout_pct`, `since`, `baseline`). *Store Play* adds a row when a release is new or its latest row has another status or percent (see Google Play). |
 
-There is no history table. The Crashlytics API returns a time series, so each run saves it again in the snapshot.
+There is no other history table (the two Play logs are small: one row per release, and per status or percent change).
+The Crashlytics API returns a time series, so each run saves it again in the snapshot.
 `db/schema.sql` drops the old table `crash_metrics` (`DROP TABLE IF EXISTS`), so a database from an earlier version
 loses it on the next run.
 
@@ -104,8 +108,17 @@ Grafana is the `grafana` service in `docker-compose.yml`. It shows the dashboard
   CSS and scripts are in `grafana/cards`. Each template becomes one line, because it goes through Markdown.
 - The dashboard is the same for every setup: it has the cards of all panels. A panel that is off (not in
   `page.panels`) has no data, and its cards say so.
-- The layout: the brief on the left, the cards on the right. There are no detail tables. A card opens its
-  panel view (`viewPanel=panel-<id>`) for more: the top crashes, or the PR table per repo.
+- The layout: the brief on the left, the cards on the right. There are no detail tables. The screen part is 33 grid
+  rows high (`H` in `scripts/grafana.mjs`): the brief, and on the right the range chooser (2), the Crashlytics cards
+  (7), pull requests and incidents (5), the Google Play cards (5), the *Release process* strip (3), the Honeycomb cards
+  (5) and the Sprint card (6). A card opens its panel view (`viewPanel=panel-<id>`) for more: the top crashes, or the
+  PR table per repo.
+- The **health banner** is the top of the brief (`brief.hbs`, helper `health`): a big icon, the verdict and a reason.
+  The verdict counts all brief items, also those cut by the limit of 8 (window functions in the query, before the
+  `LIMIT`): any `bad` item gives red *Needs attention*, else any `warn` item gives amber *Watch*, else green *Healthy*.
+  `good` and `info` items (a PR to merge, unassigned incidents) do not count. The reason is the title of the most urgent
+  bad or warn item, with "+N more" when more items need attention; when green it is "All key metrics are within
+  expected range". The empty brief (`brief-empty.hbs`) shows *Healthy*.
 - The card graphs are SVG from `charts.js`, because a Grafana graph cannot be inside a card and always zooms. The data
   fills at least 40 % of the height. The red bad-behaviour line shows only when that rule still holds.
 - The build buttons (`pr-actions.js`) send the column `action` of `grafana_prs` to the n8n webhook `<path>/action`
@@ -116,6 +129,9 @@ Grafana is the `grafana` service in `docker-compose.yml`. It shows the dashboard
   with `locationService.partial`, so the panels run again without a page reload. A link with `var-range=30d` works too.
   The Crashlytics graphs and the 4 numbers on each card show that range (see below). The Pipelines card and the
   pipeline alerts of the brief use it too.
+- The **Google Play** cards (*Release Rollout* and the *Latest Release* tile, side by side, and the *Release process*
+  strip under them) are only in Grafana (see Google Play below). The brief shows the halted releases, the stalled and
+  the other production rollouts. The release log is in the view `grafana_play_log` (no table on the dashboard).
 
 ## Setup and deploy
 
@@ -213,6 +229,132 @@ The brief still uses the `days` window of `config.json` (`grafana_crash_apps`) f
 The time left is `ongoingCycle.remainingTime` of the SLA field: red when breached, amber under 24 hours, grey when
 paused.
 
+## Google Play
+
+The Google Play panel (`panels/googleplay/`, key `googleplay` in `page.panels`) has n8n nodes and Grafana cards. Data
+comes from the Google Play Android Developer API with the credential `credentials.googlePlay` (scope
+`https://www.googleapis.com/auth/androidpublisher`). Base:
+`https://androidpublisher.googleapis.com/androidpublisher/v3/applications/{package}/edits`.
+
+| Node | Request |
+|---|---|
+| Open Play edit | `POST …/edits` (empty body) gives the edit ID. |
+| Get Play tracks | `GET …/edits/{editId}/tracks` gives the tracks and their releases. |
+| Close Play edit | `DELETE …/edits/{editId}`, so nothing stays open. Its result is ignored. |
+
+The edit is only read and then deleted; nothing is committed. An app whose edit cannot be opened has `errors` and no
+tracks; the other apps still work. *Play snapshot* (`play-snapshot.js`) saves the row `play` of `panel_state`:
+
+```json
+{
+  "generatedAt": "2026-12-08T09:00:00.000Z",
+  "apps": [
+    {
+      "label": "Android PROD",
+      "packageName": "com.example.app",
+      "consoleUrl": "https://play.google.com/console/…",
+      "tracks": [
+        { "track": "production", "releases": [{ "name": "1.2.3", "versionCodes": [123], "status": "inProgress", "rolloutPct": 20 }] }
+      ],
+      "errors": []
+    }
+  ],
+  "errors": []
+}
+```
+
+Statuses: `draft`, `inProgress`, `halted`, `completed`. `rolloutPct` is `userFraction` × 100 for `inProgress` and
+`halted`, 100 for `completed` and null for `draft`. `consoleUrl` comes from `config.json` (`googleplay.apps[].console`),
+because the API does not return the developer ID.
+
+**Release log.** The Play API gives no release date. *Store Play* (`store.sql`, only `$1`) also inserts the releases of
+the snapshot into `play_release_log` with `ON CONFLICT DO NOTHING`: a release (package, track, first version code) gets
+a row the first time a run sees it, with `first_seen` = the `generatedAt` of that run. Drafts and releases without a
+version code are not logged, so a draft that goes out later is logged then. `baseline` is true when the package had no
+rows before the insert (its first run): such a release was out before the tracking started, and its date is unknown.
+So:
+
+- "Released 2h ago" is the time n8n first saw the release, accurate to the hourly run. It is not the time of the
+  release in Play Console.
+- A release of the first run says "Tracked since 8 Dec" (the date of the first run), never "Released … ago". The history
+  starts at the deploy of this version; nothing older is known. A package whose first runs fail (no tracks) gets its
+  baseline at the first run that works.
+- A status change (`inProgress` → `completed`) adds no row: `first_seen` stays the first sighting.
+
+**Rollout log.** *Store Play* also inserts into `play_rollout_log` (same statement rules: only `$1`, drafts and
+releases without a version code are skipped): a row for a release (package, track, first version code) that has no
+row yet, or whose latest row has another `status` or `rollout_pct`. `since` is the `generatedAt` of that run, so it is
+the time the release reached its current state (accurate to the hourly run). `baseline` is true when the package had no
+rows in this table before the statement: on the first run after the deploy every release is a baseline, and its
+`since` only means "tracked since". The same run twice, or a run with nothing changed, adds no row. A release that goes
+back to an earlier state (halted, then in progress again) gets a new row.
+
+`googleplay.stalledDays` (default 3, `config.example.json`) goes through *Play config* and *Play snapshot* into the
+snapshot as `apps[].stalledDays`.
+
+The view `grafana_play_releases` has one row per release: `app`, `package_name`, `track`, `version_name` (the first
+version code when the release has no name), `version_codes`, `status`, `rollout_pct`, `console_url`, `generated_at`,
+`version_code` (the first version code), `first_seen` and `baseline` from the release log (empty for a release that is
+not logged, such as a draft), and `status_since` and `status_baseline` from the latest row of the rollout log. The view `grafana_play_log` has one row per logged release, newest first: `app` (the label in
+the latest snapshot, else the package name), `package_name`, `track`, `version_code`, `version_name`, `first_seen`,
+`baseline`. Play errors go into `grafana_errors`, and its update time into `grafana_updates`.
+
+The view `grafana_play_process` has one row per app of the latest snapshot (unknown values are NULL, never invented):
+
+| Column | Meaning |
+|---|---|
+| `lead_time_last`, `lead_time_median5`, `lead_time_n` | Lead time of a version code: from its first sight on any track to its first sight on `production`, when neither sight is a baseline. `last` = the release that reached production last; the median of the last 5 (`lead_time_n` of them), NULL with fewer than 2. A release first seen on production has a lead time of 0. |
+| `last_release_version`, `last_release_at`, `last_release_baseline`, `days_since_release` | The newest stable production release and its first sight on production. With a baseline the days are "at least". |
+| `rollout_version`, `rollout_version_code`, `rollout_pct`, `rollout_status`, `rollout_since`, `rollout_days`, `rollout_baseline` | The release in rollout (below) and since when it has its status and percent (rollout log). |
+| `stalled`, `stalled_days_limit` | `inProgress` at the same percent for `stalledDays` days or more. A halted rollout is never stalled (it is red anyway); false when there is no rollout. |
+
+The days are whole days up to `now()`. All the views are granted to `grafana_ro`; the tables are not. The history of
+both logs starts at the deploy of the version that added them: nothing older is known, so the first numbers are
+baselines ("at least") and the lead time needs releases that came out after the deploy.
+
+In Grafana (under Pull requests and Incidents, above the Honeycomb cards):
+
+Production can hold two releases at once, because Google Play rolls a release out in stages:
+
+- the **stable** release: the production release with status `completed` (100% of the users) and the highest version
+  code;
+- the release **in rollout**: a production release with status `inProgress` or `halted` (for example 20%) that is
+  newer (a higher version code) than the stable one. When it reaches 100%, Play marks it `completed` and it becomes the
+  stable release. An older `inProgress` or `halted` release, or a newer draft, is not in rollout.
+
+- *Release Rollout – Google Play* (`play-card.hbs`, 12 columns: [6, 14, 12, 5]): the Play logo, the title and a *View in
+  Play Console* link (when there is one link) in the card, no Grafana title. One band per app (the app name only when
+  there are more apps; then the bands are compact, and the card scrolls when they do not fit). On the left, the release
+  in rollout when there is one, else the stable release. When production has neither (a new app, or only a draft), the
+  newest release of any track that is not a draft (then the newest draft), and the caption says where, for example
+  "Internal · Released 2h ago". Its version, a pill ("Live • 100% rollout" green for `completed`, "Rolling out • 20%"
+  amber for `inProgress`, "Halted • 20%" red for `halted`, "Draft" grey) and a caption ("Released 2h ago", "Tracked
+  since 8 Dec" for a baseline, "Not released yet" for a draft). On the right, a stepper of four tracks: Internal
+  (`internal`), Closed (`alpha` and every other track, such as custom closed tracks), Open (`beta`, `open`) and
+  Production (`production`). Each step shows the newest release of its tracks: a dot (green completed, amber in
+  progress, red halted, grey draft, a ring when empty) on a line, and its rollout under it (100%, the fraction, "Draft",
+  or "–" when the track has no release). The errors of an app are red lines in its band.
+- *Latest Release* (`play-latest.hbs`, 6 columns: [18, 14, 6, 5]): a rocket, the title, the stable release of each app
+  ("2.8.1 (100%)", with the app name when there are more apps), the time ("2h ago", or "Tracked since 8 Dec" for a
+  baseline) and the *View in Play Console* link. Without a stable release, the newest release of any track (not a draft
+  when there is another one), with its rollout, for example "3.0.0 (100%)" or "1.0.0 (5%)". An app without releases is
+  left out; with no release at all the tile says "No release yet.". So during a staged rollout the tile shows what most
+  users have (2.8.1) and the Release Rollout card what is going out (2.9.0 at 20%).
+- Both cards read the same query (one row per track release, plus the error rows).
+- *Release process* (`play-process.hbs`, the strip under both cards: [6, 19, 18, 3]): the Play logo and the title on the
+  left, then three cells per app (helper `playProcess`). *Lead time*: the last release ("2.4 d"; "< 1 h" under an
+  hour, because the runs are hourly) and "median of last 5: 3.5 d" ("median – (1 release)" for a single release, "–"
+  and "No release measured yet" without one). *Since last production release*: "12 days" and "2.8.1 · released 26 Nov",
+  or "at least 12 days" and "tracked since 26 Nov" for a baseline. *Rollout*: "2.9.0 at 20%" and "for 4 d"; amber with
+  "stalled (limit 3 d)" when stalled, red with "halted for 2 d" when halted, grey "No rollout in progress" when there is
+  none. With several apps each app is one compact line with its name, and the strip scrolls when they do not fit.
+- The helpers `playApps` and `playHead` (`helpers.js`) prepare every text, so the cards never print null, NaN or undefined. The icons are inline SVG. Light and dark use the colour set of `cards.css`.
+- The brief: a halted release on any track is red ("Rollout halted: …", with "halted for N days" in the sub text when
+  the rollout log knows it: not a baseline and at least one day). A stalled production rollout is amber ("⏳ Rollout
+  stalled: <app> <version> at 20%", sub "5 days at 20% · Google Play", "At least …" for a baseline); it replaces the
+  "Rolling out" item of the same release. Another rollout under 100 % on the production track is amber ("Rolling out …
+  at …%"). Rollouts on other tracks are not in the brief.
+
 ## Honeycomb
 
 The panel calls the Honeycomb MCP server (`honeycomb.mcpUrl`) with JSON-RPC over HTTP. No model is used: each request
@@ -278,3 +420,24 @@ Rules:
   run and opens the run in Azure DevOps. A click on the rest of the card opens the panel view: the pipeline names, the
   chips *All*, *Succeeded* and *Failed* (buttons, handled in `pipeline-filter.js` without a reload) and one line per
   run, newest first: branch, run, last commit, finished, duration, and for a failed run the failed step and the error.
+
+## Sprint
+
+`POST /rest/api/3/search/jql` with `sprint.jql` (at most 100 tickets) gives the tickets of the current sprint. The
+snapshot (`panels/sprint/sprint-snapshot.js`) keeps every ticket with its stage, platforms and story points (SP), and
+the numbers of each filter (`summary.all`, `android`, `ios`, `bff`).
+
+- **Stage** from the status. `sprint.statuses` (`open`, `progress`, `review`, `test`, `done`: lists of status names)
+  wins. Otherwise the status category decides (new → open, done → done), then the name (*review*; *test*, *accept*,
+  *QA*), and everything else is in progress.
+- **Platform** from the component names and the labels (`android`, `ios`, `bff` in the name), or the `Android - ` style
+  prefix of the summary. `sprint.platforms` (`android`, `ios`, `bff`: lists of component or label names) adds names. A
+  ticket of two platforms counts in both filters, and once in *All*.
+- **SP**: *planned* = all SP of the sprint, *done* = SP in done, *in progress* = SP in progress, in review and in test.
+  Tickets without SP count as 0 and are counted as *unestimated*.
+- The sprint name and end date come from `sprint.sprintField` (the active sprint that most tickets are in).
+- The Jira credential is the same as for the incidents.
+- **Grafana**: the views `grafana_sprint` (a row per ticket) and `grafana_sprint_summary` (a row per filter: `all`,
+  `android`, `ios`, `bff`). The *Sprint* card shows the five stages with tickets and SP, and the SP bar. Its chips set
+  the hidden variable `platform` (like the range chooser sets `range`); the table *Sprint tickets* in the collapsed row
+  *Sprint details* follows the same chip.

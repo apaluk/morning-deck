@@ -136,7 +136,9 @@ export default async function setup(ctx, { previous, defaults, credentials }) {
 
 - `previous` is the panel's earlier config (use it for defaults), `defaults` the section from `config.example.json`.
 - `ctx.credential()` lets the user select an existing n8n credential or creates a new one with the data from
-  `collect()`. `data` is null when the user selected an existing credential, so you cannot call the API then.
+  `collect()`. `data` is null when the user selected an existing credential: n8n never gives out a stored secret.
+  To call the API anyway, use `ctx.viaCredential({ type, ref, url })`: n8n makes the call itself, through a temporary
+  workflow that the wizard deletes, and you get the items of the answer (an array response as its elements).
 - `ctx` also has `ask`, `secret` (hidden input), `yes`, `choose` (numbered list), `say` and `http(url, { user, password })`.
 - Never write tokens to a file. Return only names and IDs.
 

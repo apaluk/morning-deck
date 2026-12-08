@@ -5,9 +5,10 @@
 //
 // Edit this file, not the JSON: test/grafana.test.mjs checks that the JSON is up to date.
 // Layout (one 1440 x 900 screen): the brief (what needs you now), then the rows Crashlytics, Pull requests with
-// Pipelines and Incidents, and Honeycomb. All panels are cards (Business Text panels): their
-// templates, styles (light and dark) and helpers are in grafana/cards. The queries read only the views of
-// db/grafana.sql.
+// Pipelines and Incidents, Google Play (the rollout card, the Latest Release tile and the Release process strip),
+// Honeycomb and Sprint. The brief starts with a health banner (a verdict over all its items). All panels are cards
+// (Business Text panels): their templates, styles (light and dark) and helpers are in grafana/cards. The queries read
+// only the views of db/grafana.sql.
 // The range chooser (grafana/cards/range.hbs) sets the hidden variable `range`. The Crashlytics graphs show that
 // range: hourly points up to 7 days, daily points for 30 and 90 days (see rangeSeries).
 // Crashlytics thresholds: from config.json through the snapshot (see cfMin and anrMax below).
@@ -34,6 +35,14 @@ const RANGES = [['24h', 'Last 24 hours'], ['7d', 'Last 7 days'], ['30d', 'Last 3
 const RANGE_DEFAULT = '7d';
 // The name of the chosen range in SQL, for example 'last 7 days'
 const rangeName = `CASE '\${range}' ${RANGES.map(([v, t]) => `WHEN '${v}' THEN '${t.toLowerCase()}'`).join(' ')} END`;
+// The Sprint card: the panel title, the filter chips, 5 stage tiles, the bar and 2 lines of numbers need 6 rows without a scrollbar.
+const SPRINT_H = 6;
+// The Google Play cards (Release Rollout and the Latest Release tile) and the Release process strip under them.
+const PLAY_H = 5;
+const PLAY_PROCESS_H = 3;
+// The platform filter of the sprint card: [value, name]. The chips (grafana/cards/sprint.hbs) set the hidden variable `platform`.
+const PLATFORMS = [['all', 'All'], ['android', 'Android'], ['ios', 'iOS'], ['bff', 'BFF']];
+const PLATFORM_DEFAULT = 'all';
 const ACTION_URL = 'http://localhost:5678/webhook/morning-deck/action';
 // Target branches that the PR table does not show
 const DEFAULT_BRANCHES = ['develop', 'main', 'master'];
@@ -44,7 +53,8 @@ const panel = (type, title, [x, y, w, h], rest) => ({ id: nextId++, type, title,
 
 // ---- Business Text cards (grafana/cards) --------------------------------------------------------------------
 const CARDS = join(ROOT, 'grafana', 'cards');
-const readCard = (file) => readFileSync(join(CARDS, file), 'utf8');
+// LF only: with git core.autocrlf the files are CRLF on Windows, and the JSON must not depend on the platform.
+const readCard = (file) => readFileSync(join(CARDS, file), 'utf8').replace(/\r\n/g, '\n');
 // Templates go through Markdown: no indentation, no blank lines, or Markdown makes code blocks and paragraphs.
 const squash = (text) => text.split('\n').map((l) => l.trim()).filter(Boolean).join('');
 const BT = 'marcusolsson-dynamictext-panel';
@@ -74,6 +84,9 @@ const tone = (col, good) => `CASE WHEN ${col} IS NULL THEN 'none' WHEN ${good} T
 // with fewer than 7 daily points uses the hourly points in every range, so its graph is full.
 const shortRange = "interval '${range}' <= interval '7 days'";
 const stepOf = (young) => `CASE WHEN ${shortRange}${young ? ` OR ${young}` : ''} THEN 'hour' ELSE 'day' END`;
+// Whole days since a time, and '1 day' / '4 days' for a number of days
+const wholeDays = (col) => `floor(extract(epoch FROM now() - ${col}) / 86400)::int`;
+const dayCount = (n) => `${n} || CASE WHEN ${n} = 1 THEN ' day' ELSE ' days' END`;
 const daysAgo = (col) => `CASE WHEN now() - ${col} < interval '1 day' THEN 'today' WHEN now() - ${col} < interval '2 days' THEN '1 day' ELSE extract(day FROM now() - ${col})::int || ' days' END`;
 
 export function buildDashboard() {
@@ -83,9 +96,17 @@ export function buildDashboard() {
   // Grid: the brief is a column on the left (x 0-5). Crashlytics, pull requests and incidents are on the right (x 6-23).
   // Grafana rows are always as wide as the grid, so the right side has panel titles, not rows.
   const L = 6;
-  const H = 19; // the height of the screen
+  // The height of the screen (the brief and the right column): the chooser 2, Crashlytics 7, pull requests and
+  // incidents 5, the Google Play cards and the Release process strip, Honeycomb 5 and the Sprint card.
+  const H = 2 + 7 + 5 + PLAY_H + PLAY_PROCESS_H + 5 + SPRINT_H;
 
   // ---- The brief: always visible, on the left --------------------------------------------------------------
+  // The health banner on top (helper `health`) reads 3 columns that are the same on every row. They are window
+  // functions, so they see ALL items before the LIMIT: verdict ('bad' when any item is bad, else 'warn' when any is
+  // warn, else 'good'; good and info items do not count), reason (the title of the most urgent bad or warn item) and
+  // attention (how many items are bad or warn).
+  // Google Play: a halted release (red, 'halted for N days' when the rollout log knows it), a stalled production rollout
+  // (amber, from grafana_play_process; it replaces the 'Rolling out' item of the same release) and a production rollout.
   panels.push(card([0, 0, L, H], `
 WITH latest AS (
   SELECT app, crash_free_users, anr_rate, version AS latest_version, release_anr_rate AS latest_anr_rate,
@@ -133,6 +154,18 @@ WITH latest AS (
          CASE WHEN failed::numeric / (ok + failed) >= fail_bad THEN 'bad' ELSE 'warn' END, -round(failed * 1000.0 / (ok + failed))
   FROM pipes WHERE failed >= 1 AND failed::numeric / (ok + failed) >= fail_warn
   UNION ALL
+  SELECT 1, '⏸', 'Rollout halted: ' || concat_ws(' ', app, track, version_name),
+         concat_ws(' · ', rollout_pct || '%', CASE WHEN NOT status_baseline AND now() - status_since >= interval '1 day' THEN 'halted for ' || ${dayCount(wholeDays('status_since'))} END, 'Google Play'), console_url, 'bad', 0
+  FROM grafana_play_releases WHERE status = 'halted'
+  UNION ALL
+  SELECT 2, '⏳', 'Rollout stalled: ' || concat_ws(' ', app, rollout_version) || COALESCE(' at ' || rollout_pct || '%', ''),
+         concat_ws(' · ', CASE WHEN rollout_baseline THEN 'At least ' ELSE '' END || ${dayCount('rollout_days')} || COALESCE(' at ' || rollout_pct || '%', ''), 'Google Play'), console_url, 'warn', 0
+  FROM grafana_play_process WHERE stalled
+  UNION ALL
+  SELECT 2, '↗', 'Rolling out ' || COALESCE(version_name || ' ', '') || 'at ' || rollout_pct || '%', concat_ws(' · ', app, 'production'), console_url, 'warn', 0
+  FROM grafana_play_releases r WHERE status = 'inProgress' AND track = 'production' AND rollout_pct < 100
+    AND NOT EXISTS (SELECT 1 FROM grafana_play_process p WHERE p.stalled AND p.package_name = r.package_name AND p.rollout_version_code = r.version_code)
+  UNION ALL
   SELECT 3, '✓', 'Merge “' || title || '”', repo || ' · ' || approvals || ' approvals', url, 'good', 0
   FROM grafana_prs WHERE list = 'mine' AND ready
   UNION ALL
@@ -144,7 +177,7 @@ WITH latest AS (
          'Nobody owns them yet', NULL, 'info', 0
   FROM grafana_incidents WHERE bucket = 'unassigned' HAVING count(*) > 0
 )
-SELECT icon, title, sub, url, tone, count(*) OVER () AS total FROM items ORDER BY sev, ord, title LIMIT ${BRIEF_MAX}`, 'brief.hbs', { emptyFile: 'brief-empty.hbs', transparent: true, afterRender: readCard('refresh.js') }));
+SELECT icon, title, sub, url, tone, count(*) OVER () AS total, CASE WHEN bool_or(tone = 'bad') OVER () THEN 'bad' WHEN bool_or(tone = 'warn') OVER () THEN 'warn' ELSE 'good' END AS verdict, CASE WHEN bool_or(tone IN ('bad', 'warn')) OVER () THEN first_value(title) OVER (ORDER BY CASE tone WHEN 'bad' THEN 0 WHEN 'warn' THEN 1 ELSE 2 END, sev, ord, title) END AS reason, count(*) FILTER (WHERE tone IN ('bad', 'warn')) OVER () AS attention FROM items ORDER BY sev, ord, title LIMIT ${BRIEF_MAX}`, 'brief.hbs', { emptyFile: 'brief-empty.hbs', transparent: true, afterRender: readCard('refresh.js') }));
 
   let y = 0;
 
@@ -236,6 +269,47 @@ FROM grafana_incidents i CROSS JOIN grafana_incident_queue q
 ORDER BY CASE i.sla_state WHEN 'breached' THEN 0 WHEN 'due soon' THEN 1 WHEN 'ok' THEN 2 WHEN 'paused' THEN 3 ELSE 4 END, i.sla_remaining_ms NULLS LAST`, 'sla.hbs', { title: 'Incidents', empty: 'No open incidents for you, and none unassigned.' }));
   y += 5;
 
+  // ---- Google Play: Release Rollout and the Latest Release tile, under pull requests and incidents -----------
+  // Both cards read the same query: one row per track release, with the time n8n first saw it (seen_ms, from the
+  // release log) and baseline (seen at the first run: its date is unknown). The helper playApps
+  // (grafana/cards/helpers.js) builds the stepper, the pill, the caption and the tile text of each app. The cards
+  // have no Grafana title: the titles, the icons and the console link are in the cards, as in the mock-up.
+  // Rollout card: the release in rollout on production (inProgress or halted, newer than the stable one), else the
+  // stable one. Latest Release tile: the stable production release (completed, 100%).
+  // Tracks: internal, alpha/closed, beta/open, production, then the others. The releases of one track keep the
+  // order in which the view returns them (n). SQL does not guarantee that order: it relies on the view returning
+  // the releases in snapshot (API) order in practice, which test/grafana.test.mjs pins.
+  // The errors of the Play panel are rows too (status 'error', the text in message, no track): they sort after the
+  // tracks of their app. An error of the whole panel has no app and shows under 'Google Play'.
+  const playSql = `
+SELECT app, track, version_name, version_codes, version_code, status, rollout_pct, console_url, seen_ms, baseline, message
+FROM (SELECT app, track, version_name, version_codes, version_code, status, rollout_pct, console_url,
+             round(extract(epoch FROM first_seen) * 1000) AS seen_ms, baseline, NULL AS message, 0 AS kind, row_number() OVER () AS n
+      FROM grafana_play_releases
+      UNION ALL
+      SELECT COALESCE(source, 'Google Play'), NULL, NULL, NULL, NULL, 'error', NULL, NULL, NULL, NULL, message, 1, row_number() OVER ()
+      FROM grafana_errors WHERE panel = 'Google Play') r
+ORDER BY app, CASE track WHEN 'internal' THEN 0 WHEN 'alpha' THEN 1 WHEN 'closed' THEN 1 WHEN 'beta' THEN 2 WHEN 'open' THEN 2 WHEN 'production' THEN 3 ELSE 4 END, track, kind, n`;
+  const rolloutW = 12;
+  panels.push(
+    card([L, y, rolloutW, PLAY_H], playSql, 'play-card.hbs', { emptyFile: 'play-empty.hbs' }),
+    card([L + rolloutW, y, 24 - L - rolloutW, PLAY_H], playSql, 'play-latest.hbs', { emptyFile: 'play-latest-empty.hbs' }),
+  );
+  y += PLAY_H;
+
+  // ---- Google Play: the Release process strip, under the rollout card and the tile ------------------------------
+  // One row per app from grafana_play_process (the release and rollout logs). The helper playProcess
+  // (grafana/cards/helpers.js) makes the texts of the 3 cells: lead time, days since the last production release and
+  // the rollout state (amber when stalled, red when halted, grey when there is none).
+  panels.push(card([L, y, 24 - L, PLAY_PROCESS_H], `
+SELECT app, console_url,
+       round(extract(epoch FROM lead_time_last) * 1000) AS lead_ms, round(extract(epoch FROM lead_time_median5) * 1000) AS median_ms, lead_time_n AS lead_n,
+       last_release_version AS release_version, round(extract(epoch FROM last_release_at) * 1000) AS release_ms,
+       last_release_baseline AS release_baseline, days_since_release AS release_days,
+       rollout_version, rollout_pct, rollout_status, rollout_days, rollout_baseline, stalled, stalled_days_limit
+FROM grafana_play_process ORDER BY app`, 'play-process.hbs', { emptyFile: 'play-process-empty.hbs' }));
+  y += PLAY_PROCESS_H;
+
   // ---- Honeycomb: SLOs and queries, side by side -------------------------------------------------------------
   // The SLO card shows the 4 worst SLOs (the snapshot sorts them); the query card shows the total and the top 3 groups
   // (an address without its host, so the path is readable; the full value is in the tooltip).
@@ -259,10 +333,25 @@ SELECT q.label, q.url, q.time_window, q.total, q.error,
 FROM grafana_honeycomb_queries q ORDER BY q.rank`, 'hc-queries.hbs', { title: 'Honeycomb · queries', empty: hcEmpty }));
   y += 5;
 
+  // ---- Sprint: the tickets of the current sprint by stage, and the story points. The chips set the variable `platform`.
+  panels.push(card([L, y, 24 - L, SPRINT_H], `
+SELECT s.platform, s.tickets, s.unestimated, s.sprint, s.sprint_url,
+       s.sp_planned, s.sp_done, s.sp_in_progress, s.sp_open,
+       s.open_tickets, s.open_sp, s.progress_tickets, s.progress_sp, s.review_tickets, s.review_sp, s.test_tickets, s.test_sp, s.done_tickets, s.done_sp,
+       CASE WHEN s.end_at IS NULL THEN NULL ELSE to_char(s.end_at AT TIME ZONE 'UTC', 'FMDD Mon') END AS end_text,
+       CASE WHEN s.end_at IS NULL THEN NULL ELSE GREATEST(0, ceil(extract(epoch FROM s.end_at - now()) / 86400))::int END AS days_left,
+       CASE WHEN s.sp_planned > 0 THEN round(100 * s.sp_done / s.sp_planned) END AS done_pct,
+       CASE WHEN s.sp_planned > 0 THEN round(100 * s.sp_in_progress / s.sp_planned) END AS progress_pct,
+       CASE WHEN s.truncated THEN 'yes' END AS truncated,
+       ${PLATFORMS.map(([v]) => `(SELECT tickets FROM grafana_sprint_summary WHERE platform = '${v}') AS ${v}_tickets`).join(', ')},
+       round(extract(epoch FROM s.generated_at) * 1000) AS updated_ms
+FROM grafana_sprint_summary s WHERE s.platform = '\${platform}'`, 'sprint.hbs', { title: 'Sprint', empty: 'No sprint data yet.', afterRender: readCard('sprint.js') }));
+  y += SPRINT_H;
+
   return {
     uid: 'morning-deck',
     title: 'Morning Deck',
-    description: 'Pull requests, Crashlytics, incidents, Honeycomb and pipelines from the Morning Deck database.',
+    description: 'Pull requests, pipelines, Crashlytics, incidents, Google Play, Honeycomb and the sprint from the Morning Deck database.',
     tags: ['morning-deck'],
     editable: false,
     graphTooltip: 1,
@@ -278,8 +367,15 @@ FROM grafana_honeycomb_queries q ORDER BY q.rank`, 'hc-queries.hbs', { title: 'H
     // webhookPath of .env.example and config.example.json. Change it here if your n8n has another address or path.
     // range: the Crashlytics graphs (hidden: the range chooser card sets it, and a link with var-range=7d works too)
     // pipelines_title: the title of the Pipelines card with the names of the selected pipelines (read at each load)
+    // platform: the filter of the sprint card (hidden: the chips of the card set it, var-platform=ios works too)
     templating: {
       list: [
+        {
+          name: 'platform', label: 'Platform', type: 'custom', hide: 2, multi: false, includeAll: false,
+          query: PLATFORMS.map(([v, t]) => `${t} : ${v}`).join(', '),
+          current: { selected: true, text: PLATFORMS.find(([v]) => v === PLATFORM_DEFAULT)[1], value: PLATFORM_DEFAULT },
+          options: PLATFORMS.map(([v, t]) => ({ selected: v === PLATFORM_DEFAULT, text: t, value: v })),
+        },
         { name: 'action_url', type: 'constant', hide: 2, query: ACTION_URL, current: { text: ACTION_URL, value: ACTION_URL } },
         {
           name: 'range', label: 'Range', type: 'custom', hide: 2, multi: false, includeAll: false,

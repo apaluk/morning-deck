@@ -13,7 +13,7 @@ $$ SELECT CASE WHEN jsonb_typeof(j) = 'array' THEN j ELSE '[]'::jsonb END $$;
 
 -- Views turn the panel snapshots (panel_state.data) into plain columns. Grafana reads only the views.
 -- A changed view is dropped and created again, because CREATE OR REPLACE VIEW cannot remove or rename columns.
-DROP VIEW IF EXISTS grafana_prs, grafana_incidents, grafana_incident_queue, grafana_incident_others, grafana_crash_apps, grafana_crash_issues, grafana_crash_history, grafana_crash_totals, grafana_honeycomb_slos, grafana_honeycomb_queries, grafana_honeycomb_rows, grafana_pipeline_runs, grafana_pipelines, grafana_errors, grafana_updates;
+DROP VIEW IF EXISTS grafana_sprint, grafana_sprint_summary, grafana_prs, grafana_incidents, grafana_incident_queue, grafana_incident_others, grafana_crash_apps, grafana_crash_issues, grafana_crash_history, grafana_crash_totals, grafana_play_releases, grafana_play_log, grafana_play_process, grafana_honeycomb_slos, grafana_honeycomb_queries, grafana_honeycomb_rows, grafana_pipeline_runs, grafana_pipelines, grafana_errors, grafana_updates;
 
 -- One row per pull request: list 'mine' or 'review'.
 CREATE VIEW grafana_prs AS
@@ -198,6 +198,123 @@ CROSS JOIN LATERAL (VALUES ('all', a->'totals'), ('release', a->'latest'->'total
 CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(l.totals) = 'object' THEN l.totals ELSE '{}'::jsonb END) r
 WHERE s.panel = 'crash';
 
+-- One row per Google Play release, in the order of the snapshot (apps, tracks, releases). version_name is the first
+-- version code when the release has no name (a draft). rollout_pct is empty when the release has no user fraction.
+-- version_code is the first version code. first_seen and baseline come from the release log (play_release_log): empty
+-- for a release that is not logged (a draft). status_since and status_baseline come from the latest row of the rollout
+-- log (play_rollout_log): since when the release has its current status and percent (baseline: since the tracking
+-- started). The lateral subqueries keep the snapshot order (no hash join).
+CREATE VIEW grafana_play_releases AS
+SELECT a->>'label' AS app,
+       a->>'packageName' AS package_name,
+       tr->>'track' AS track,
+       COALESCE(rl->>'name', grafana_array(rl->'versionCodes')->>0) AS version_name,
+       (SELECT string_agg(c, ', ' ORDER BY n) FROM jsonb_array_elements_text(grafana_array(rl->'versionCodes')) WITH ORDINALITY v(c, n)) AS version_codes,
+       rl->>'status' AS status,
+       (rl->>'rolloutPct')::numeric AS rollout_pct,
+       a->>'consoleUrl' AS console_url,
+       s.generated_at,
+       (grafana_array(rl->'versionCodes')->>0)::bigint AS version_code,
+       lg.first_seen,
+       lg.baseline,
+       st.since AS status_since,
+       st.baseline AS status_baseline
+FROM panel_state s
+CROSS JOIN LATERAL jsonb_array_elements(grafana_array(s.data->'apps')) a
+CROSS JOIN LATERAL jsonb_array_elements(grafana_array(a->'tracks')) tr
+CROSS JOIN LATERAL jsonb_array_elements(grafana_array(tr->'releases')) rl
+LEFT JOIN LATERAL (SELECT l.first_seen, l.baseline FROM play_release_log l
+                   WHERE l.package_name = a->>'packageName' AND l.track = tr->>'track'
+                     AND l.version_code = (grafana_array(rl->'versionCodes')->>0)::bigint) lg ON true
+LEFT JOIN LATERAL (SELECT l.since, l.baseline FROM play_rollout_log l
+                   WHERE l.package_name = a->>'packageName' AND l.track = tr->>'track'
+                     AND l.version_code = (grafana_array(rl->'versionCodes')->>0)::bigint
+                   ORDER BY l.since DESC LIMIT 1) st ON true
+WHERE s.panel = 'play';
+
+-- The Google Play release log: one row per logged release, newest first. app is the label of the package in the latest
+-- snapshot (the package name when the app is no longer configured). baseline: seen at the first run, date unknown.
+CREATE VIEW grafana_play_log AS
+SELECT COALESCE((SELECT a->>'label' FROM panel_state s
+                 CROSS JOIN LATERAL jsonb_array_elements(grafana_array(s.data->'apps')) a
+                 WHERE s.panel = 'play' AND a->>'packageName' = l.package_name LIMIT 1), l.package_name) AS app,
+       l.package_name, l.track, l.version_code, l.version_name, l.first_seen, l.baseline
+FROM play_release_log l
+ORDER BY l.first_seen DESC, l.package_name, l.track, l.version_code DESC;
+
+-- The Google Play release process: one row per app of the latest snapshot, from the release and rollout logs. Unknown
+-- values are NULL, never invented.
+--   lead_time_last, lead_time_median5: for a version code, the time from its first sight on any track to its first sight
+--     on production, when neither sight is a baseline (seen at the first run: the real date is unknown). last = the
+--     release that reached production last; median of the last 5 (lead_time_n of them), NULL with fewer than 2.
+--   last_release_*: the newest stable production release (completed, highest version code) and its first sight on
+--     production. last_release_baseline: it was already out at the first run, so the days are "at least".
+--   rollout_*: the production release in rollout (inProgress or halted, newer than the stable one), and since when it
+--     has its status and percent (rollout log; baseline: since the tracking started, so "at least").
+--   stalled: in progress at the same percent for stalled_days_limit days or more (googleplay.stalledDays, default 3).
+--     A halted rollout is never stalled (it is worse: the brief shows it in red). False when there is no rollout.
+-- The days are whole days up to now().
+CREATE VIEW grafana_play_process AS
+WITH apps AS (
+  SELECT a->>'label' AS app, a->>'packageName' AS package_name, a->>'consoleUrl' AS console_url,
+         COALESCE(CASE WHEN jsonb_typeof(a->'stalledDays') = 'number' THEN (a->>'stalledDays')::numeric END, 3) AS stalled_days_limit,
+         s.generated_at, x.n
+  FROM panel_state s
+  CROSS JOIN LATERAL jsonb_array_elements(grafana_array(s.data->'apps')) WITH ORDINALITY x(a, n)
+  WHERE s.panel = 'play'
+), leads AS (
+  SELECT l.package_name, p.first_seen - min(l.first_seen) AS lead,
+         row_number() OVER (PARTITION BY l.package_name ORDER BY p.first_seen DESC, l.version_code DESC) AS k
+  FROM play_release_log l
+  JOIN play_release_log p ON p.package_name = l.package_name AND p.version_code = l.version_code AND p.track = 'production'
+  GROUP BY l.package_name, l.version_code, p.first_seen
+  HAVING NOT bool_or(l.baseline)
+), lead_stats AS (
+  SELECT package_name,
+         min(lead) FILTER (WHERE k = 1) AS lead_last,
+         CASE WHEN count(*) FILTER (WHERE k <= 5) >= 2 THEN percentile_cont(0.5) WITHIN GROUP (ORDER BY lead) FILTER (WHERE k <= 5) END AS lead_median5,
+         count(*) FILTER (WHERE k <= 5) AS lead_n
+  FROM leads GROUP BY package_name
+), stable AS (
+  SELECT DISTINCT ON (package_name) package_name, version_name, version_code, first_seen, baseline
+  FROM grafana_play_releases
+  WHERE track = 'production' AND status = 'completed' AND version_code IS NOT NULL
+  ORDER BY package_name, version_code DESC
+), rolling AS (
+  SELECT DISTINCT ON (r.package_name) r.package_name, r.version_name, r.version_code, r.status, r.rollout_pct, r.status_since, r.status_baseline
+  FROM grafana_play_releases r
+  LEFT JOIN stable s ON s.package_name = r.package_name
+  WHERE r.track = 'production' AND r.status IN ('inProgress', 'halted') AND r.version_code IS NOT NULL
+    AND (s.version_code IS NULL OR r.version_code > s.version_code)
+  ORDER BY r.package_name, r.version_code DESC
+)
+SELECT a.app,
+       a.package_name,
+       a.console_url,
+       ls.lead_last AS lead_time_last,
+       ls.lead_median5 AS lead_time_median5,
+       COALESCE(ls.lead_n, 0)::int AS lead_time_n,
+       st.version_name AS last_release_version,
+       st.first_seen AS last_release_at,
+       st.baseline AS last_release_baseline,
+       -- GREATEST ignores NULL: without CASE an unknown time would give 0 days
+       CASE WHEN st.first_seen IS NOT NULL THEN GREATEST(0, floor(extract(epoch FROM now() - st.first_seen) / 86400))::int END AS days_since_release,
+       ro.version_name AS rollout_version,
+       ro.version_code AS rollout_version_code,
+       ro.rollout_pct,
+       ro.status AS rollout_status,
+       ro.status_since AS rollout_since,
+       CASE WHEN ro.status_since IS NOT NULL THEN GREATEST(0, floor(extract(epoch FROM now() - ro.status_since) / 86400))::int END AS rollout_days,
+       ro.status_baseline AS rollout_baseline,
+       COALESCE(ro.status = 'inProgress' AND floor(extract(epoch FROM now() - ro.status_since) / 86400) >= a.stalled_days_limit, false) AS stalled,
+       a.stalled_days_limit,
+       a.generated_at
+FROM apps a
+LEFT JOIN lead_stats ls ON ls.package_name = a.package_name
+LEFT JOIN stable st ON st.package_name = a.package_name
+LEFT JOIN rolling ro ON ro.package_name = a.package_name
+ORDER BY a.n;
+
 -- One row per Honeycomb SLO, worst first (rank). state: triggered (a burn alert fires), ok, noEvents, noAlerts or unknown.
 -- budget_remaining: the error budget that is left, in %. Below 0: the SLO is out of budget.
 CREATE VIEW grafana_honeycomb_slos AS
@@ -242,6 +359,59 @@ FROM panel_state s
 CROSS JOIN LATERAL jsonb_array_elements(grafana_array(s.data->'queries')) WITH ORDINALITY AS q(query, rank)
 CROSS JOIN LATERAL jsonb_array_elements(grafana_array(q.query->'rows')) WITH ORDINALITY AS r(item, rank)
 WHERE s.panel = 'honeycomb';
+
+-- One row per ticket of the current sprint. stage: open, progress, review, test or done (stage_order sorts them).
+-- platforms: the names for display; is_android, is_ios and is_bff filter (a ticket can have two platforms).
+CREATE VIEW grafana_sprint AS
+SELECT i->>'key' AS key,
+       i->>'title' AS title,
+       i->>'url' AS url,
+       i->>'type' AS type,
+       i->>'status' AS status,
+       i->>'stage' AS stage,
+       CASE i->>'stage' WHEN 'open' THEN 1 WHEN 'progress' THEN 2 WHEN 'review' THEN 3 WHEN 'test' THEN 4 WHEN 'done' THEN 5 END AS stage_order,
+       (i->>'sp')::numeric AS sp,
+       i->>'assignee' AS assignee,
+       (SELECT string_agg(CASE v WHEN 'ios' THEN 'iOS' WHEN 'bff' THEN 'BFF' ELSE initcap(v) END, ', ' ORDER BY v)
+          FROM jsonb_array_elements_text(grafana_array(i->'platforms')) v) AS platforms,
+       grafana_array(i->'platforms') @> '"android"' AS is_android,
+       grafana_array(i->'platforms') @> '"ios"' AS is_ios,
+       grafana_array(i->'platforms') @> '"bff"' AS is_bff,
+       s.generated_at
+FROM panel_state s
+CROSS JOIN LATERAL jsonb_array_elements(grafana_array(s.data->'issues')) i
+WHERE s.panel = 'sprint';
+
+-- The numbers of each filter: one row per platform ('all', 'android', 'ios', 'bff'), with the tickets and the story
+-- points (SP) of each stage, and the sprint itself. SP: planned = all, done, in progress (progress + review + test), open.
+CREATE VIEW grafana_sprint_summary AS
+SELECT p.key AS platform,
+       (p.value->>'count')::int AS tickets,
+       COALESCE((p.value->>'unestimated')::int, 0) AS unestimated,
+       COALESCE((p.value->'sp'->>'planned')::numeric, 0) AS sp_planned,
+       COALESCE((p.value->'sp'->>'done')::numeric, 0) AS sp_done,
+       COALESCE((p.value->'sp'->>'inProgress')::numeric, 0) AS sp_in_progress,
+       COALESCE((p.value->'sp'->>'open')::numeric, 0) AS sp_open,
+       COALESCE((p.value->'byStage'->'open'->>'count')::int, 0) AS open_tickets,
+       COALESCE((p.value->'byStage'->'open'->>'sp')::numeric, 0) AS open_sp,
+       COALESCE((p.value->'byStage'->'progress'->>'count')::int, 0) AS progress_tickets,
+       COALESCE((p.value->'byStage'->'progress'->>'sp')::numeric, 0) AS progress_sp,
+       COALESCE((p.value->'byStage'->'review'->>'count')::int, 0) AS review_tickets,
+       COALESCE((p.value->'byStage'->'review'->>'sp')::numeric, 0) AS review_sp,
+       COALESCE((p.value->'byStage'->'test'->>'count')::int, 0) AS test_tickets,
+       COALESCE((p.value->'byStage'->'test'->>'sp')::numeric, 0) AS test_sp,
+       COALESCE((p.value->'byStage'->'done'->>'count')::int, 0) AS done_tickets,
+       COALESCE((p.value->'byStage'->'done'->>'sp')::numeric, 0) AS done_sp,
+       s.data->'sprint'->>'name' AS sprint,
+       (s.data->'sprint'->>'startDate')::timestamptz AS start_at,
+       (s.data->'sprint'->>'endDate')::timestamptz AS end_at,
+       s.data->>'url' AS sprint_url,
+       (s.data->>'total')::int AS total,
+       COALESCE((s.data->>'truncated')::boolean, false) AS truncated,
+       s.generated_at
+FROM panel_state s
+CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(s.data->'summary') = 'object' THEN s.data->'summary' ELSE '{}'::jsonb END) p
+WHERE s.panel = 'sprint';
 
 -- One row per completed pipeline run. result: succeeded (also partially succeeded, then partial is true), failed or
 -- canceled. duration_s is null when the run has no start time. The commit has a message and an author only for the
@@ -303,9 +473,22 @@ SELECT 'Incidents', s.data->>'queue', e, s.generated_at
 FROM panel_state s CROSS JOIN LATERAL jsonb_array_elements_text(grafana_array(s.data->'errors')) e
 WHERE s.panel = 'incidents'
 UNION ALL
+SELECT 'Google Play', a->>'label', e, s.generated_at
+FROM panel_state s CROSS JOIN LATERAL jsonb_array_elements(grafana_array(s.data->'apps')) a
+CROSS JOIN LATERAL jsonb_array_elements_text(grafana_array(a->'errors')) e
+WHERE s.panel = 'play'
+UNION ALL
+SELECT 'Google Play', NULL, e, s.generated_at
+FROM panel_state s CROSS JOIN LATERAL jsonb_array_elements_text(grafana_array(s.data->'errors')) e
+WHERE s.panel = 'play'
+UNION ALL
 SELECT 'Honeycomb', s.data->>'environment', e, s.generated_at
 FROM panel_state s CROSS JOIN LATERAL jsonb_array_elements_text(grafana_array(s.data->'errors')) e
 WHERE s.panel = 'honeycomb'
+UNION ALL
+SELECT 'Sprint', s.data->'sprint'->>'name', e, s.generated_at
+FROM panel_state s CROSS JOIN LATERAL jsonb_array_elements_text(grafana_array(s.data->'errors')) e
+WHERE s.panel = 'sprint'
 UNION ALL
 SELECT 'Pipelines', 'Azure DevOps', e, s.generated_at
 FROM panel_state s CROSS JOIN LATERAL jsonb_array_elements_text(grafana_array(s.data->'errors')) e
@@ -313,7 +496,8 @@ WHERE s.panel = 'pipelines';
 
 -- The time of the last run of each panel.
 CREATE VIEW grafana_updates AS
-SELECT CASE panel WHEN 'prs' THEN 'Pull requests' WHEN 'crash' THEN 'Crashlytics' WHEN 'incidents' THEN 'Incidents' WHEN 'honeycomb' THEN 'Honeycomb' WHEN 'pipelines' THEN 'Pipelines' ELSE panel END AS panel,
+SELECT CASE panel WHEN 'prs' THEN 'Pull requests' WHEN 'crash' THEN 'Crashlytics' WHEN 'incidents' THEN 'Incidents'
+                  WHEN 'play' THEN 'Google Play' WHEN 'honeycomb' THEN 'Honeycomb' WHEN 'sprint' THEN 'Sprint' WHEN 'pipelines' THEN 'Pipelines' ELSE panel END AS panel,
        generated_at
 FROM panel_state;
 
@@ -322,5 +506,6 @@ REVOKE ALL ON ALL TABLES IN SCHEMA public FROM grafana_ro;
 GRANT CONNECT ON DATABASE morning_deck TO grafana_ro;
 GRANT USAGE ON SCHEMA public TO grafana_ro;
 GRANT SELECT ON grafana_prs, grafana_incidents, grafana_incident_queue, grafana_incident_others, grafana_crash_apps, grafana_crash_issues,
-                grafana_crash_history, grafana_crash_totals, grafana_honeycomb_slos, grafana_honeycomb_queries, grafana_honeycomb_rows, grafana_pipeline_runs, grafana_pipelines,
+                grafana_crash_history, grafana_crash_totals, grafana_play_releases, grafana_play_log, grafana_play_process,
+                grafana_honeycomb_slos, grafana_honeycomb_queries, grafana_honeycomb_rows, grafana_sprint, grafana_sprint_summary, grafana_pipeline_runs, grafana_pipelines,
                 grafana_errors, grafana_updates TO grafana_ro;
