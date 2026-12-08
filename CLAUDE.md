@@ -21,7 +21,10 @@ Read `README.md` and `docs/architecture.md` first. `docs/adding-a-panel.md` expl
   Use `config.example.json` and `.env.example` for placeholders.
 - Each expanded card view (`viewPanel`) has the "← Back to the board" link at the top left, before the content.
   A test in `test/grafana.test.mjs` checks this.
-- Deploy to the live n8n only when the user asks.
+- Deploy each finished change to the live stack when `npm test` passes. Do not wait for the user to ask.
+  For a change to the Grafana cards, the dashboard or `db/grafana.sql`, run `docker compose up -d grafana-init grafana`
+  from the worktree that has the change. For a change to the n8n workflow, also run `npm run deploy`.
+  Then check the live result.
 - Commit and push only when the user asks.
 - Never commit sensitive data. Before each commit, run `npm test` and read the staged diff (`git diff --cached`).
   Look for tokens, keys, passwords, emails, real names, org or project names and real IDs. Only placeholders and

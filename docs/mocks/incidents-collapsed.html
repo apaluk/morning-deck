@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Incidents Card Mocks</title>
+<style>
+  /* Page around the mocks (Grafana-like background) */
+  :root { --page: #f4f5f5; --panel: #ffffff; --panel-line: #e4e6ea; --ink: #1b1d21; --sub: #5f6672; }
+  body.dark { --page: #111217; --panel: #181b1f; --panel-line: #2a2e35; --ink: #e9ebef; --sub: #9aa3af; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.45 Inter, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+  main { max-width: 1180px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .intro { color: var(--sub); margin: 0 0 16px; max-width: 760px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 20px; }
+  .bar button { font: inherit; font-size: 13px; padding: 4px 12px; border-radius: 8px; border: 1px solid var(--panel-line); background: var(--panel); color: var(--ink); cursor: pointer; }
+  .bar button[aria-pressed="true"] { border-color: #2f6fde; color: #2f6fde; font-weight: 600; }
+  .bar .sep { width: 1px; height: 20px; background: var(--panel-line); margin: 0 4px; }
+  .mock { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 24px; align-items: start; margin-bottom: 32px; }
+  @media (max-width: 900px) { .mock { grid-template-columns: minmax(0, 1fr); } }
+  .notes h2 { font-size: 17px; margin: 0 0 6px; }
+  .notes p, .notes li { color: var(--sub); font-size: 13px; margin: 0 0 6px; }
+  .notes ul { padding-left: 18px; margin: 0; }
+  /* The Grafana panel: 8 of 24 columns and 5 rows high (about 520 x 182 px) */
+  .gpanel { width: var(--w, 520px); max-width: 100%; height: 182px; background: var(--panel); border: 1px solid var(--panel-line); border-radius: 6px; display: flex; flex-direction: column; overflow: hidden; }
+  .gpanel-h { height: 32px; flex: none; display: flex; align-items: center; padding: 0 10px; font-size: 14px; font-weight: 500; }
+  .gpanel-b { flex: 1; min-height: 0; padding: 0 8px 8px; }
+
+  /* Tokens and base classes from grafana/cards/cards.css */
+  .mdk { box-sizing: border-box; height: 100%; font-size: 13px; line-height: 1.35; color: var(--text); font-variant-numeric: tabular-nums; }
+  .mdk * { box-sizing: border-box; }
+  .mdk a { color: var(--text); text-decoration: none; }
+  .mdk.light { --text: #1b1d21; --muted: #5f6672; --line: #e7e4dc; --track: #f1eee6; --card: #ffffff; --link: #2f6fde;
+    --good: #1f8a5b; --good-ink: #17704a; --good-bg: #e5f3ec; --warn: #b7791f; --warn-ink: #8a5a12; --warn-bg: #fdf1dc;
+    --bad: #c8423b; --bad-ink: #a0362f; --bad-bg: #fbe9e7; --info: #2f6fde; --info-ink: #2559b8; --info-bg: #e6eefc; --none: #b9bdc4; --none-ink: #4a505b; --none-bg: #f1efe9; }
+  .mdk.dark { --text: #e9ebef; --muted: #9aa3af; --line: #262c34; --track: #262c34; --card: #1d2229; --link: #8ab4ff;
+    --good: #4cc38a; --good-ink: #6fd6a3; --good-bg: #15281f; --warn: #e6ad4a; --warn-ink: #f0c46e; --warn-bg: #2a2214;
+    --bad: #f07a72; --bad-ink: #ff9a92; --bad-bg: #2c1918; --info: #8ab4ff; --info-ink: #a9c7ff; --info-bg: #17233a; --none: #5d6570; --none-ink: #c3cad4; --none-bg: #20252c; }
+  .mdk .muted { color: var(--muted); }
+  .mdk .one { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mdk a.hov:hover { background: var(--track); }
+
+  /* ---- Mock A: my incidents with a status bar, the time limit rows, and the queue tile ---- */
+  .ia { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 10px; }
+  .ia-l { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+  .ia-h { display: flex; align-items: baseline; gap: 8px; }
+  .ia-h b { font-size: 26px; font-weight: 700; line-height: 1; letter-spacing: -0.02em; }
+  .ia-h span { font-weight: 600; }
+  .seg { display: flex; height: 8px; border-radius: 4px; overflow: hidden; gap: 2px; background: var(--track); }
+  .seg i { display: block; height: 100%; }
+  .s-ip { background: var(--info); } .s-todo { background: var(--none); } .s-wait { background: var(--warn); opacity: 0.55; }
+  .legend { display: flex; gap: 10px; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+  .legend span::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 2px; margin-right: 4px; background: var(--c); }
+  .legend b { color: var(--text); font-weight: 600; }
+  .row { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: center; gap: 6px; padding: 2px 4px 2px 2px; border-radius: 8px; font-size: 12px; }
+  .row .k { height: 22px; border-radius: 6px; display: flex; align-items: center; justify-content: center; font-weight: 700; }
+  .row.bad .k { background: var(--bad-bg); color: var(--bad-ink); } .row.warn .k { background: var(--warn-bg); color: var(--warn-ink); }
+  .row .t { font-size: 11px; font-weight: 600; }
+  .row.bad .t { color: var(--bad-ink); } .row.warn .t { color: var(--warn-ink); }
+  .ia-r { border-radius: 12px; padding: 8px 10px; display: flex; flex-direction: column; justify-content: space-between; min-width: 0; background: var(--warn-bg); color: var(--warn-ink); }
+  .ia-r b { font-size: 30px; font-weight: 700; line-height: 1; letter-spacing: -0.02em; }
+  .ia-r .lb { display: block; font-size: 12px; font-weight: 600; margin-top: 2px; }
+  .ia-r .due { font-size: 11px; font-weight: 600; color: var(--bad-ink); }
+  .ia-r .all { font-size: 11px; color: var(--text); border-top: 1px solid color-mix(in srgb, var(--warn) 30%, transparent); padding-top: 5px; display: flex; justify-content: space-between; }
+  .ia-r .all b { font-size: 13px; letter-spacing: 0; }
+
+  /* ---- Mock B: 3 number tiles, then a time-left bar for my incidents ---- */
+  .ib { display: flex; flex-direction: column; gap: 8px; }
+  .tiles { display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: 8px; }
+  .tile { border-radius: 10px; padding: 6px 10px; border: 1px solid var(--line); min-width: 0; }
+  .tile b { display: block; font-size: 24px; font-weight: 700; line-height: 1.05; letter-spacing: -0.02em; }
+  .tile .lb { font-size: 11px; font-weight: 600; color: var(--muted); }
+  .tile .sub { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tile.me { background: var(--info-bg); border-color: transparent; } .tile.me b, .tile.me .lb { color: var(--info-ink); }
+  .tile.un { background: var(--warn-bg); border-color: transparent; } .tile.un b, .tile.un .lb { color: var(--warn-ink); }
+  .tile .sub em { font-style: normal; font-weight: 600; color: var(--text); }
+  .tl-h { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+  .tl-h b { color: var(--text); font-weight: 600; }
+  .tl { display: flex; gap: 3px; height: 22px; }
+  .tl a { display: flex; align-items: center; justify-content: center; gap: 4px; border-radius: 6px; font-size: 11px; font-weight: 700; min-width: 0; white-space: nowrap; overflow: hidden; }
+  .tl .bre { background: var(--bad-bg); color: var(--bad-ink); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bad) 45%, transparent); }
+  .tl .soon { background: var(--warn-bg); color: var(--warn-ink); }
+  .tl .ok { background: var(--good-bg); color: var(--good-ink); }
+  .tl .pau { background: var(--none-bg); color: var(--none-ink); }
+
+  /* ---- Mock C: the next deadline on the left, the counts on the right ---- */
+  .ic { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 12px; }
+  .next { border-radius: 12px; padding: 8px 10px; background: var(--bad-bg); display: flex; flex-direction: column; min-width: 0; }
+  .next .lb { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--bad-ink); }
+  .next .cd { font-size: 26px; font-weight: 700; line-height: 1.1; letter-spacing: -0.02em; color: var(--bad-ink); margin-top: 2px; }
+  .next .cd small { font-size: 12px; font-weight: 600; letter-spacing: 0; }
+  .next .key { font-size: 11px; font-weight: 700; color: var(--text); margin-top: 6px; }
+  .next .tt { font-size: 12px; color: var(--text); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .next .then { margin-top: auto; font-size: 11px; color: var(--muted); }
+  .next .then b { color: var(--warn-ink); }
+  .stats { display: flex; flex-direction: column; min-width: 0; }
+  .st { display: flex; align-items: baseline; gap: 6px; padding: 3px 4px; border-radius: 6px; font-size: 12px; }
+  .st b { min-width: 22px; text-align: right; font-size: 15px; font-weight: 700; }
+  .st .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; align-self: center; }
+  .st.mine-h { font-weight: 600; font-size: 12px; padding-bottom: 1px; }
+  .st.mine-h b { font-size: 18px; }
+  .st.sub { padding-left: 12px; color: var(--muted); }
+  .st.sub b { font-size: 13px; color: var(--text); min-width: 16px; }
+  .st.sub.warn b { color: var(--warn-ink); } .st.sub.info b { color: var(--info-ink); }
+  .q { margin-top: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; border-top: 1px solid var(--line); padding-top: 6px; }
+  .q a { display: flex; flex-direction: column; padding: 2px 4px; border-radius: 6px; }
+  .q b { font-size: 18px; font-weight: 700; line-height: 1.05; }
+  .q span { font-size: 11px; color: var(--muted); }
+  .q .un b { color: var(--warn-ink); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Incidents card: 3 mocks for the board</h1>
+  <p class="intro">The board card is 8 of 24 columns wide and 5 rows high, as in <code>scripts/grafana.mjs</code>. All data is made up.
+    In all 3 mocks I have 6 incidents: 3 in progress, 2 to do, 1 waiting for the customer (SLA paused). 1 is breached and 2 are due in less than 24 h.
+    The queue has 41 open incidents for all teams, and 4 are unassigned. A click on a number opens the panel view.</p>
+  <div class="bar">
+    <button data-theme="light" aria-pressed="true">Light</button>
+    <button data-theme="dark" aria-pressed="false">Dark</button>
+    <span class="sep"></span>
+    <button data-w="420px" aria-pressed="false">Narrow (420 px)</button>
+    <button data-w="520px" aria-pressed="true">Normal (520 px)</button>
+    <button data-w="640px" aria-pressed="false">Wide (640 px)</button>
+  </div>
+
+  <!-- Mock A -->
+  <section class="mock">
+    <div class="gpanel"><div class="gpanel-h">Incidents</div><div class="gpanel-b">
+      <div class="mdk light">
+        <div class="ia">
+          <div class="ia-l">
+            <a class="ia-h" href="#"><b>6</b><span>my incidents</span></a>
+            <div class="seg" title="3 in progress, 2 to do, 1 waiting"><i class="s-ip" style="flex:3"></i><i class="s-todo" style="flex:2"></i><i class="s-wait" style="flex:1"></i></div>
+            <div class="legend"><span style="--c: var(--info)"><b>3</b> in progress</span><span style="--c: var(--none)"><b>2</b> to do</span><span style="--c: var(--warn)"><b>1</b> waiting</span></div>
+            <a class="row bad hov" href="#"><span class="k">1</span><span class="one">breached · SD-1042</span><span class="t">3h over</span></a>
+            <a class="row warn hov" href="#"><span class="k">2</span><span class="one">due in &lt; 24 h · next SD-1057</span><span class="t">2h 10m</span></a>
+          </div>
+          <a class="ia-r" href="#">
+            <span><b>4</b><span class="lb">unassigned</span><span class="due">1 due in &lt; 24 h</span></span>
+            <span class="all"><span>All teams</span><b>41</b></span>
+          </a>
+        </div>
+      </div>
+    </div></div>
+    <div class="notes">
+      <h2>A · Status bar and time limit</h2>
+      <p>The same layout as the Pull requests card: my count on the left, the queue tile on the right.</p>
+      <ul>
+        <li>A bar shows my incidents by status. Other states get a new colour only when they exist.</li>
+        <li>2 rows show the time limit: breached (red) and due in less than 24 h (amber), with the next key and time.</li>
+        <li>The amber tile shows the unassigned incidents and the total for all teams.</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- Mock B -->
+  <section class="mock">
+    <div class="gpanel"><div class="gpanel-h">Incidents</div><div class="gpanel-b">
+      <div class="mdk light">
+        <div class="ib">
+          <div class="tiles">
+            <a class="tile me" href="#"><span class="lb">Mine</span><b>6</b><span class="sub" title="3 in progress, 2 to do, 1 waiting"><em>3</em> in progress · 3 other</span></a>
+            <a class="tile un" href="#"><span class="lb">Unassigned</span><b>4</b><span class="sub">oldest 2 days</span></a>
+            <a class="tile" href="#"><span class="lb">All teams</span><b>41</b><span class="sub">35 with others</span></a>
+          </div>
+          <div>
+            <div class="tl-h"><span>My incidents by time to resolution</span><span>next: <b>SD-1057 in 2h 10m</b></span></div>
+            <div class="tl">
+              <a class="bre" href="#" style="flex:1.4" title="Breached">1 over</a>
+              <a class="soon" href="#" style="flex:2" title="Due in less than 24 hours">2 &lt; 24 h</a>
+              <a class="ok" href="#" style="flex:2" title="More than 24 hours left">2 ok</a>
+              <a class="pau" href="#" style="flex:1.2" title="SLA paused">1 paused</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div></div>
+    <div class="notes">
+      <h2>B · 3 tiles and a time-left bar</h2>
+      <p>The 3 counts are equal at the top. The bar below shows only the time limit.</p>
+      <ul>
+        <li>Mine, Unassigned and All teams are 3 tiles. The Mine tile shows how many are in progress. The other states are in its tooltip.</li>
+        <li>The bar puts my incidents in 4 groups: breached, less than 24 h, ok and paused. A click on a group opens the panel view with that filter.</li>
+        <li>The line above the bar names the next deadline.</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- Mock C -->
+  <section class="mock">
+    <div class="gpanel"><div class="gpanel-h">Incidents</div><div class="gpanel-b">
+      <div class="mdk light">
+        <div class="ic">
+          <a class="next" href="#">
+            <span class="lb">Breached</span>
+            <span class="cd">3h 05m <small>over</small></span>
+            <span class="key">SD-1042</span>
+            <span class="tt">Login fails after the app update on some Android phones</span>
+            <span class="then">then <b>SD-1057 in 2h 10m</b> · 1 more today</span>
+          </a>
+          <div class="stats">
+            <a class="st mine-h hov" href="#"><b>6</b> my incidents</a>
+            <a class="st sub info hov" href="#"><span class="dot" style="background:var(--info)"></span><b>3</b> in progress</a>
+            <a class="st sub warn hov" href="#"><span class="dot" style="background:var(--warn)"></span><b>3</b> at the time limit</a>
+            <a class="st sub hov" href="#"><span class="dot" style="background:var(--none)"></span><b>3</b> to do or waiting</a>
+            <div class="q">
+              <a class="un hov" href="#"><b>4</b><span>unassigned</span></a>
+              <a class="hov" href="#"><b>41</b><span>all teams</span></a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div></div>
+    <div class="notes">
+      <h2>C · The next deadline first</h2>
+      <p>The most urgent incident is big on the left. When nothing is breached, it shows the next deadline in amber.</p>
+      <ul>
+        <li>The right column lists my count, then in progress, at the time limit (breached + less than 24 h) and the other states together.</li>
+        <li>Unassigned and All teams are 2 numbers at the bottom.</li>
+        <li>When I have no incidents, the left side says so in green.</li>
+      </ul>
+    </div>
+  </section>
+</main>
+<script>
+  const cards = () => document.querySelectorAll('.mdk');
+  document.querySelectorAll('[data-theme]').forEach((b) => b.addEventListener('click', () => {
+    const t = b.dataset.theme;
+    document.body.classList.toggle('dark', t === 'dark');
+    cards().forEach((c) => { c.classList.remove('light', 'dark'); c.classList.add(t); });
+    document.querySelectorAll('[data-theme]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  }));
+  document.querySelectorAll('[data-w]').forEach((b) => b.addEventListener('click', () => {
+    document.querySelectorAll('.gpanel').forEach((p) => p.style.setProperty('--w', b.dataset.w));
+    document.querySelectorAll('[data-w]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  }));
+  document.querySelectorAll('.mdk a').forEach((a) => a.addEventListener('click', (e) => e.preventDefault()));
+</script>
+</body>
+</html>

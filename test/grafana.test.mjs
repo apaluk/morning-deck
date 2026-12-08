@@ -36,7 +36,7 @@ const allPanels = (d) => d.panels.flatMap((p) => [p, ...(p.panels ?? [])]);
 const rolloutCard = (d = buildDashboard()) => allPanels(d).find((p) => p.options?.content?.startsWith('<div class="mdk play '));
 const latestCard = (d = buildDashboard()) => allPanels(d).find((p) => p.options?.content?.startsWith('<div class="mdk latest '));
 const processCard = (d = buildDashboard()) => allPanels(d).find((p) => p.options?.content?.startsWith('<div class="mdk proc '));
-const cardName = (p) => p.title || p.options?.content?.match(/class="(?:pl-title|lt-label|rp-title)[^"]*">([^<{]+)</)?.[1] || '';
+const cardName = (p) => p.title || p.options?.content?.match(/class="(?:pl-title|lt-label|rp-title|inc-title)[^"]*">([^<{]+)</)?.[1] || '';
 const queries = () => [
   ...allPanels(buildDashboard()).filter((p) => p.targets).map((p) => [cardName(p) || p.fieldConfig.defaults.displayName || `panel ${p.id}`, p.targets[0].rawSql]),
   ...buildDashboard().templating.list.filter((v) => v.type === 'query').map((v) => [`variable ${v.name}`, v.query]),
@@ -205,6 +205,49 @@ test('the PR card counts: open comments, not PRs; the oldest review request; cal
   const calm = h.prCard([row({})]);
   assert.deepEqual(calm.problems.map((p) => [p.n, p.label, p.tone]), [[0, 'no failed builds', 'none'], [0, 'no PR waits for you', 'none'], [0, 'no open comments', 'none']]);
   assert.deepEqual([calm.repos, calm.review, calm.oldest], ['', 0, null]);
+});
+
+const incPanel = () => allPanels(buildDashboard()).find((p) => cardName(p) === 'Incidents');
+test('the Incidents card: my count, a bar by status, the time limit rows, the unassigned tile; a click opens the panel view', () => {
+  const inc = incPanel();
+  assert.match(inc.options.content, /\{\{#with \(incCard data\)\}\}/);
+  assert.ok(inc.options.content.includes(`<a class="ia-h" href="{{viewUrl ${inc.id} true}}"`), 'my count opens the panel view');
+  assert.ok(inc.options.content.includes(`(expanded ${inc.id})`) && inc.options.content.includes('{{#with (incLists data)}}'));
+  // a click anywhere else on the card opens the panel view
+  assert.match(inc.options.afterRender, /querySelector\('\.mdk\.sla:not\(\.open\)'\)[\s\S]*open\.click\(\)/);
+  assert.match(inc.targets[0].rawSql, /FROM grafana_incident_queue q LEFT JOIN grafana_incidents i ON true/, 'the total also without incidents');
+  // no Grafana title: the card's own title row has the Jira link on the right, which opens the queue in a new tab
+  assert.equal(inc.title, '');
+  assert.match(inc.options.content, /<div class="inc-head"><span class="inc-title one">Incidents<\/span>\{\{#if queueUrl\}\}<a class="cc-toggle inc-jira" href="\{\{queueUrl\}\}" target="_blank" rel="noopener"/);
+  assert.match(inc.options.defaultContent, /class="inc-title one">Incidents</, 'the empty card has the title too');
+  assert.match(inc.options.content, /<a class="cc-toggle" href="\{\{queueUrl\}\}" target="_blank" rel="noopener">Open in Jira ↗<\/a>/);
+
+  const h = cardHelpers(inc.options.helpers);
+  const q = { total: 41, others: 35, queue: 'Q', queue_url: '#', updated_ms: 1 };
+  const row = (over) => ({ ...q, bucket: 'mine', key: 'SD-' + Math.random(), status: 'In Progress', status_category: 'indeterminate', state: 'ok', time_left: '2d', ...over });
+  const rows = [
+    row({ key: 'SD-1', state: 'breached', time_left: '3h over', status: 'Waiting for customer' }),
+    row({ key: 'SD-2', state: 'breached', time_left: '1h over' }),
+    row({ key: 'SD-3', state: 'soon', time_left: '2h 10m', status: 'Open', status_category: 'new' }),
+    row({ key: 'SD-4', state: 'paused' }),
+    row({ key: 'SD-5', bucket: 'unassigned', state: 'soon', status: 'New', status_category: 'new' }),
+    row({ key: 'SD-6', bucket: 'unassigned', status: 'New', status_category: 'new' }),
+  ];
+  const c = h.incCard(rows);
+  assert.deepEqual([c.mine, c.unassigned, c.unDue, c.unTone, c.total], [4, 2, 1, 'warn', 41]);
+  assert.equal(c.queueUrl, '#');
+  assert.equal(h.incCard([{ total: 1, key: null }]).queueUrl, '', 'no link without a queue URL');
+  assert.deepEqual(c.groups.map((g) => [g.label, g.n, g.cls]), [['in progress', 2, 'ip'], ['open', 1, 'todo'], ['waiting for customer', 1, 'wait']], 'in progress first, then to do, then the other states');
+  assert.equal(c.tip, '2 in progress, 1 open, 1 waiting for customer');
+  assert.deepEqual(c.limit.map((l) => [l.n, l.tone, l.label, l.time]), [[2, 'bad', 'breached · SD-1', '3h over'], [1, 'warn', 'due in < 24 h · next SD-3', '2h 10m']]);
+  // no incident is mine or unassigned: the query returns one row without a key, with the queue numbers
+  const none = h.incCard([{ ...q, bucket: null, key: null }]);
+  assert.deepEqual([none.mine, none.groups, none.limit, none.calm, none.unassigned, none.unTone, none.total], [0, [], [], 'no incidents for you', 0, 'none', 41]);
+  assert.equal(h.incCard([row({})]).calm, 'nothing near the time limit');
+  const l = h.incLists(rows);
+  assert.deepEqual([l.queue, l.total, l.others, l.mine.length, l.unassigned.length, l.truncated], ['Q', 41, 35, 4, 2, false]);
+  assert.deepEqual(l.mine.map((i) => i.cls), ['wait', 'ip', 'todo', 'ip']);
+  assert.deepEqual(h.incLists([{ ...q, key: null }]).mine, []);
 });
 
 test('the range variable and the range chooser card', () => {
@@ -672,6 +715,12 @@ test('every dashboard query runs as grafana_ro, and grafana_ro cannot write', { 
   assert.deepEqual(links.map((l) => l.url), ['Android CI', 'iOS CI'].map((n) => pipeRows.find((r) => r.pipeline === n).url), 'the url of the pipeline');
   for (const l of links) assert.match(l.url, /\/_build\?definitionId=\d+$/, 'the page of the pipeline, not the list of the project');
   assert.equal(manyLinks, true, 'with 2 pipelines each link has its name');
+  // the Incidents card on the demo data: 2 mine (1 in progress and due soon, 1 waiting), 2 unassigned (1 breached), 7 in all teams
+  const incRows = JSON.parse(sql(`select json_agg(row_to_json(q)) from (${incPanel().targets[0].rawSql}) q`, 'grafana_ro'));
+  const ic = cardHelpers(incPanel().options.helpers).incCard(incRows);
+  assert.deepEqual([ic.mine, ic.unassigned, ic.unDue, ic.total], [2, 2, 1, 7]);
+  assert.deepEqual(ic.groups.map((g) => [g.label, g.n, g.cls]), [['in progress', 1, 'ip'], ['waiting for reporter', 1, 'wait']]);
+  assert.deepEqual(ic.limit.map((x) => [x.n, x.tone, x.label, x.time]), [[1, 'warn', 'due in < 24 h · next SD-1201', '5h 10m']]);
 
 
   assert.equal(counts("select string_agg(panel, ',' order by panel) from grafana_updates"), 'Crashlytics,Google Play,Honeycomb,Incidents,Pipelines,Pull requests,Sprint');
