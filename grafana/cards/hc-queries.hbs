@@ -1,0 +1,13 @@
+<div class="mdk hcq {{mode}}">
+{{#each data}}
+<div class="hcq-col">
+<div class="hcq-h"><a class="one" href="{{url}}" target="_blank" rel="noopener">{{label}}</a><span class="muted">last {{time_window}}</span></div>
+{{#if error}}<div class="bad one" title="{{error}}">⚠ {{error}}</div>{{else}}
+<div class="hcq-total {{tone}}">{{num total}}</div>
+{{#each (json top)}}
+<div class="hcq-row"><span class="one" title="{{key}}">{{short}}</span><span class="muted">{{num value}}</span></div>
+{{/each}}
+{{/if}}
+</div>
+{{/each}}
+</div>

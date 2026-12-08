@@ -1,0 +1,114 @@
+{
+  "title": "Honeycomb (SLOs and queries)",
+  "order": 4,
+  "credentials": {
+    "honeycomb": "httpHeaderAuth"
+  },
+  "entry": "Honeycomb session",
+  "exit": "Store honeycomb",
+  "nodes": [
+    "Honeycomb session",
+    "Honeycomb calls",
+    "Call Honeycomb",
+    "Honeycomb snapshot",
+    "Store honeycomb"
+  ],
+  "setup": {
+    "intro": "The panel reads through the Honeycomb MCP server with a key that can only read.",
+    "credential": {
+      "key": "honeycomb",
+      "defaultName": "Honeycomb MCP",
+      "help": "A team owner creates a Management API key: Honeycomb → Team settings → API keys → Create Management API key. Scopes: Model Context Protocol read and Environments read. No write scopes. Honeycomb shows the secret only one time.",
+      "fields": [
+        {
+          "key": "keyId",
+          "label": "Key ID",
+          "help": "Honeycomb → Team settings → API keys: the ID of the Management API key."
+        },
+        {
+          "key": "keySecret",
+          "label": "Key secret",
+          "secret": true,
+          "help": "Honeycomb shows it one time, when the key is created."
+        }
+      ]
+    },
+    "fields": [
+      {
+        "key": "mcpUrl",
+        "label": "Honeycomb region",
+        "type": "select",
+        "default": "https://mcp.eu1.honeycomb.io/mcp",
+        "options": [
+          {
+            "value": "https://mcp.eu1.honeycomb.io/mcp",
+            "label": "EU (mcp.eu1.honeycomb.io)"
+          },
+          {
+            "value": "https://mcp.honeycomb.io/mcp",
+            "label": "US (mcp.honeycomb.io)"
+          }
+        ],
+        "help": "EU if the address of your Honeycomb starts with ui.eu1.honeycomb.io. US if it starts with ui.honeycomb.io."
+      },
+      {
+        "key": "environment",
+        "label": "Environment slug",
+        "help": "In the Honeycomb address: …/environments/<slug>/…, for example prod."
+      },
+      {
+        "key": "slos.tags",
+        "label": "SLO tags",
+        "type": "list",
+        "required": false,
+        "help": "Only SLOs with all of these tags, for example team:mobile. The tags are in the SLO list of Honeycomb. Empty: no tag filter."
+      },
+      {
+        "key": "slos.nameContains",
+        "label": "Texts in the SLO name",
+        "type": "list",
+        "required": false,
+        "help": "Only SLOs with one of these texts in the name, for example Checkout. Empty: no name filter."
+      },
+      {
+        "key": "queries",
+        "label": "Queries",
+        "type": "rows",
+        "required": false,
+        "columns": [
+          {
+            "key": "label",
+            "label": "Label on the dashboard",
+            "help": "A short name, for example Android failing requests."
+          },
+          {
+            "key": "dataset",
+            "label": "Dataset slug",
+            "help": "In the query address: …/datasets/<dataset slug>/…"
+          },
+          {
+            "key": "window",
+            "label": "Time",
+            "default": "24h",
+            "pattern": "^\\d+[smhdw]$",
+            "patternHelp": "use a form like 24h or 7d.",
+            "help": "How far back, for example 24h or 7d."
+          },
+          {
+            "key": "spec",
+            "label": "Query spec (JSON)",
+            "type": "json",
+            "help": "The query as JSON: calculations, filters, breakdowns, orders, limit.",
+            "placeholder": "{ \"calculations\": [{ \"op\": \"COUNT\" }], \"breakdowns\": [\"http.url\"], \"filters\": [{ \"column\": \"http.status_code\", \"op\": \">=\", \"value\": 500 }] }"
+          }
+        ],
+        "help": "One row for each query on the card."
+      }
+    ],
+    "link": {
+      "label": "Paste a link to a Honeycomb query",
+      "placeholder": "https://ui.eu1.honeycomb.io/your-team/environments/prod/datasets/your-dataset/result/abc123",
+      "help": "Open a query (or any page of the environment) in Honeycomb and copy the address. It fills the region and the environment, and adds a query row with the dataset."
+    }
+  }
+}

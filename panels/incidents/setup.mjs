@@ -68,3 +68,40 @@ export default async function setup(ctx, { previous, credentials }) {
 
   return { config: { ...prev, jiraUrl, serviceDesk, queueId, slaField }, credentials: { jira: ref } };
 }
+
+// ---- For the setup page (scripts/setup-ui.mjs). The fields are in panel.json → setup. ----
+export const credentialData = (input, config) => ({ email: input.email, apiToken: input.apiToken, domain: config.jiraUrl });
+export const normalize = (config) => ({ ...config, jiraUrl: config.jiraUrl.replace(/\/$/, '') });
+
+/** Checks the token and loads the service desks, the queues of the selected desk and the SLA field. */
+export async function lookup({ values, input, http }) {
+  const jiraUrl = (values.jiraUrl ?? '').replace(/\/$/, '');
+  if (!/^https:\/\/[^/]+$/.test(jiraUrl)) throw new Error('Type the Jira site URL first, in the form https://<site>.atlassian.net.');
+  if (!input.email || !input.apiToken) throw new Error('Type your email and the API token first. n8n does not show a saved token.');
+  const auth = { user: input.email, password: input.apiToken };
+  let me;
+  try { me = await http(`${jiraUrl}/rest/api/3/myself`, auth); } catch (e) { throw new Error(`Jira does not accept the email and token (${e.message}).`); }
+  const get = (path) => http(`${jiraUrl}${path}`, auth).catch(() => null);
+  const options = {};
+  const found = {};
+  const desks = (await get('/rest/servicedeskapi/servicedesk?limit=100'))?.values ?? [];
+  options.serviceDesk = desks.map((d) => ({ value: d.projectKey, label: d.projectName }));
+  if (values.serviceDesk) {
+    const queues = (await get(`/rest/servicedeskapi/servicedesk/${encodeURIComponent(values.serviceDesk)}/queue?limit=100`))?.values ?? [];
+    options.queueId = queues.map((q) => ({ value: Number(q.id), label: q.name }));
+  }
+  const slas = ((await get('/rest/api/3/field')) ?? []).filter((f) => f.schema?.custom === 'com.atlassian.servicedesk:sd-sla-field');
+  options.slaField = slas.map((f) => ({ value: f.id, label: f.name }));
+  const ttr = slas.filter((f) => f.name === 'Time to resolution');
+  if (ttr.length === 1) found.slaField = ttr[0].id;
+  return { message: `The token works (${me.displayName}).` + (values.serviceDesk ? '' : ' Select a service desk and load again to see its queues.'), options, values: found };
+}
+
+/** A queue address: https://<site>.atlassian.net/jira/servicedesk/projects/<key>/queues/custom/<id> */
+export function fromLink(link) {
+  const u = new URL(link);
+  if (u.protocol !== 'https:') return null;
+  const m = /\/projects\/([^/]+)\/queues\/custom\/(\d+)/.exec(u.pathname);
+  if (!m) return { message: 'Filled the Jira site. The address is not a queue: open the queue to get the service desk and the queue ID too.', values: { jiraUrl: u.origin } };
+  return { message: 'Filled the site, the service desk and the queue ID.', values: { jiraUrl: u.origin, serviceDesk: decodeURIComponent(m[1]), queueId: Number(m[2]) } };
+}

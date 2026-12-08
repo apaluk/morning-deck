@@ -590,5 +590,113 @@
       "Kim Novak": 2,
       "Sam Lee": 1
     }
+  },
+  "honeycomb": {
+    "generatedAt": "2026-11-22T10:21:21.517Z",
+    "environment": "prod",
+    "slosTruncated": false,
+    "slosTriggered": 1,
+    "slosOverBudget": 1,
+    "errors": [],
+    "slos": [
+      {
+        "id": "slo1",
+        "name": "Shop: Payment endpoints available and fast",
+        "url": "#",
+        "target": 99.5,
+        "period": "30 days",
+        "state": "triggered",
+        "compliance": 99,
+        "budgetRemaining": -95.3,
+        "burnAlerts": "2/2 triggered",
+        "tags": [
+          "team:mobile"
+        ]
+      },
+      {
+        "id": "slo2",
+        "name": "Shop: Catalog endpoints available and fast",
+        "url": "#",
+        "target": 99.5,
+        "period": "30 days",
+        "state": "ok",
+        "compliance": 99.2,
+        "budgetRemaining": -64.5,
+        "burnAlerts": "2 configured",
+        "tags": [
+          "team:mobile"
+        ]
+      },
+      {
+        "id": "slo3",
+        "name": "Shop: Orders processed successfully",
+        "url": "#",
+        "target": 99.5,
+        "period": "30 days",
+        "state": "ok",
+        "compliance": 99.6,
+        "budgetRemaining": 18.3,
+        "burnAlerts": "2 configured",
+        "tags": [
+          "team:mobile"
+        ]
+      },
+      {
+        "id": "slo4",
+        "name": "Shop: User can log in",
+        "url": "#",
+        "target": 99.5,
+        "period": "30 days",
+        "state": "ok",
+        "compliance": 100,
+        "budgetRemaining": 98.6,
+        "burnAlerts": "2 configured",
+        "tags": [
+          "team:mobile"
+        ]
+      }
+    ],
+    "queries": [
+      {
+        "label": "Android failing requests",
+        "dataset": "demo-android",
+        "window": "24h",
+        "total": 186,
+        "url": "#",
+        "error": null,
+        "rows": [
+          {
+            "key": "https://api.example.com/app/v1/orders/current",
+            "value": 84
+          },
+          {
+            "key": "https://api.example.com/app/v1/items?Page=1",
+            "value": 58
+          },
+          {
+            "key": "https://api.example.com/app/v1/stock/availability",
+            "value": 44
+          }
+        ]
+      },
+      {
+        "label": "iOS failing requests",
+        "dataset": "demo-ios",
+        "window": "24h",
+        "total": 1013,
+        "url": "#",
+        "error": null,
+        "rows": [
+          {
+            "key": "https://api.example.com/app/v3/payments/live",
+            "value": 997
+          },
+          {
+            "key": "https://auth.example.com/oauth2/token",
+            "value": 16
+          }
+        ]
+      }
+    ]
   }
 }

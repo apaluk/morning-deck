@@ -1,0 +1,14 @@
+<div class="mdk hc {{mode}}">
+{{#with (first data)}}
+<div class="sla-h">{{environment}} · {{total}} SLOs · {{triggered}} with a burn alert · {{over}} out of budget</div>
+{{/with}}
+{{#each (top4 data)}}
+<div class="hc-row" title="{{burn_alerts}}">
+<span class="hc-dot {{tone}}"></span>
+<a class="one" href="{{url}}" target="_blank" rel="noopener">{{name}}</a>
+<span class="hc-num muted">{{pct compliance}} of {{target}}%</span>
+<span class="left {{tone}}">{{budget}}</span>
+</div>
+{{/each}}
+{{#if (moreThan4 data)}}<div class="more muted">+{{moreThan4 data}} more in Honeycomb details</div>{{/if}}
+</div>
