@@ -1,7 +1,7 @@
 {
   "name": "morning-deck",
   "version": "0.1.0",
-  "description": "A personal morning dashboard in Grafana, with data from n8n: pull requests, crash rates and incidents.",
+  "description": "A personal morning dashboard in Grafana, with data from n8n: pull requests, crash rates, incidents and pipeline runs.",
   "private": true,
   "type": "module",
   "engines": {

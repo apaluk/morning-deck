@@ -62,15 +62,21 @@ test('store and load queries keep the latest panel data; the old crash_metrics t
   sql(withData(q['Store PRs'], { generatedAt: '2026-01-01T00:00:00Z', repos: [] }));
   sql(withData(q['Store incidents'], { generatedAt: '2026-01-01T00:00:00Z', mine: [] }));
   sql(withData(q['Store PRs'], { generatedAt: '2026-01-02T00:00:00Z', repos: [] }));
+  sql(withData(q['Store pipelines'], { generatedAt: '2026-01-01T00:00:00Z', failWarn: 0.2, failBad: 0.5, truncated: false, errors: ['org/proj: HTTP 401'],
+    pipelines: [{ id: 3, label: "Pipe's CI", url: '#', org: 'org', project: 'My Proj' }],
+    runs: [
+      { id: 1, pipelineId: 3, pipeline: "Pipe's CI", number: '1', result: 'partial', branch: 'main', by: null, startedAt: '2026-01-01T00:00:00Z', finishedAt: '2026-01-01T00:02:30Z', url: '#' },
+      { id: 2, pipelineId: 3, pipeline: "Pipe's CI", number: '2', result: 'failed', branch: 'dev', by: 'A', startedAt: null, finishedAt: '2026-01-01T01:00:00Z', url: '#' },
+    ] }));
 
   assert.equal(sql("select coalesce(to_regclass('crash_metrics')::text, 'none')"), 'none', 'the Crashlytics store drops the old table');
-  assert.equal(sql('select panel from panel_state order by panel'), 'crash\nincidents\nprs');
+  assert.equal(sql('select panel from panel_state order by panel'), 'crash\nincidents\npipelines\nprs');
   assert.equal(sql("select generated_at at time zone 'utc' from panel_state where panel = 'prs'"), '2026-01-02 00:00:00', 'prs keeps only the latest');
   assert.equal(sql("select generated_at at time zone 'utc' from panel_state where panel = 'crash'"), '2026-01-01 00:34:00', 'crash keeps only the latest, with the history inside');
 
   const rows = sql(`${q['Load snapshots']}`).split('\n').filter(Boolean);
-  assert.equal(rows.length, 3);
-  assert.deepEqual(rows.map((r) => r.split('|')[0]).sort(), ['crash', 'incidents', 'prs']);
+  assert.equal(rows.length, 4);
+  assert.deepEqual(rows.map((r) => r.split('|')[0]).sort(), ['crash', 'incidents', 'pipelines', 'prs']);
   assert.equal(JSON.parse(sql("select data from panel_state where panel = 'crash'")).generatedAt, last.generatedAt);
 
   // The view grafana_crash_history (db/grafana.sql, after db/schema.sql): one row per point
@@ -82,6 +88,11 @@ test('store and load queries keep the latest panel data; the old crash_metrics t
   assert.equal(sql("select concat_ws('|', t at time zone 'utc', crash_free_users, crash_free_sessions, anr_rate, users, sessions) from grafana_crash_history where scope = 'all' and granularity = 'hour' order by t limit 1"),
     '2026-01-01 10:00:00|99|99.5|0.5|10|50');
   assert.equal(sql("select count(*) from grafana_crash_history where scope = 'all' and granularity = 'day' and anr_rate is null"), '1', 'a missing ANR rate stays empty');
+
+  // The views grafana_pipeline_runs and grafana_pipelines: partial is succeeded, a missing start time gives no duration
+  assert.equal(sql("select string_agg(result || ':' || partial || ':' || coalesce(duration_s::text, 'none'), ',' order by run_id) from grafana_pipeline_runs"), 'succeeded:true:150,failed:false:none');
+  assert.equal(sql("select concat_ws('|', pipeline, fail_warn, fail_bad, project_url) from grafana_pipelines"), "Pipe's CI|0.2|0.5|https://dev.azure.com/org/My%20Proj/_build");
+  assert.equal(sql("select panel || ': ' || message from grafana_errors where panel = 'Pipelines'"), 'Pipelines: org/proj: HTTP 401');
 
   // The view grafana_crash_totals: one row per scope and range, for the card numbers
   assert.equal(sql("select string_agg(scope || ':' || range || ':' || users, ',' order by scope, users) from grafana_crash_totals where app = $$App's a1$$"),

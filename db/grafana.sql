@@ -13,7 +13,7 @@ $$ SELECT CASE WHEN jsonb_typeof(j) = 'array' THEN j ELSE '[]'::jsonb END $$;
 
 -- Views turn the panel snapshots (panel_state.data) into plain columns. Grafana reads only the views.
 -- A changed view is dropped and created again, because CREATE OR REPLACE VIEW cannot remove or rename columns.
-DROP VIEW IF EXISTS grafana_sprint, grafana_sprint_summary, grafana_prs, grafana_incidents, grafana_incident_queue, grafana_incident_others, grafana_crash_apps, grafana_crash_issues, grafana_crash_history, grafana_crash_totals, grafana_play_releases, grafana_play_log, grafana_play_process, grafana_honeycomb_slos, grafana_honeycomb_queries, grafana_honeycomb_rows, grafana_errors, grafana_updates;
+DROP VIEW IF EXISTS grafana_sprint, grafana_sprint_summary, grafana_prs, grafana_incidents, grafana_incident_queue, grafana_incident_others, grafana_crash_apps, grafana_crash_issues, grafana_crash_history, grafana_crash_totals, grafana_play_releases, grafana_play_log, grafana_play_process, grafana_honeycomb_slos, grafana_honeycomb_queries, grafana_honeycomb_rows, grafana_pipeline_runs, grafana_pipelines, grafana_errors, grafana_updates;
 
 -- One row per pull request: list 'mine' or 'review'.
 CREATE VIEW grafana_prs AS
@@ -413,6 +413,51 @@ FROM panel_state s
 CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(s.data->'summary') = 'object' THEN s.data->'summary' ELSE '{}'::jsonb END) p
 WHERE s.panel = 'sprint';
 
+-- One row per completed pipeline run. result: succeeded (also partially succeeded, then partial is true), failed or
+-- canceled. duration_s is null when the run has no start time. The commit has a message and an author only for the
+-- newest runs and the newest failed runs; failed_step and failed_message only for failed runs (n8n: Pick run details).
+CREATE VIEW grafana_pipeline_runs AS
+SELECT r->>'pipeline' AS pipeline,
+       (r->>'pipelineId')::int AS pipeline_id,
+       (r->>'id')::bigint AS run_id,
+       r->>'number' AS number,
+       CASE WHEN r->>'result' = 'partial' THEN 'succeeded' ELSE r->>'result' END AS result,
+       r->>'result' = 'partial' AS partial,
+       r->>'branch' AS branch,
+       r->>'by' AS requested_by,
+       r->>'reason' AS reason,
+       (r->>'startedAt')::timestamptz AS started_at,
+       (r->>'finishedAt')::timestamptz AS finished_at,
+       round(extract(epoch FROM (r->>'finishedAt')::timestamptz - (r->>'startedAt')::timestamptz))::int AS duration_s,
+       r->>'url' AS url,
+       r->'commit'->>'sha' AS commit_sha,
+       r->'commit'->>'message' AS commit_message,
+       r->'commit'->>'author' AS commit_author,
+       r->'commit'->>'url' AS commit_url,
+       r->>'failedStep' AS failed_step,
+       r->>'failedMessage' AS failed_message,
+       s.generated_at
+FROM panel_state s
+CROSS JOIN LATERAL jsonb_array_elements(grafana_array(s.data->'runs')) r
+WHERE s.panel = 'pipelines';
+
+-- One row per selected pipeline, with the link to its page and to the pipelines of its project, and the thresholds
+-- (fractions, 0.1 = 10 % of the runs failed).
+CREATE VIEW grafana_pipelines AS
+SELECT p->>'label' AS pipeline,
+       (p->>'id')::int AS pipeline_id,
+       p->>'url' AS url,
+       p->>'org' AS org,
+       p->>'project' AS project,
+       'https://dev.azure.com/' || (p->>'org') || '/' || replace(p->>'project', ' ', '%20') || '/_build' AS project_url,
+       COALESCE((s.data->>'failWarn')::numeric, 0.1) AS fail_warn,
+       COALESCE((s.data->>'failBad')::numeric, 0.25) AS fail_bad,
+       COALESCE((s.data->>'truncated')::boolean, false) AS truncated,
+       s.generated_at
+FROM panel_state s
+CROSS JOIN LATERAL jsonb_array_elements(grafana_array(s.data->'pipelines')) p
+WHERE s.panel = 'pipelines';
+
 -- Errors of the last run, from all panels.
 CREATE VIEW grafana_errors AS
 SELECT 'Pull requests' AS panel, r->>'label' AS source, r->>'error' AS message, s.generated_at
@@ -443,12 +488,16 @@ WHERE s.panel = 'honeycomb'
 UNION ALL
 SELECT 'Sprint', s.data->'sprint'->>'name', e, s.generated_at
 FROM panel_state s CROSS JOIN LATERAL jsonb_array_elements_text(grafana_array(s.data->'errors')) e
-WHERE s.panel = 'sprint';
+WHERE s.panel = 'sprint'
+UNION ALL
+SELECT 'Pipelines', 'Azure DevOps', e, s.generated_at
+FROM panel_state s CROSS JOIN LATERAL jsonb_array_elements_text(grafana_array(s.data->'errors')) e
+WHERE s.panel = 'pipelines';
 
 -- The time of the last run of each panel.
 CREATE VIEW grafana_updates AS
 SELECT CASE panel WHEN 'prs' THEN 'Pull requests' WHEN 'crash' THEN 'Crashlytics' WHEN 'incidents' THEN 'Incidents'
-                  WHEN 'play' THEN 'Google Play' WHEN 'honeycomb' THEN 'Honeycomb' WHEN 'sprint' THEN 'Sprint' ELSE panel END AS panel,
+                  WHEN 'play' THEN 'Google Play' WHEN 'honeycomb' THEN 'Honeycomb' WHEN 'sprint' THEN 'Sprint' WHEN 'pipelines' THEN 'Pipelines' ELSE panel END AS panel,
        generated_at
 FROM panel_state;
 
@@ -458,5 +507,5 @@ GRANT CONNECT ON DATABASE morning_deck TO grafana_ro;
 GRANT USAGE ON SCHEMA public TO grafana_ro;
 GRANT SELECT ON grafana_prs, grafana_incidents, grafana_incident_queue, grafana_incident_others, grafana_crash_apps, grafana_crash_issues,
                 grafana_crash_history, grafana_crash_totals, grafana_play_releases, grafana_play_log, grafana_play_process,
-                grafana_honeycomb_slos, grafana_honeycomb_queries, grafana_honeycomb_rows, grafana_sprint, grafana_sprint_summary,
+                grafana_honeycomb_slos, grafana_honeycomb_queries, grafana_honeycomb_rows, grafana_sprint, grafana_sprint_summary, grafana_pipeline_runs, grafana_pipelines,
                 grafana_errors, grafana_updates TO grafana_ro;

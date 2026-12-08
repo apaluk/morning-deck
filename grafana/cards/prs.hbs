@@ -1,7 +1,7 @@
 <div class="mdk prs {{mode}}{{#if (expanded __PANEL__)}} open{{/if}}">
 {{#if (expanded __PANEL__)}}
 {{#with (prCounts data)}}
-<div class="prs-top"><span class="chip good">{{ready}} ready to merge</span><span class="chip bad">{{problems}} with problems</span><span class="chip warn">{{review}} need my review</span><span class="muted prs-upd">updated {{agoText updated}} · <a class="cc-toggle" href="{{viewUrl __PANEL__ false}}">← Back to the board</a></span></div>
+<div class="prs-top"><a class="cc-toggle" href="{{viewUrl __PANEL__ false}}">← Back to the board</a><span class="chip good">{{ready}} ready to merge</span><span class="chip bad">{{problems}} with problems</span><span class="chip warn">{{review}} need my review</span><span class="muted prs-upd">updated {{agoText updated}}</span></div>
 {{/with}}
 {{#each (prRepos data)}}
 <div class="repo">

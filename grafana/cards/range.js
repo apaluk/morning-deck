@@ -1,5 +1,5 @@
 // Business Text afterRender of the range chooser: a segmented control that sets the dashboard variable `range`
-// (24h, 7d, 30d, 90d). The Crashlytics graphs read that variable. The card reads the current value from its query
+// (24h, 7d, 30d, 90d). The Crashlytics graphs and the Pipelines card read that variable. The card reads the current value from its query
 // (data-current), so it is right after a reload or a shared link.
 // A click sets the variable with locationService.partial, so the panels run again without a page reload. Without
 // locationService it changes var-range in the URL and reloads the page.
@@ -10,7 +10,7 @@ if (track) {
   const radios = [...track.querySelectorAll('[role="radio"]')];
   const pill = track.querySelector('.rng-pill');
   const text = root.querySelector('.mdk .rng-text');
-  const NAME = { '24h': 'last 24 hours, 1 point per hour', '7d': 'last 7 days, 1 point per hour', '30d': 'last 30 days, 1 point per day', '90d': 'last 90 days, 1 point per day' };
+  const NAME = { '24h': 'last 24 hours', '7d': 'last 7 days', '30d': 'last 30 days', '90d': 'last 90 days' };
   const values = radios.map((r) => r.dataset.value);
 
   // Shows the choice: the pill moves to the segment (a CSS transition), the caption and the radio state change.

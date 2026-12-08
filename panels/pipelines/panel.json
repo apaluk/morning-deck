@@ -1,0 +1,93 @@
+{
+  "title": "Pipelines (Azure DevOps)",
+  "order": 6,
+  "credentials": {
+    "azureDevOps": "httpBasicAuth"
+  },
+  "entry": "Pipelines config",
+  "exit": "Store pipelines",
+  "nodes": [
+    "Pipelines config",
+    "Get pipeline runs",
+    "Pipelines snapshot",
+    "Pick run details",
+    "Get run commit",
+    "Run commit",
+    "Has failed run?",
+    "Get run timeline",
+    "Run failed step",
+    "All runs",
+    "Add run details",
+    "Store pipelines"
+  ],
+  "setup": {
+    "intro": "The panel shows the completed runs of the pipelines that you select. It can use the token of the pull requests panel.",
+    "credential": {
+      "key": "azureDevOps",
+      "defaultName": "Azure DevOps",
+      "help": "Azure DevOps → User settings → Personal access tokens → New Token. Scope: Build (Read). The token of the pull requests panel also works.",
+      "fields": [
+        {
+          "key": "pat",
+          "label": "Personal Access Token",
+          "secret": true,
+          "help": "Azure DevOps → User settings (top right) → Personal access tokens → New Token."
+        }
+      ]
+    },
+    "lookup": "Check the token and load the pipelines",
+    "lookupHelp": "Fill in the organization and project of the first row first. Then you can select the pipeline IDs from a list.",
+    "fields": [
+      {
+        "key": "definitions",
+        "label": "Pipelines",
+        "type": "rows",
+        "help": "One row for each pipeline on the dashboard.",
+        "columns": [
+          {
+            "key": "org",
+            "label": "Organization",
+            "repeat": true,
+            "help": "dev.azure.com/<organization>/…"
+          },
+          {
+            "key": "project",
+            "label": "Project",
+            "repeat": true,
+            "help": "…/<organization>/<project>/…"
+          },
+          {
+            "key": "definitionId",
+            "label": "Pipeline ID",
+            "type": "number",
+            "help": "Pipelines → your pipeline: the number after definitionId= in the address."
+          },
+          {
+            "key": "label",
+            "label": "Label on the dashboard",
+            "help": "A short name, for example Android CI."
+          }
+        ]
+      },
+      {
+        "key": "failWarn",
+        "label": "Failure rate for a warning",
+        "type": "number",
+        "default": 0.1,
+        "help": "A fraction from 0 to 1: 0.1 means 10 % of the runs failed. The rate is amber from this value."
+      },
+      {
+        "key": "failBad",
+        "label": "Failure rate for an alert",
+        "type": "number",
+        "default": 0.25,
+        "help": "A fraction from 0 to 1, not less than the warning: 0.25 means 25 %. The rate is red and the brief has an alert from this value."
+      }
+    ],
+    "link": {
+      "label": "Paste a link to a pipeline",
+      "placeholder": "https://dev.azure.com/your-org/YourProject/_build?definitionId=1",
+      "help": "Open the pipeline in Azure DevOps and copy the address from the browser. It fills the organization, project and pipeline ID."
+    }
+  }
+}

@@ -78,8 +78,8 @@ test('field problems: empty, type, pattern and rows', () => {
 test('state: enabled panels first, in the page order; problems for a panel without settings', async () => {
   const { call } = setup({ config: { ...base, page: { ...base.page, panels: ['incidents', 'prs'] } } });
   const s = await call('GET /api/state');
-  assert.deepEqual(s.panels.map((p) => p.name), ['incidents', 'prs', 'crashlytics', 'googleplay', 'honeycomb', 'sprint']);
-  assert.deepEqual(s.panels.map((p) => p.enabled), [true, true, false, false, false, false]);
+  assert.deepEqual(s.panels.map((p) => p.name), ['incidents', 'prs', 'crashlytics', 'googleplay', 'honeycomb', 'sprint', 'pipelines']);
+  assert.deepEqual(s.panels.map((p) => p.enabled), [true, true, false, false, false, false, false]);
   assert.equal(s.n8n.ok && s.n8n.keyOk && s.database, true);
   assert.equal(s.n8n.workflow, null);
   // the Grafana login: the state says only that there is a password; the password comes from its own request

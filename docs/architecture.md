@@ -3,7 +3,7 @@
 ```mermaid
 flowchart TB
   subgraph apis["External APIs"]
-    ado["Azure DevOps<br/><i>PRs, builds, policies</i>"]
+    ado["Azure DevOps<br/><i>PRs, builds, pipeline runs</i>"]
     fcr["Firebase Crashlytics<br/><i>rates, top issues</i>"]
     jsm["Jira<br/><i>incidents, SLAs, sprint</i>"]
     gp["Google Play Developer API<br/><i>tracks, rollouts</i>"]
@@ -12,7 +12,7 @@ flowchart TB
 
   subgraph collect["n8n · collect"]
     trig(["Every hour<br/>POST …/refresh"])
-    panels["Panels, one after the other<br/>PRs → Crashlytics → Incidents → Google Play → Honeycomb → Sprint"]
+    panels["Panels, one after the other<br/>PRs → Crashlytics → Incidents → Google Play → Honeycomb → Sprint → Pipelines"]
     store["Store nodes"]
     trig --> panels --> store
   end
@@ -77,7 +77,7 @@ are created on the first run.
 
 | Table | Content |
 |---|---|
-| `panel_state` | One row per panel (`prs`, `crash`, `incidents`, `play`, `honeycomb`, `sprint`): the latest snapshot as `jsonb` and `generated_at`. The `crash` snapshot holds the history of the rates (see Crashlytics). |
+| `panel_state` | One row per panel (`prs`, `crash`, `incidents`, `play`, `honeycomb`, `sprint`, `pipelines`): the latest snapshot as `jsonb` and `generated_at`. The `crash` snapshot holds the history of the rates (see Crashlytics). |
 | `play_release_log` | One row per Google Play release (`package_name`, `track`, `version_code`: the first version code), with `version_name`, `first_seen` and `baseline`. *Store Play* adds the releases of each snapshot the first time it sees them and never changes a row (see Google Play). |
 | `play_rollout_log` | The status and rollout percent of each Google Play release over time (`package_name`, `track`, `version_code`, `status`, `rollout_pct`, `since`, `baseline`). *Store Play* adds a row when a release is new or its latest row has another status or percent (see Google Play). |
 
@@ -127,7 +127,8 @@ Grafana is the `grafana` service in `docker-compose.yml`. It shows the dashboard
 - The **range chooser** (`range.hbs`, `range.js`) is a card above the Crashlytics cards: a segmented control with
   24h, 7d, 30d and 90d. It sets the hidden dashboard variable `range` (`24h`, `7d`, `30d`, `90d`; the default is 7d)
   with `locationService.partial`, so the panels run again without a page reload. A link with `var-range=30d` works too.
-  The Crashlytics graphs and the 4 numbers on each card show that range (see below).
+  The Crashlytics graphs and the 4 numbers on each card show that range (see below). The Pipelines card and the
+  pipeline alerts of the brief use it too.
 - The **Google Play** cards (*Release Rollout* and the *Latest Release* tile, side by side, and the *Release process*
   strip under them) are only in Grafana (see Google Play below). The brief shows the halted releases, the stalled and
   the other production rollouts. The release log is in the view `grafana_play_log` (no table on the dashboard).
@@ -387,6 +388,38 @@ In Grafana (views `grafana_honeycomb_slos`, `grafana_honeycomb_queries` and `gra
 - The card *Honeycomb · SLOs* shows the 4 worst SLOs: red with a burn alert, orange when out of budget.
 - The card *Honeycomb · queries* shows each query with its total and its top 3 groups.
 - The brief has an item for each SLO with a triggered burn alert.
+
+## Pipelines
+
+The panel shows the runs of the pipelines that you select in `config.json` (`pipelines.definitions`, each with `label`,
+`org`, `project` and `definitionId`). It uses the credential `azureDevOps` of the pull requests panel. The token needs
+Build (Read).
+
+`GET https://dev.azure.com/{org}/{project}/_apis/build/builds?definitions=1,2&statusFilter=completed&minTime=…&queryOrder=finishTimeDescending&$top=5000&api-version=7.1`
+is one request per project. `minTime` is 90 days ago, the longest range. At 5000 runs the snapshot says `truncated`.
+The snapshot keeps `runs` (one entry per run, newest first) and `pipelines`. The views `grafana_pipeline_runs` and
+`grafana_pipelines` turn them into rows.
+
+Details of the newest runs: *Pick run details* takes the 25 newest runs and the 25 newest failed runs. For each one,
+`_apis/build/builds/{id}/changes?$top=1` gives the last commit (SHA, message, author, link). For each failed one,
+`_apis/build/builds/{id}/timeline` gives the failed step ("Job › Task") and the first error. Other runs keep the commit
+SHA and message of the build.
+
+Rules:
+
+- **Result**: `succeeded` and `partiallySucceeded` count as succeeded (a partial run has a mark). `failed` is failed.
+  `canceled` is listed but is not in the rate.
+- **Failure rate** = failed ÷ (succeeded + failed), over the runs that finished in the range of the range chooser.
+- **Thresholds**: `pipelines.failWarn` (default 0.1) and `pipelines.failBad` (default 0.25) are fractions, so 0.1 means
+  10 %. The card and the brief show percents. The rate is amber from `failWarn` and red from `failBad`.
+- **Brief**: one item for each pipeline with at least 1 failed run in the range and a rate of `failWarn` or more:
+  severity 1 (red) from `failBad`, else severity 2 (amber). The pipeline with the higher rate comes first.
+- **Card**: a ring of the newest 60 runs (one segment per run, newest at the top, then clockwise) with *passed/counted*
+  in the center, the failure rate, the last failure (age and failed step) and a link *DevOps ↗* to the pipelines of each
+  project. The card fills the panel and scales with its size (a CSS size container). A segment has a tooltip with its
+  run and opens the run in Azure DevOps. A click on the rest of the card opens the panel view: the pipeline names, the
+  chips *All*, *Succeeded* and *Failed* (buttons, handled in `pipeline-filter.js` without a reload) and one line per
+  run, newest first: branch, run, last commit, finished, duration, and for a failed run the failed step and the error.
 
 ## Sprint
 

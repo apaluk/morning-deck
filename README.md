@@ -12,6 +12,8 @@ things that need your attention:
 - **Honeycomb**: SLOs with compliance and error budget, and the results of your queries (for example failing requests).
 - **Sprint** (Jira): the tickets of the current sprint by stage (open, in progress, in review, in test, done) with the
   platform (Android, iOS, BFF) and the story points planned, done and in progress, with a platform filter on the card.
+- **Pipelines** (Azure DevOps): how many runs of the pipelines you select failed and succeeded in the range you choose,
+  with the failure rate, a list of the runs, and alerts in the brief when too many runs fail.
 
 n8n fetches the data every hour and saves it in Postgres. Grafana shows it at http://localhost:3000: the urgent items
 on the left, cards with small graphs on the right, light or dark with the Grafana theme. Log in as `admin`: the
@@ -49,7 +51,7 @@ To change a rule (for example, what counts as "ready to merge"), edit the source
 ## Project layout
 
 ```
-config.example.json    settings: repos, apps, queue, thresholds, credential names
+config.example.json    settings: repos, apps, queue, pipelines, thresholds, credential names
 workflow/              template.json (n8n nodes, with %%config%% and @file: placeholders), collect.js and load.sql
                        (the answer of the refresh webhook)
 panels/<name>/         one folder per panel: panel.json (nodes and setup fields), setup.mjs, Code node sources, store.sql

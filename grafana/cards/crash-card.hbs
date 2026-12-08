@@ -1,4 +1,5 @@
 <div class="mdk cc {{mode}}{{#if (expanded __PANEL__)}} open{{/if}}">
+{{#if (expanded __PANEL__)}}<div class="back-top"><a class="cc-toggle" href="{{viewUrl __PANEL__ false}}">← Back to the board</a></div>{{/if}}
 {{#each data}}
 <div class="cc-app">
 {{#if version}}<div class="lbl">Release {{version}}{{#if many}} · {{app}}{{/if}}</div>{{else}}{{#if many}}<div class="lbl">{{app}}</div>{{/if}}{{/if}}
@@ -32,5 +33,5 @@
 {{/if}}
 </div>
 {{/each}}
-<div class="cc-foot">{{#if (expanded __PANEL__)}}<a class="cc-toggle" href="{{viewUrl __PANEL__ false}}">← Back to the board</a>{{else}}<a class="cc-toggle" href="{{viewUrl __PANEL__ true}}">Top crashes ↗</a>{{/if}}{{#with (first data)}}<span class="cap">Numbers: {{numbers_range}}</span>{{/with}}</div>
+<div class="cc-foot">{{#unless (expanded __PANEL__)}}<a class="cc-toggle" href="{{viewUrl __PANEL__ true}}">Top crashes ↗</a>{{/unless}}{{#with (first data)}}<span class="cap">Numbers: {{numbers_range}}</span>{{/with}}</div>
 </div>

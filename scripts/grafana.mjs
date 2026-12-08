@@ -4,11 +4,11 @@
 //   npm run grafana
 //
 // Edit this file, not the JSON: test/grafana.test.mjs checks that the JSON is up to date.
-// Layout (one 1440 x 900 screen): the brief (what needs you now), then the rows Crashlytics, Pull requests and
-// Incidents, Google Play (the rollout card, the Latest Release tile and the Release process strip), Honeycomb and
-// Sprint. The brief starts with a health banner (a verdict over all its items). All panels are cards (Business Text
-// panels): their templates, styles (light and dark) and helpers are in grafana/cards. The queries read only the views
-// of db/grafana.sql.
+// Layout (one 1440 x 900 screen): the brief (what needs you now), then the rows Crashlytics, Pull requests with
+// Pipelines and Incidents, Google Play (the rollout card, the Latest Release tile and the Release process strip),
+// Honeycomb and Sprint. The brief starts with a health banner (a verdict over all its items). All panels are cards
+// (Business Text panels): their templates, styles (light and dark) and helpers are in grafana/cards. The queries read
+// only the views of db/grafana.sql.
 // The range chooser (grafana/cards/range.hbs) sets the hidden variable `range`. The Crashlytics graphs show that
 // range: hourly points up to 7 days, daily points for 30 and 90 days (see rangeSeries).
 // Crashlytics thresholds: from config.json through the snapshot (see cfMin and anrMax below).
@@ -19,6 +19,8 @@ import { ROOT } from './n8n.mjs';
 
 export const DASHBOARD_FILE = join(ROOT, 'grafana', 'dashboards', 'morning-deck.json');
 const DS = { type: 'grafana-postgresql-datasource', uid: 'morning-deck-pg' };
+// The title of the Pipelines card: "Pipelines · Android CI · iOS CI", or "Pipelines" without pipelines.
+const PIPELINES_TITLE = "SELECT 'Pipelines' || COALESCE(' · ' || string_agg(pipeline, ' · ' ORDER BY pipeline), '') AS title FROM grafana_pipelines";
 // The thresholds come from config.json (crashlytics.crashFreeMin and anrMax), through the snapshot: the columns
 // crash_free_min and anr_max of grafana_crash_apps. They color the numbers, draw the red line of the graphs and make the
 // alerts of the brief. These defaults (as config.example.json) are used only when the snapshot has no value.
@@ -31,6 +33,8 @@ const BRIEF_MAX = 8;
 // Crashlytics API.
 const RANGES = [['24h', 'Last 24 hours'], ['7d', 'Last 7 days'], ['30d', 'Last 30 days'], ['90d', 'Last 90 days']];
 const RANGE_DEFAULT = '7d';
+// The name of the chosen range in SQL, for example 'last 7 days'
+const rangeName = `CASE '\${range}' ${RANGES.map(([v, t]) => `WHEN '${v}' THEN '${t.toLowerCase()}'`).join(' ')} END`;
 // The Sprint card: the panel title, the filter chips, 5 stage tiles, the bar and 2 lines of numbers need 6 rows without a scrollbar.
 const SPRINT_H = 6;
 // The Google Play cards (Release Rollout and the Latest Release tile) and the Release process strip under them.
@@ -92,9 +96,9 @@ export function buildDashboard() {
   // Grid: the brief is a column on the left (x 0-5). Crashlytics, pull requests and incidents are on the right (x 6-23).
   // Grafana rows are always as wide as the grid, so the right side has panel titles, not rows.
   const L = 6;
-  // The height of the screen (the brief and the right column): the chooser 2, Crashlytics 7, pull requests and
+  // The height of the screen (the brief and the right column): the chooser 1, Crashlytics 7, pull requests and
   // incidents 5, the Google Play cards and the Release process strip, Honeycomb 5 and the Sprint card.
-  const H = 2 + 7 + 5 + PLAY_H + PLAY_PROCESS_H + 5 + SPRINT_H;
+  const H = 1 + 7 + 5 + PLAY_H + PLAY_PROCESS_H + 5 + SPRINT_H;
 
   // ---- The brief: always visible, on the left --------------------------------------------------------------
   // The health banner on top (helper `health`) reads 3 columns that are the same on every row. They are window
@@ -110,6 +114,12 @@ WITH latest AS (
 ), review AS (
   SELECT count(*) AS n, (array_agg(title ORDER BY created_at))[1] AS oldest, min(created_at) AS since
   FROM grafana_prs WHERE list = 'review' AND needs_me AND NOT is_draft
+), pipes AS (
+  SELECT p.pipeline, p.url, p.fail_warn, p.fail_bad,
+         count(*) FILTER (WHERE r.result = 'failed') AS failed, count(*) FILTER (WHERE r.result = 'succeeded') AS ok
+  FROM grafana_pipelines p
+  LEFT JOIN grafana_pipeline_runs r ON r.pipeline_id = p.pipeline_id AND r.pipeline = p.pipeline AND r.finished_at > now() - interval '\${range}'
+  GROUP BY p.pipeline, p.pipeline_id, p.url, p.fail_warn, p.fail_bad
 ), items AS (
   SELECT 1 AS sev, '!' AS icon, key || ' breached its SLA' AS title, title || ' · ' || bucket AS sub, url, 'bad' AS tone, COALESCE(sla_remaining_ms, 0) AS ord
   FROM grafana_incidents WHERE sla_state = 'breached'
@@ -137,6 +147,12 @@ WITH latest AS (
   SELECT 2, '↯', 'ANR rate is ' || round(anr_rate, 2) || '%, above ' || anr_max || '%',
          app || COALESCE(' · release ' || regexp_replace(latest_version, '-[0-9a-f]{6,}$', '') || ' at ' || round(latest_anr_rate, 2) || '%', ''), NULL, 'warn', 0
   FROM latest WHERE anr_rate > anr_max
+  UNION ALL
+  SELECT CASE WHEN failed::numeric / (ok + failed) >= fail_bad THEN 1 ELSE 2 END, '✕',
+         pipeline || ': ' || round(failed * 100.0 / (ok + failed)) || '% of runs failed',
+         failed || ' of ' || (ok + failed) || ' runs · ' || ${rangeName}, url,
+         CASE WHEN failed::numeric / (ok + failed) >= fail_bad THEN 'bad' ELSE 'warn' END, -round(failed * 1000.0 / (ok + failed))
+  FROM pipes WHERE failed >= 1 AND failed::numeric / (ok + failed) >= fail_warn
   UNION ALL
   SELECT 1, '⏸', 'Rollout halted: ' || concat_ws(' ', app, track, version_name),
          concat_ws(' · ', rollout_pct || '%', CASE WHEN NOT status_baseline AND now() - status_since >= interval '1 day' THEN 'halted for ' || ${dayCount(wholeDays('status_since'))} END, 'Google Play'), console_url, 'bad', 0
@@ -167,8 +183,9 @@ SELECT icon, title, sub, url, tone, count(*) OVER () AS total, CASE WHEN bool_or
 
   // ---- The range chooser: a segmented control above the Crashlytics cards -----------------------------------
   // It reads the current value of the hidden variable `range` and sets it again on a click (grafana/cards/range.js).
-  panels.push(card([L, y, 24 - L, 2], "SELECT '${range}' AS range", 'range.hbs', { transparent: true, afterRender: readCard('range.js') }));
-  y += 2;
+  // 1 grid row (28 px inside): the bar is 27 px high, and the card has no padding (cards.css).
+  panels.push(card([L, y, 24 - L, 1], "SELECT '${range}' AS range", 'range.hbs', { transparent: true, afterRender: readCard('range.js') }));
+  y += 1;
 
   // ---- Crashlytics: all versions and the latest release, side by side ---------------------------------------
   // Each card has 4 numbers and 2 small graphs (grafana/cards/charts.js draws them; Grafana graphs zoom and cannot
@@ -186,7 +203,6 @@ SELECT icon, title, sub, url, tone, count(*) OVER () AS total, CASE WHEN bool_or
     ? `${shortRange} OR EXISTS (SELECT 1 FROM grafana_crash_history y WHERE y.app = a.app AND y.scope = 'release' AND y.young)` : shortRange} THEN 'hourly' ELSE 'daily' END`;
   // The card numbers: the totals of the chosen range (distinct users in the whole range, not a sum of the points)
   const totalsJoin = (scope) => `LEFT JOIN grafana_crash_totals t ON t.app = a.app AND t.scope = '${scope}' AND t.range = '\${range}'`;
-  const rangeName = `CASE '\${range}' ${RANGES.map(([v, t]) => `WHEN '${v}' THEN '${t.toLowerCase()}'`).join(' ')} END`;
   const charts = readCard('charts.js');
   // The red line of the graphs: the same thresholds as the colors
   const limits = `${cfMin('a')} AS users_limit, ${anrMax('a')} AS anr_limit`;
@@ -214,9 +230,12 @@ FROM grafana_crash_apps a ${totalsJoin('release')} WHERE a.version IS NOT NULL O
   );
   y += 7;
 
-  // ---- Pull requests and incidents, side by side ----------------------------------------------------------
+  // ---- Pull requests, pipelines and incidents, side by side ------------------------------------------------
   // The PR card shows 3 counts; a click opens the panel view with a table per repo (only repos with PRs for me).
-  panels.push(card([L, y, half, 5], `
+  // The PR card and the Pipelines card share the left half.
+  const pipeW = Math.ceil(half / 2);
+  const prW = half - pipeW;
+  panels.push(card([L, y, prW, 5], `
 SELECT repo, list, title, url, author, is_draft, has_conflicts,
        CASE WHEN target_branch = ANY (ARRAY[${DEFAULT_BRANCHES.map((b) => `'${b}'`).join(', ')}]) THEN NULL ELSE NULLIF(target_branch, '') END AS target,
        build_state, failed_step, build_url, unresolved_comments, comments, reviewer_votes, action, ready, problem,
@@ -225,6 +244,18 @@ SELECT repo, list, title, url, author, is_draft, has_conflicts,
        round(extract(epoch FROM generated_at) * 1000) AS updated_ms
 FROM grafana_prs
 ORDER BY repo, list, CASE WHEN list = 'review' THEN created_at END NULLS LAST, last_push_at DESC NULLS LAST`, 'prs.hbs', { title: 'Pull requests', empty: 'No open pull requests for you.', afterRender: readCard('pr-actions.js') }));
+  // Pipelines: right of the PR card, in the half of the PR card (pipeW of half). A ring shows the newest runs, with
+  // the failure rate of the chosen range; a click opens the panel view with the run list and the filter chips
+  // (grafana/cards/pipeline-filter.js draws the ring and runs the chips).
+  panels.push(card([L + prW, y, pipeW, 5], `
+SELECT p.pipeline, p.url, p.project_url, p.org, p.project, p.fail_warn, p.fail_bad, ${rangeName} AS range_text,
+       r.run_id, r.number, r.result, r.partial, r.branch, r.requested_by, r.duration_s, r.url AS run_url,
+       left(r.commit_sha, 7) AS commit_short, r.commit_message, r.commit_author, r.commit_url, r.failed_step, r.failed_message,
+       (SELECT count(*) FROM grafana_pipelines) > 1 AS many,
+       round(extract(epoch FROM r.finished_at) * 1000) AS finished_ms, round(extract(epoch FROM p.generated_at) * 1000) AS updated_ms
+FROM grafana_pipelines p
+LEFT JOIN grafana_pipeline_runs r ON r.pipeline_id = p.pipeline_id AND r.pipeline = p.pipeline AND r.finished_at > now() - interval '\${range}'
+ORDER BY r.finished_at DESC NULLS LAST, p.pipeline`, 'pipelines.hbs', { title: '${pipelines_title}', empty: 'No pipelines selected yet.', afterRender: readCard('pipeline-filter.js') }));
   panels.push(card([L + half, y, half, 5], `
 SELECT i.key, i.title, i.url,
        CASE i.sla_state WHEN 'due soon' THEN 'soon' ELSE i.sla_state END AS state,
@@ -321,7 +352,7 @@ FROM grafana_sprint_summary s WHERE s.platform = '\${platform}'`, 'sprint.hbs', 
   return {
     uid: 'morning-deck',
     title: 'Morning Deck',
-    description: 'Pull requests, Crashlytics, incidents, Google Play, Honeycomb and the sprint from the Morning Deck database.',
+    description: 'Pull requests, pipelines, Crashlytics, incidents, Google Play, Honeycomb and the sprint from the Morning Deck database.',
     tags: ['morning-deck'],
     editable: false,
     graphTooltip: 1,
@@ -336,6 +367,7 @@ FROM grafana_sprint_summary s WHERE s.platform = '\${platform}'`, 'sprint.hbs', 
     // action_url: the n8n webhook for the build buttons (Rerun, Rebuild, Run build). The default fits N8N_URL and
     // webhookPath of .env.example and config.example.json. Change it here if your n8n has another address or path.
     // range: the Crashlytics graphs (hidden: the range chooser card sets it, and a link with var-range=7d works too)
+    // pipelines_title: the title of the Pipelines card with the names of the selected pipelines (read at each load)
     // platform: the filter of the sprint card (hidden: the chips of the card set it, var-platform=ios works too)
     templating: {
       list: [
@@ -351,6 +383,10 @@ FROM grafana_sprint_summary s WHERE s.platform = '\${platform}'`, 'sprint.hbs', 
           query: RANGES.map(([v, t]) => `${t} : ${v}`).join(', '),
           current: { selected: true, text: RANGES.find(([v]) => v === RANGE_DEFAULT)[1], value: RANGE_DEFAULT },
           options: RANGES.map(([v, t]) => ({ selected: v === RANGE_DEFAULT, text: t, value: v })),
+        },
+        {
+          name: 'pipelines_title', type: 'query', hide: 2, skipUrlSync: true, datasource: DS, refresh: 1, multi: false, includeAll: false,
+          query: PIPELINES_TITLE, definition: PIPELINES_TITLE, current: { text: 'Pipelines', value: 'Pipelines' }, options: [],
         },
       ],
     },
