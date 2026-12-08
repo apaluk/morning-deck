@@ -38,18 +38,18 @@ test('grafana/dashboards/morning-deck.json is up to date (run `npm run grafana`)
   assert.equal(readFileSync(DASHBOARD_FILE, 'utf8'), dashboardJson());
 });
 
-test('the dashboard: the brief on the left, the sections on the right, collapsed detail rows, unique ids and no overlaps', () => {
+test('the dashboard: the brief on the left, the sections on the right, no rows, unique ids and no overlaps', () => {
   const d = buildDashboard();
   const rows = d.panels.filter((p) => p.type === 'row');
-  assert.deepEqual(rows.map((r) => [r.title, r.collapsed]),
-    [['Pull request details', true], ['Crash details', true], ['Incident details', true], ['Honeycomb details', true], ['Pipeline details', true], ['Data health', true]]);
+  assert.deepEqual(rows, [], 'no detail rows: the dashboard is one screen of cards');
+  assert.ok(d.panels.every((p) => p.type === 'marcusolsson-dynamictext-panel'), 'only cards');
   const top = d.panels.filter((p) => p.type !== 'row');
   const brief = top[0].gridPos;
   assert.deepEqual([brief.x, brief.y], [0, 0], 'the brief is the column on the left');
   assert.equal(d.timepicker.hidden, true, 'no control bar');
   for (const c of [top[0].options.content, top[0].options.defaultContent]) assert.match(c, /class="refresh"/, 'the brief has the refresh button');
   assert.match(top[0].options.afterRender, /context\.grafana\?\.refresh/);
-  assert.equal(brief.h, rows[0].gridPos.y, 'the brief is as high as the screen part');
+  assert.equal(brief.h, Math.max(...top.map((p) => p.gridPos.y + p.gridPos.h)), 'the brief is as high as the right side');
   for (const p of top.slice(1)) assert.ok(p.gridPos.x >= brief.w, `${p.title} is right of the brief`);
   assert.deepEqual(top.map((p) => p.title).filter(Boolean), ['Crashlytics · all versions', 'Crashlytics · latest release', 'Pull requests', 'Pipelines', 'Incidents', 'Honeycomb · SLOs', 'Honeycomb · queries']);
   // the range chooser is the first card of the right column, as wide as the column, above the Crashlytics cards
@@ -125,9 +125,6 @@ test('the range variable and the range chooser card', () => {
   assert.match(chooser.options.afterRender, /locationService/);
   assert.match(chooser.options.afterRender, /'var-range'/);
   assert.match(chooser.options.styles, /prefers-reduced-motion/);
-  // the users and sessions graph follows the variable: its relative time is the variable
-  const users = allPanels(d).find((p) => p.title === 'Users and sessions');
-  assert.equal(users.timeFrom, '${range}');
 });
 
 test('the card helpers are valid JavaScript and every card template has a root with the theme class', () => {
@@ -306,11 +303,6 @@ test('every dashboard query runs as grafana_ro, and grafana_ro cannot write', { 
     assert.equal(text(everything), { '24h': 'last 24 hours, hourly', '7d': 'last 7 days, hourly', '30d': 'last 30 days, daily', '90d': 'last 90 days, daily' }[range]);
     assert.equal(text(release.find((r) => r.app === 'Android PROD')), { '24h': 'last 24 hours, hourly', '7d': 'last 7 days, hourly', '30d': 'last 30 days, hourly', '90d': 'last 90 days, hourly' }[range]);
     assert.equal(text(release.find((r) => r.app === 'iOS PROD')), { '24h': 'last 24 hours, hourly', '7d': 'last 7 days, hourly', '30d': 'last 30 days, daily', '90d': 'last 90 days, daily' }[range]);
-    // the graph "Users and sessions": the same points and step, for each app
-    const graph = asJson(cardSql('Users and sessions'), range);
-    const users = graph.filter((r) => r.metric === 'Android PROD · users');
-    assert.deepEqual([users.length, graph.filter((r) => r.metric === 'iOS PROD · sessions').length], [all[0], all[0]], `users and sessions, ${range}`);
-    assert.equal(stepOf(users.map((r) => [Date.parse(r.time), 0])), all[1], `users and sessions step, ${range}`);
   }
   assert.equal(sql("select count(*) from pg_class where relname = 'crash_metrics'"), '0');
 

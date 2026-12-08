@@ -28,7 +28,7 @@ flowchart TB
 
   subgraph graf["Grafana"]
     init["grafana-init<br/><i>schema, views, grafana_ro</i>"]
-    dash["Morning Deck dashboard<br/><i>brief, cards, detail rows</i>"]
+    dash["Morning Deck dashboard<br/><i>brief, cards</i>"]
   end
 
   you(("You"))
@@ -65,7 +65,7 @@ Solid lines show the data, dotted lines the build buttons and the Grafana start.
 - The panels do not depend on each other. Each ends with a *Store* node that saves its snapshot. After the last panel,
   *Collect snapshots* (`workflow/collect.js`) builds the answer of the refresh webhook.
 - The HTTP and Postgres nodes continue on errors. A broken credential shows as an error of that source only, in the
-  view `grafana_errors` (the brief and the row *Errors of the last run*).
+  view `grafana_errors` (the brief shows it as *No fresh data*).
 - Manual test runs in the n8n editor also write to the database.
 
 ## Storage
@@ -104,7 +104,7 @@ Grafana is the `grafana` service in `docker-compose.yml`. It shows the dashboard
   CSS and scripts are in `grafana/cards`. Each template becomes one line, because it goes through Markdown.
 - The dashboard is the same for every setup: it has the cards of all panels. A panel that is off (not in
   `page.panels`) has no data, and its cards say so.
-- The layout: the brief on the left, the cards on the right, the detail tables in collapsed rows. A card opens its
+- The layout: the brief on the left, the cards on the right. There are no detail tables. A card opens its
   panel view (`viewPanel=panel-<id>`) for more: the top crashes, or the PR table per repo.
 - The card graphs are SVG from `charts.js`, because a Grafana graph cannot be inside a card and always zooms. The data
   fills at least 40 % of the height. The red bad-behaviour line shows only when that rule still holds.
@@ -245,7 +245,6 @@ In Grafana (views `grafana_honeycomb_slos`, `grafana_honeycomb_queries` and `gra
 
 - The card *Honeycomb · SLOs* shows the 4 worst SLOs: red with a burn alert, orange when out of budget.
 - The card *Honeycomb · queries* shows each query with its total and its top 3 groups.
-- The row *Honeycomb details* has all SLOs and all query rows.
 - The brief has an item for each SLO with a triggered burn alert.
 
 ## Pipelines
@@ -279,4 +278,3 @@ Rules:
   run and opens the run in Azure DevOps. A click on the rest of the card opens the panel view: the pipeline names, the
   chips *All*, *Succeeded* and *Failed* (buttons, handled in `pipeline-filter.js` without a reload) and one line per
   run, newest first: branch, run, last commit, finished, duration, and for a failed run the failed step and the error.
-  The row *Pipeline details* has the same runs as a table.

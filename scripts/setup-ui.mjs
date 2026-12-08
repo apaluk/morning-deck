@@ -315,7 +315,7 @@ export function createSetupApp({
     writeDotEnv({ N8N_WORKFLOW_ID: id }, envFile);
 
     const refresh = `${s.url}/webhook/${path}/refresh`;
-    let note = 'The data was fetched. The row "Data health" of the dashboard shows the errors of a run.';
+    let note = 'The data was fetched. If a part failed, the brief of the dashboard says "No fresh data" with the cause.';
     try {
       // n8n registers the webhooks a moment after the publish. Until then, the refresh webhook answers 404.
       let res;
