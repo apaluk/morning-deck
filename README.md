@@ -8,6 +8,8 @@ things that need your attention:
 - **Crashlytics** (Firebase): crash-free users and sessions, the ANR rate, and the top and new crashes.
 - **Incidents** (Jira Service Management): your tickets and the unassigned tickets of a queue, by time to resolution.
 - **Honeycomb**: SLOs with compliance and error budget, and the results of your queries (for example failing requests).
+- **Sprint** (Jira): the tickets of the current sprint by stage (open, in progress, in review, in test, done) with the
+  platform (Android, iOS, BFF) and the story points planned, done and in progress, with a platform filter on the card.
 
 n8n fetches the data every hour and saves it in Postgres. Grafana shows it at http://localhost:3000: the urgent items
 on the left, cards with small graphs on the right, light or dark with the Grafana theme. Log in as `admin`: the

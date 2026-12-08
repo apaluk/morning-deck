@@ -2,6 +2,7 @@
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { randomBytes, randomUUID } from 'node:crypto';
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const ENV_FILE = join(ROOT, '.env');
@@ -95,6 +96,61 @@ export async function deployWorkflow(api, wf, workflowId) {
   }
   await api('POST', `/workflows/${id}/activate`);
   return id;
+}
+
+/**
+ * Calls an API with an n8n credential. n8n never gives out a stored secret, so the call is made by n8n itself:
+ * a temporary workflow (webhook -> HTTP Request with the credential -> Code) is created, called once and deleted.
+ * `cred` is { type, ref: { id, name } } (the credential type of the HTTP node, for example jiraSoftwareCloudApi).
+ * Returns the items of the answer: an array response comes as its elements, an object as [object].
+ * Throws when the API answers with an error. `wait` is how long n8n may need to register the webhook (ms).
+ */
+export async function callWithCredential(api, n8nUrl, { type, ref, url, method = 'GET', wait = 15000 }) {
+  const path = `md-probe-${randomBytes(8).toString('hex')}`;
+  const wf = {
+    name: `Morning Deck setup probe ${path}`,
+    nodes: [
+      { id: randomUUID(), name: 'Probe webhook', type: 'n8n-nodes-base.webhook', typeVersion: 2.2, position: [0, 0], webhookId: randomUUID(),
+        parameters: { httpMethod: 'GET', path, responseMode: 'lastNode', options: {} } },
+      { id: randomUUID(), name: 'Probe request', type: 'n8n-nodes-base.httpRequest', typeVersion: 4.2, position: [240, 0], onError: 'continueRegularOutput',
+        parameters: { method, url, authentication: 'predefinedCredentialType', nodeCredentialType: type, options: {} },
+        credentials: { [type]: { id: ref.id, name: ref.name } } },
+      { id: randomUUID(), name: 'Probe result', type: 'n8n-nodes-base.code', typeVersion: 2, position: [480, 0],
+        parameters: { mode: 'runOnceForAllItems', language: 'javaScript', jsCode:
+          "const items = $input.all().map((i) => i.json);\n" +
+          "const e = items.length === 1 && items[0] && items[0].error;\n" +
+          "if (e) return [{ json: { ok: false, error: String((e.message ?? e) || 'request failed') + (e.description ? ': ' + e.description : '') } }];\n" +
+          "return [{ json: { ok: true, items } }];" } },
+    ],
+    connections: {
+      'Probe webhook': { main: [[{ node: 'Probe request', type: 'main', index: 0 }]] },
+      'Probe request': { main: [[{ node: 'Probe result', type: 'main', index: 0 }]] },
+    },
+    settings: {},
+  };
+  const id = (await api('POST', '/workflows', wf)).id;
+  try {
+    await api('POST', `/workflows/${id}/activate`);
+    // n8n registers the webhook a moment after the activation
+    let answer = null;
+    for (const start = Date.now(); Date.now() - start < wait; ) {
+      const res = await fetch(`${n8nUrl}/webhook/${path}`, { signal: AbortSignal.timeout(60000) });
+      if (res.status !== 404) { answer = { status: res.status, text: await res.text() }; break; }
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    if (!answer) throw new Error('n8n did not register the temporary webhook.');
+    let body;
+    try { body = JSON.parse(answer.text); } catch { throw new Error(`n8n answered HTTP ${answer.status} without JSON.`); }
+    if (!body.ok) throw new Error(body.error ?? `n8n answered HTTP ${answer.status}.`);
+    return body.items;
+  } finally {
+    await api('POST', `/workflows/${id}/deactivate`).catch(() => {});
+    // n8n can still be busy with the deactivation: try the delete a few times. A workflow that stays is named "setup probe".
+    for (let i = 0; i < 6; i++) {
+      if (await api('DELETE', `/workflows/${id}`).then(() => true, () => false)) break;
+      await new Promise((r) => setTimeout(r, 500));
+    }
+  }
 }
 
 /** The template's node groups (nodeNames) in the shape of the n8n API (nodeIds). */

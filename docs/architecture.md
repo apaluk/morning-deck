@@ -5,13 +5,13 @@ flowchart TB
   subgraph apis["External APIs"]
     ado["Azure DevOps<br/><i>PRs, builds, policies</i>"]
     fcr["Firebase Crashlytics<br/><i>rates, top issues</i>"]
-    jsm["Jira Service Management<br/><i>incidents, SLAs</i>"]
+    jsm["Jira<br/><i>incidents, SLAs, sprint</i>"]
     hc["Honeycomb MCP<br/><i>SLOs, queries</i>"]
   end
 
   subgraph collect["n8n · collect"]
     trig(["Every hour<br/>POST …/refresh"])
-    panels["Panels, one after the other<br/>PRs → Crashlytics → Incidents → Honeycomb"]
+    panels["Panels, one after the other<br/>PRs → Crashlytics → Incidents → Honeycomb → Sprint"]
     store["Store nodes"]
     trig --> panels --> store
   end
@@ -76,7 +76,7 @@ are created on the first run.
 
 | Table | Content |
 |---|---|
-| `panel_state` | One row per panel (`prs`, `crash`, `incidents`, `honeycomb`): the latest snapshot as `jsonb` and `generated_at`. The `crash` snapshot holds the history of the rates (see Crashlytics). |
+| `panel_state` | One row per panel (`prs`, `crash`, `incidents`, `honeycomb`, `sprint`): the latest snapshot as `jsonb` and `generated_at`. The `crash` snapshot holds the history of the rates (see Crashlytics). |
 
 There is no history table. The Crashlytics API returns a time series, so each run saves it again in the snapshot.
 `db/schema.sql` drops the old table `crash_metrics` (`DROP TABLE IF EXISTS`), so a database from an earlier version
@@ -245,3 +245,24 @@ In Grafana (views `grafana_honeycomb_slos`, `grafana_honeycomb_queries` and `gra
 - The card *Honeycomb · SLOs* shows the 4 worst SLOs: red with a burn alert, orange when out of budget.
 - The card *Honeycomb · queries* shows each query with its total and its top 3 groups.
 - The brief has an item for each SLO with a triggered burn alert.
+
+## Sprint
+
+`POST /rest/api/3/search/jql` with `sprint.jql` (at most 100 tickets) gives the tickets of the current sprint. The
+snapshot (`panels/sprint/sprint-snapshot.js`) keeps every ticket with its stage, platforms and story points (SP), and
+the numbers of each filter (`summary.all`, `android`, `ios`, `bff`).
+
+- **Stage** from the status. `sprint.statuses` (`open`, `progress`, `review`, `test`, `done`: lists of status names)
+  wins. Otherwise the status category decides (new → open, done → done), then the name (*review*; *test*, *accept*,
+  *QA*), and everything else is in progress.
+- **Platform** from the component names and the labels (`android`, `ios`, `bff` in the name), or the `Android - ` style
+  prefix of the summary. `sprint.platforms` (`android`, `ios`, `bff`: lists of component or label names) adds names. A
+  ticket of two platforms counts in both filters, and once in *All*.
+- **SP**: *planned* = all SP of the sprint, *done* = SP in done, *in progress* = SP in progress, in review and in test.
+  Tickets without SP count as 0 and are counted as *unestimated*.
+- The sprint name and end date come from `sprint.sprintField` (the active sprint that most tickets are in).
+- The Jira credential is the same as for the incidents.
+- **Grafana**: the views `grafana_sprint` (a row per ticket) and `grafana_sprint_summary` (a row per filter: `all`,
+  `android`, `ios`, `bff`). The *Sprint* card shows the five stages with tickets and SP, and the SP bar. Its chips set
+  the hidden variable `platform` (like the range chooser sets `range`); the table *Sprint tickets* in the collapsed row
+  *Sprint details* follows the same chip.

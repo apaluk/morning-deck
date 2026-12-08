@@ -51,7 +51,7 @@ test('the dashboard: the brief on the left, the sections on the right, no rows, 
   assert.match(top[0].options.afterRender, /context\.grafana\?\.refresh/);
   assert.equal(brief.h, Math.max(...top.map((p) => p.gridPos.y + p.gridPos.h)), 'the brief is as high as the right side');
   for (const p of top.slice(1)) assert.ok(p.gridPos.x >= brief.w, `${p.title} is right of the brief`);
-  assert.deepEqual(top.map((p) => p.title).filter(Boolean), ['Crashlytics · all versions', 'Crashlytics · latest release', 'Pull requests', 'Incidents', 'Honeycomb · SLOs', 'Honeycomb · queries']);
+  assert.deepEqual(top.map((p) => p.title).filter(Boolean), ['Crashlytics · all versions', 'Crashlytics · latest release', 'Pull requests', 'Incidents', 'Honeycomb · SLOs', 'Honeycomb · queries', 'Sprint']);
   // the range chooser is the first card of the right column, as wide as the column, above the Crashlytics cards
   const chooser = top[1];
   assert.equal(chooser.title, '');
@@ -74,9 +74,15 @@ test('the dashboard: the brief on the left, the sections on the right, no rows, 
   const [prs, sla] = top.slice(4);
   assert.deepEqual([prs.gridPos.x, sla.gridPos.x, prs.gridPos.y], [brief.w, brief.w + (24 - brief.w) / 2, crashY + crash[0].gridPos.h]);
   // Honeycomb: the SLOs and the queries share the last line of the screen part
-  const [slos, hcQueries] = top.slice(6);
+  const [slos, hcQueries, sprint] = top.slice(6);
   assert.deepEqual([slos.gridPos.x, hcQueries.gridPos.x, slos.gridPos.y], [brief.w, brief.w + (24 - brief.w) / 2, prs.gridPos.y + prs.gridPos.h]);
-  assert.equal(slos.gridPos.y + slos.gridPos.h, brief.h, 'the Honeycomb cards end with the screen part');
+  assert.equal(slos.gridPos.y + slos.gridPos.h, brief.h - sprint.gridPos.h, 'the Honeycomb cards are above the Sprint card');
+  // the sprint card is under them, as wide as the right side, and ends with the screen part
+  assert.deepEqual([sprint.gridPos.x, sprint.gridPos.y, sprint.gridPos.w], [brief.w, slos.gridPos.y + slos.gridPos.h, 24 - brief.w]);
+  assert.equal(sprint.gridPos.y + sprint.gridPos.h, brief.h, 'the sprint card ends at the bottom of the screen part');
+  assert.equal(sprint.targets[0].rawSql.includes("platform = '${platform}'"), true, 'the card follows the variable');
+  assert.match(sprint.options.afterRender, /'var-platform'/);
+  assert.deepEqual([...sprint.options.content.matchAll(/data-value="(\w+)"/g)].map((m) => m[1]), ['all', 'android', 'ios', 'bff'], 'the chips are the variable values');
   assert.match(slos.targets[0].rawSql, /FROM grafana_honeycomb_slos ORDER BY rank/);
   assert.match(hcQueries.targets[0].rawSql, /FROM grafana_honeycomb_queries q ORDER BY q\.rank/);
   // no panel of the screen part overlaps another one
@@ -113,6 +119,13 @@ test('the range variable and the range chooser card', () => {
   assert.match(chooser.options.afterRender, /locationService/);
   assert.match(chooser.options.afterRender, /'var-range'/);
   assert.match(chooser.options.styles, /prefers-reduced-motion/);
+});
+
+test('the platform variable', () => {
+  const platform = buildDashboard().templating.list.find((x) => x.name === 'platform');
+  assert.deepEqual([platform.type, platform.hide, platform.multi, platform.current.value], ['custom', 2, false, 'all'], 'hidden, with All as the default');
+  assert.equal(platform.query, 'All : all, Android : android, iOS : ios, BFF : bff');
+  assert.deepEqual(platform.options.filter((o) => o.selected).map((o) => o.value), ['all']);
 });
 
 test('the card helpers are valid JavaScript and every card template has a root with the theme class', () => {
@@ -173,10 +186,11 @@ test('every dashboard query runs as grafana_ro, and grafana_ro cannot write', { 
     .filter((n) => n.type === 'n8n-nodes-base.postgres').map((n) => [n.name, n.parameters.query]));
   const withData = (query, data) => query.replaceAll('$1', `'${JSON.stringify(data).replaceAll("'", "''")}'`);
   const now = new Date().toISOString();
-  const { crash, incidents, honeycomb, ...prs } = demo;
+  const { crash, incidents, honeycomb, sprint, ...prs } = demo;
   sql(withData(store['Store PRs'], { ...prs, generatedAt: now, repos: [...prs.repos, { label: 'Broken', error: 'HTTP 401', mine: [], review: [] }] }));
   sql(withData(store['Store incidents'], { ...incidents, generatedAt: now }));
   sql(withData(store['Store honeycomb'], { ...honeycomb, generatedAt: now }));
+  sql(withData(store['Store sprint'], { ...sprint, generatedAt: now }));
   // the demo history is from the past: move it so that its last point is now
   sql(withData(store['Store Crashlytics'], { ...crash, generatedAt: now, apps: crash.apps.map((a) => retime(a, Date.now())) }));
 
@@ -202,7 +216,19 @@ test('every dashboard query runs as grafana_ro, and grafana_ro cannot write', { 
   assert.equal(counts("select string_agg(state || ':' || budget_remaining, ',' order by rank) from grafana_honeycomb_slos"), 'triggered:-95.3,ok:-64.5,ok:18.3,ok:98.6');
   assert.equal(counts("select string_agg(label || ':' || time_window || ':' || total, ',' order by rank) from grafana_honeycomb_queries"), 'Android failing requests:24h:186,iOS failing requests:24h:1013');
   assert.equal(counts("select string_agg(query_rank || '.' || rank || ':' || value, ',' order by query_rank, rank) from grafana_honeycomb_rows"), '1.1:84,1.2:58,1.3:44,2.1:997,2.2:16');
-  assert.equal(counts("select string_agg(panel, ',' order by panel) from grafana_updates"), 'Crashlytics,Honeycomb,Incidents,Pull requests');
+  assert.equal(counts("select string_agg(panel, ',' order by panel) from grafana_updates"), 'Crashlytics,Honeycomb,Incidents,Pull requests,Sprint');
+  // the sprint: a row per ticket, a row per platform filter, and the numbers of the card
+  assert.equal(counts('select count(*) from grafana_sprint'), '15');
+  assert.equal(counts("select string_agg(stage || ':' || n, ',' order by o) from (select stage, min(stage_order) o, count(*) n from grafana_sprint group by stage) q"), 'open:4,progress:3,review:4,test:1,done:3');
+  assert.equal(counts("select count(*) from grafana_sprint where is_android and is_ios"), '1', 'a ticket of 2 platforms is in both filters');
+  assert.equal(counts("select string_agg(platform || ':' || tickets || '/' || sp_planned || '/' || sp_done, ',' order by platform) from grafana_sprint_summary"), 'all:15/41/5,android:6/18/2,bff:3/8/2,ios:6/16/1');
+  const sprintCard = (platform) => JSON.parse(counts(`select row_to_json(q) from (${buildDashboard().panels.find((p) => p.title === 'Sprint').targets[0].rawSql.replaceAll('${platform}', platform)}) q`));
+  const all = sprintCard('all');
+  assert.deepEqual([all.sprint, all.tickets, all.sp_planned, all.sp_done, all.sp_in_progress, all.sp_open, all.done_pct, all.progress_pct, all.unestimated], ['Sprint 25', 15, 41, 5, 30, 6, 12, 73, 1]);
+  assert.deepEqual([all.open_tickets, all.progress_tickets, all.review_tickets, all.test_tickets, all.done_tickets], [4, 3, 4, 1, 3]);
+  assert.deepEqual([all.all_tickets, all.android_tickets, all.ios_tickets, all.bff_tickets], [15, 6, 6, 3], 'the chips show the count of each platform');
+  assert.equal(sprintCard('ios').sp_planned, 16, 'the card follows the platform');
+  assert.match(all.end_text, /^16 Dec$/);
 
   assert.deepEqual(sql(brief(), 'grafana_ro').split('\n').map((l) => l.split('|')[1]), [
     'SD-1210 breached its SLA', 'Build failed: Fix crash when the route has no waypoints', 'No fresh data: Pull requests',
@@ -212,7 +238,7 @@ test('every dashboard query runs as grafana_ro, and grafana_ro cannot write', { 
   assert.equal(sql(brief(), 'grafana_ro').split('\n')[0].split('|')[5], '9', 'the brief counts all items');
 
   for (const [title, query] of queries()) {
-    const text = query.replaceAll('${range}', '7d').replaceAll(/\$__timeFilter\(([\w.]+)\)/g, "$1 > now() - interval '2 days'");
+    const text = query.replaceAll('${range}', '7d').replaceAll('${platform}', 'all').replaceAll(/\$__timeFilter\(([\w.]+)\)/g, "$1 > now() - interval '2 days'");
     const r = psql('grafana_ro', text);
     assert.equal(r.status, 0, `${title}: ${r.stderr}`);
     assert.notEqual(r.stdout.trim(), '', `${title} returns no rows with demo data`);

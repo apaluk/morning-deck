@@ -5,7 +5,7 @@
 //
 // Edit this file, not the JSON: test/grafana.test.mjs checks that the JSON is up to date.
 // Layout (one 1440 x 900 screen): the brief (what needs you now), then the rows Crashlytics, Pull requests and
-// Incidents, and Honeycomb. All panels are cards (Business Text panels): their
+// Incidents, Honeycomb and Sprint. All panels are cards (Business Text panels): their
 // templates, styles (light and dark) and helpers are in grafana/cards. The queries read only the views of
 // db/grafana.sql.
 // The range chooser (grafana/cards/range.hbs) sets the hidden variable `range`. The Crashlytics graphs show that
@@ -30,6 +30,11 @@ const BRIEF_MAX = 8;
 // Crashlytics API.
 const RANGES = [['24h', 'Last 24 hours'], ['7d', 'Last 7 days'], ['30d', 'Last 30 days'], ['90d', 'Last 90 days']];
 const RANGE_DEFAULT = '7d';
+// The Sprint card: the panel title, the filter chips, 5 stage tiles, the bar and 2 lines of numbers need 6 rows without a scrollbar.
+const SPRINT_H = 6;
+// The platform filter of the sprint card: [value, name]. The chips (grafana/cards/sprint.hbs) set the hidden variable `platform`.
+const PLATFORMS = [['all', 'All'], ['android', 'Android'], ['ios', 'iOS'], ['bff', 'BFF']];
+const PLATFORM_DEFAULT = 'all';
 const ACTION_URL = 'http://localhost:5678/webhook/morning-deck/action';
 // Target branches that the PR table does not show
 const DEFAULT_BRANCHES = ['develop', 'main', 'master'];
@@ -79,7 +84,7 @@ export function buildDashboard() {
   // Grid: the brief is a column on the left (x 0-5). Crashlytics, pull requests and incidents are on the right (x 6-23).
   // Grafana rows are always as wide as the grid, so the right side has panel titles, not rows.
   const L = 6;
-  const H = 19; // the height of the screen
+  const H = 19 + SPRINT_H; // the height of the screen
 
   // ---- The brief: always visible, on the left --------------------------------------------------------------
   panels.push(card([0, 0, L, H], `
@@ -229,10 +234,25 @@ SELECT q.label, q.url, q.time_window, q.total, q.error,
 FROM grafana_honeycomb_queries q ORDER BY q.rank`, 'hc-queries.hbs', { title: 'Honeycomb · queries', empty: hcEmpty }));
   y += 5;
 
+  // ---- Sprint: the tickets of the current sprint by stage, and the story points. The chips set the variable `platform`.
+  panels.push(card([L, y, 24 - L, SPRINT_H], `
+SELECT s.platform, s.tickets, s.unestimated, s.sprint, s.sprint_url,
+       s.sp_planned, s.sp_done, s.sp_in_progress, s.sp_open,
+       s.open_tickets, s.open_sp, s.progress_tickets, s.progress_sp, s.review_tickets, s.review_sp, s.test_tickets, s.test_sp, s.done_tickets, s.done_sp,
+       CASE WHEN s.end_at IS NULL THEN NULL ELSE to_char(s.end_at AT TIME ZONE 'UTC', 'FMDD Mon') END AS end_text,
+       CASE WHEN s.end_at IS NULL THEN NULL ELSE GREATEST(0, ceil(extract(epoch FROM s.end_at - now()) / 86400))::int END AS days_left,
+       CASE WHEN s.sp_planned > 0 THEN round(100 * s.sp_done / s.sp_planned) END AS done_pct,
+       CASE WHEN s.sp_planned > 0 THEN round(100 * s.sp_in_progress / s.sp_planned) END AS progress_pct,
+       CASE WHEN s.truncated THEN 'yes' END AS truncated,
+       ${PLATFORMS.map(([v]) => `(SELECT tickets FROM grafana_sprint_summary WHERE platform = '${v}') AS ${v}_tickets`).join(', ')},
+       round(extract(epoch FROM s.generated_at) * 1000) AS updated_ms
+FROM grafana_sprint_summary s WHERE s.platform = '\${platform}'`, 'sprint.hbs', { title: 'Sprint', empty: 'No sprint data yet.', afterRender: readCard('sprint.js') }));
+  y += SPRINT_H;
+
   return {
     uid: 'morning-deck',
     title: 'Morning Deck',
-    description: 'Pull requests, Crashlytics, incidents and Honeycomb from the Morning Deck database.',
+    description: 'Pull requests, Crashlytics, incidents, Honeycomb and the sprint from the Morning Deck database.',
     tags: ['morning-deck'],
     editable: false,
     graphTooltip: 1,
@@ -247,8 +267,15 @@ FROM grafana_honeycomb_queries q ORDER BY q.rank`, 'hc-queries.hbs', { title: 'H
     // action_url: the n8n webhook for the build buttons (Rerun, Rebuild, Run build). The default fits N8N_URL and
     // webhookPath of .env.example and config.example.json. Change it here if your n8n has another address or path.
     // range: the Crashlytics graphs (hidden: the range chooser card sets it, and a link with var-range=7d works too)
+    // platform: the filter of the sprint card (hidden: the chips of the card set it, var-platform=ios works too)
     templating: {
       list: [
+        {
+          name: 'platform', label: 'Platform', type: 'custom', hide: 2, multi: false, includeAll: false,
+          query: PLATFORMS.map(([v, t]) => `${t} : ${v}`).join(', '),
+          current: { selected: true, text: PLATFORMS.find(([v]) => v === PLATFORM_DEFAULT)[1], value: PLATFORM_DEFAULT },
+          options: PLATFORMS.map(([v, t]) => ({ selected: v === PLATFORM_DEFAULT, text: t, value: v })),
+        },
         { name: 'action_url', type: 'constant', hide: 2, query: ACTION_URL, current: { text: ACTION_URL, value: ACTION_URL } },
         {
           name: 'range', label: 'Range', type: 'custom', hide: 2, multi: false, includeAll: false,
