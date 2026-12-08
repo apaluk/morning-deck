@@ -104,19 +104,40 @@
 .mdk .rank { width: 24px; height: 24px; border-radius: 7px; background: var(--bad-bg); color: var(--bad-ink); display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 12px; }
 .mdk .cnt { font-size: 13px; color: var(--muted); text-align: right; }
 
-/* Pull requests: 3 count tiles; in the panel view a table per repo */
+/* Pull requests. The card: my PRs and their problems on the left, the reviews I owe on the right.
+   In the panel view: filter chips and a table per repo. */
 .mdk.prs { display: flex; flex-direction: column; gap: 8px; padding: 0 6px 2px; overflow-y: auto; }
-.mdk .pr-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; flex: 1; min-height: 0; }
-.mdk .tile { border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; justify-content: center; gap: 4px; }
-.mdk .tile b { font-size: 34px; font-weight: 700; line-height: 1; } .mdk .tile span { font-size: 13px; font-weight: 600; }
-.mdk .tile.good { background: var(--good-bg); color: var(--good-ink); } .mdk .tile.bad { background: var(--bad-bg); color: var(--bad-ink); } .mdk .tile.warn { background: var(--warn-bg); color: var(--warn-ink); }
-.mdk .pr-tiles { cursor: pointer; } .mdk .pr-tiles:hover .tile { filter: brightness(0.96); }
-/* The compact PR card shares its half with the Pipelines card: the tiles scale with the card width (container units). */
-.mdk.prs:not(.open) { container-type: inline-size; }
-.mdk.prs:not(.open) .pr-tiles { gap: clamp(4px, 2.5cqw, 10px); }
-.mdk.prs:not(.open) .tile { padding: 8px clamp(4px, 3.5cqw, 14px); }
-.mdk.prs:not(.open) .tile b { font-size: clamp(22px, 14cqw, 34px); }
-.mdk.prs:not(.open) .tile span { font-size: clamp(10px, 5.6cqw, 13px); line-height: 1.2; overflow-wrap: break-word; hyphens: auto; }
+.mdk .pr-b { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 10px; flex: 1; min-height: 0; }
+.mdk .pb-l { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.mdk a.pb-h { display: flex; align-items: baseline; gap: 8px; margin-bottom: 2px; }
+.mdk .pb-h b { font-size: 26px; font-weight: 700; line-height: 1; letter-spacing: -0.02em; }
+.mdk .pb-h span { font-weight: 600; } .mdk .pb-h i { font-style: normal; font-size: 12px; color: var(--muted); margin-left: auto; }
+.mdk a.pb-row { display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: center; gap: 6px; padding: 2px 4px 2px 2px; border-radius: 8px; font-size: 12px; }
+.mdk .pb-row .k { height: 22px; border-radius: 6px; display: flex; align-items: center; justify-content: center; font-weight: 700; }
+.mdk .pb-row.bad .k { background: var(--bad-bg); color: var(--bad-ink); } .mdk .pb-row.warn .k { background: var(--warn-bg); color: var(--warn-ink); }
+.mdk a.pb-row.none { color: var(--muted); } .mdk .pb-row.none .k { background: var(--none-bg); color: var(--muted); }
+.mdk a.pb-r { border-radius: 12px; padding: 8px 10px; display: flex; flex-direction: column; justify-content: space-between; min-width: 0; }
+.mdk a.pb-r.warn { background: var(--warn-bg); color: var(--warn-ink); } .mdk a.pb-r.none { background: var(--good-bg); color: var(--good-ink); }
+.mdk .pb-r b { font-size: 30px; font-weight: 700; line-height: 1; letter-spacing: -0.02em; }
+.mdk .pb-r .lb { display: block; font-size: 12px; font-weight: 600; margin-top: 2px; }
+.mdk .pb-old { display: flex; flex-direction: column; gap: 2px; min-width: 0; margin-top: 6px; }
+.mdk .pb-old .t { font-size: 11px; line-height: 1.3; color: var(--text); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.mdk .pb-old .w { font-size: 11px; font-weight: 600; } .mdk .pb-old .w.late { color: var(--bad-ink); }
+.mdk .pb-r small { display: block; font-size: 11px; opacity: 0.9; }
+.mdk a.pt:hover { filter: brightness(0.96); color: inherit; } .mdk.dark a.pt:hover { filter: brightness(1.15); }
+.mdk a.pb-h:hover, .mdk a.pb-row:hover { color: var(--text); background: var(--track); }
+/* The card is as wide as the Pipelines card (5 of 24 columns, about 320 px): in a narrow card the text and numbers get smaller. */
+/* The whole card opens the panel view (pr-actions.js): the Business Text row gets the panel height. */
+.dt-row:has(> .mdk.prs:not(.open)) { height: 100%; }
+.mdk.prs:not(.open) { container-type: inline-size; cursor: pointer; }
+@container (max-width: 320px) {
+  .mdk .pr-b { gap: 6px; }
+  .mdk .pb-h b { font-size: 22px; } .mdk .pb-h i { font-size: 11px; }
+  .mdk a.pb-row { grid-template-columns: 20px minmax(0, 1fr); gap: 5px; font-size: 11px; }
+  .mdk .pb-row .k { height: 20px; }
+  .mdk a.pb-r { padding: 6px 8px; } .mdk .pb-r b { font-size: 24px; } .mdk .pb-r .lb { font-size: 11px; }
+  .mdk .pb-r small, .mdk .pb-old .t, .mdk .pb-old .w { font-size: 10px; }
+}
 .mdk .chip { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; white-space: nowrap; }
 .mdk .chip.good { background: var(--good-bg); color: var(--good-ink); } .mdk .chip.bad { background: var(--bad-bg); color: var(--bad-ink); }
 .mdk .chip.warn { background: var(--warn-bg); color: var(--warn-ink); } .mdk .chip.none { background: var(--none-bg); color: var(--none-ink); }
@@ -321,3 +342,13 @@
 .mdk.pipes.f-succeeded .prun[data-result]:not([data-result="succeeded"]) { display: none; }
 .mdk.pipes.f-failed .prun[data-result]:not([data-result="failed"]) { display: none; }
 .mdk .pipes-none { padding: 8px 0; }
+.mdk .prs-top { flex-wrap: wrap; }
+.mdk .chip.info { background: var(--info-bg); color: var(--info); }
+.mdk .prs-top .flt { cursor: pointer; user-select: none; box-shadow: inset 0 0 0 1px transparent; }
+.mdk .prs-top .flt:hover { box-shadow: inset 0 0 0 1px currentColor; }
+.mdk .prs-top .flt.on { box-shadow: inset 0 0 0 2px currentColor; }
+.mdk .prs-top .flt.on::before { content: "✓"; }
+.mdk .prs-top .flt.off { opacity: .45; cursor: default; box-shadow: none; }
+.mdk .prs-top .flt-clear { font-size: 12px; color: var(--muted); cursor: pointer; user-select: none; }
+.mdk .prs-top .flt-clear:hover { color: var(--text); }
+.mdk .prt[hidden], .mdk .repo[hidden], .mdk .flt-clear[hidden] { display: none; }

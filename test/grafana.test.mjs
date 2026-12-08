@@ -90,7 +90,7 @@ test('the dashboard: the brief on the left, the sections on the right, no rows, 
   assert.ok(!top.some((p) => p.type === 'timeseries'), 'no Grafana graphs on the screen part: they zoom');
   // pull requests, pipelines and incidents share the next line; the PR card opens its own panel view with the tables
   const [prs, pipes, sla] = top.slice(4);
-  assert.deepEqual([prs.gridPos.x, sla.gridPos.x, prs.gridPos.y], [brief.w, brief.w + (24 - brief.w) / 2, crashY + crash[0].gridPos.h]);
+  assert.deepEqual([prs.gridPos.x, prs.gridPos.y], [brief.w, crashY + crash[0].gridPos.h]);
   // the Google Play cards: Release Rollout and the Latest Release tile side by side, under pull requests and incidents,
   // together as wide as the right column, inside the screen part
   const playY = sla.gridPos.y + sla.gridPos.h;
@@ -117,9 +117,11 @@ test('the dashboard: the brief on the left, the sections on the right, no rows, 
   assert.deepEqual([...sprint.options.content.matchAll(/data-value="(\w+)"/g)].map((m) => m[1]), ['all', 'android', 'ios', 'bff'], 'the chips are the variable values');
   assert.match(slos.targets[0].rawSql, /FROM grafana_honeycomb_slos ORDER BY rank/);
   assert.match(hcQueries.targets[0].rawSql, /FROM grafana_honeycomb_queries q ORDER BY q\.rank/);
-  // pipelines: right of the PR card, the 2 share the left half (pipelines: half of it, rounded up); ring, chips, run list
+  // pipelines: right of the PR card; ring, chips, run list
+  // pull requests and pipelines are the same width (half of the half, rounded up); the incidents take the rest of the row
   const halfW = (24 - brief.w) / 2;
-  assert.deepEqual([prs.gridPos.w, pipes.gridPos.x, pipes.gridPos.y, pipes.gridPos.w], [halfW - Math.ceil(halfW / 2), brief.w + prs.gridPos.w, prs.gridPos.y, Math.ceil(halfW / 2)]);
+  assert.deepEqual([prs.gridPos.w, pipes.gridPos.x, pipes.gridPos.y, pipes.gridPos.w], [Math.ceil(halfW / 2), brief.w + prs.gridPos.w, prs.gridPos.y, prs.gridPos.w]);
+  assert.deepEqual([sla.gridPos.x, sla.gridPos.x + sla.gridPos.w, sla.gridPos.y], [pipes.gridPos.x + pipes.gridPos.w, 24, prs.gridPos.y]);
   assert.match(pipes.options.content, /class="ring"[^>]*data-runs="\{\{ring\}\}"/);
   assert.match(pipes.options.afterRender, /createElementNS/, 'the afterRender draws the ring');
   assert.ok(pipes.options.content.includes(`(expanded ${pipes.id})`) && pipes.options.content.includes(`{{viewUrl ${pipes.id} true}}`));
@@ -144,6 +146,65 @@ test('the dashboard: the brief on the left, the sections on the right, no rows, 
   assert.match(prs.options.afterRender, /replaceVariables\('\$\{action_url\}'\)/);
   const v = buildDashboard().templating.list.find((x) => x.name === 'action_url');
   assert.deepEqual([v.type, v.hide, v.query], ['constant', 2, 'http://localhost:5678/webhook/morning-deck/action']);
+});
+
+// The helpers of the PR card
+const prHelpers = () => cardHelpers(allPanels(buildDashboard()).find((p) => p.title === 'Pull requests').options.helpers);
+
+test('the PR card: my PRs, their problems and my reviews; 6 filter chips; the filter classes of each row', () => {
+  const h = prHelpers();
+  const row = (over) => ({ repo: 'A', list: 'mine', is_draft: false, unresolved_comments: 0, changes_requested: false, build_state: 'succeeded', ready: false, to_review: false, ...over });
+  const rows = [
+    row({ unresolved_comments: 2, changes_requested: true, build_state: 'failed' }),
+    row({ repo: 'B', ready: 't' }),
+    row({ is_draft: true, unresolved_comments: 1, build_state: 'failed' }),
+    row({ list: 'review', to_review: true }),
+    row({ list: 'review', is_draft: true }),
+  ];
+  const kinds = h.prKinds(rows, {});
+  assert.deepEqual(kinds.map((k) => [k.key, k.n, k.tone]), [
+    ['mine', 3, 'info'], ['review', 1, 'warn'], ['comments', 1, 'warn'], ['author', 1, 'warn'], ['build', 1, 'bad'], ['ready', 1, 'good'],
+  ], 'drafts count only as mine');
+  assert.equal(kinds[0].sub, 'in 2 repos');
+  assert.equal(h.prKinds([row({ repo: 'A' }), row({ repo: 'A', list: 'review' })], {})[0].sub, '', 'one repo: no repo count');
+  assert.equal(h.prKinds([], {})[1].tone, 'none', 'a count of 0 is grey');
+  assert.equal(h.prTags(rows[0]), ' f-mine f-comments f-author f-build');
+  assert.equal(h.prTags(rows[2]), ' f-mine');
+  assert.equal(h.prTags(rows[3]), ' f-review');
+  const prs = allPanels(buildDashboard()).find((p) => p.title === 'Pull requests');
+  assert.match(prs.options.content, /\{\{#with \(prCard data\)\}\}/);
+  assert.match(prs.options.content, /<a class="pt pt-\{\{key\}\} pb-row \{\{tone\}\}" href="\{\{viewUrl \d+ true\}\}"/);
+  assert.match(prs.options.afterRender, /querySelectorAll\('\.mdk \.pr-b \.pt'\)/);
+  // a click anywhere else on the card opens the panel view with all PRs
+  assert.match(prs.options.afterRender, /querySelector\('\.mdk\.prs:not\(\.open\)'\)[\s\S]*open\.click\(\);\s*window\.__mdkPrFilter = \[\];/);
+  assert.match(prs.options.content, /<span class="chip flt flt-\{\{key\}\} \{\{tone\}\}"/);
+  assert.match(prs.options.content, /<div class="prt mine\{\{#if is_draft\}\} draft\{\{\/if\}\}\{\{prTags this\}\}">/);
+  assert.match(prs.options.afterRender, /window\.__mdkPrFilter/);
+  assert.match(prs.targets[0].rawSql, /changes_requested/);
+});
+
+test('the PR card counts: open comments, not PRs; the oldest review request; calm texts for 0', () => {
+  const h = prHelpers();
+  const now = Date.now();
+  const row = (over) => ({ repo: 'A', list: 'mine', is_draft: false, unresolved_comments: 0, changes_requested: false, build_state: 'succeeded', ready: false, to_review: false, ...over });
+  const c = h.prCard([
+    row({ unresolved_comments: 5, build_state: 'failed' }),
+    row({ repo: 'B', unresolved_comments: 3, changes_requested: true }),
+    row({ is_draft: true, unresolved_comments: 9 }),
+    row({ list: 'review', to_review: true, title: 'New', author: 'Ann', created_ms: now - 3600000 }),
+    row({ list: 'review', to_review: true, title: 'Old', author: 'Bob', created_ms: now - 4 * 86400000 }),
+    row({ list: 'review', to_review: true, title: 'No date', author: 'Cy' }),
+    row({ list: 'review', is_draft: true, created_ms: now - 9 * 86400000 }),
+  ]);
+  assert.deepEqual([c.mine, c.repos], [3, 'in 2 repos']);
+  assert.deepEqual(c.problems.map((p) => [p.key, p.n, p.tone]), [['build', 1, 'bad'], ['author', 1, 'warn'], ['comments', 8, 'warn']], 'drafts do not count');
+  assert.equal(c.review, 3);
+  assert.deepEqual(c.oldest, { title: 'Old', author: 'Bob', age: '4 days', late: true }, 'the oldest review request, late from 2 days');
+  const fresh = h.prCard([row({ list: 'review', to_review: true, title: 'New', author: 'Ann', created_ms: now - 3600000 })]).oldest;
+  assert.deepEqual([fresh.age, fresh.late], ['1 h', false]);
+  const calm = h.prCard([row({})]);
+  assert.deepEqual(calm.problems.map((p) => [p.n, p.label, p.tone]), [[0, 'no failed builds', 'none'], [0, 'no PR waits for you', 'none'], [0, 'no open comments', 'none']]);
+  assert.deepEqual([calm.repos, calm.review, calm.oldest], ['', 0, null]);
 });
 
 test('the range variable and the range chooser card', () => {
@@ -629,14 +690,14 @@ test('every dashboard query runs as grafana_ro, and grafana_ro cannot write', { 
 
   assert.deepEqual(sql(brief(), 'grafana_ro').split('\n').map((l) => l.split('|')[1]), [
     'SD-1210 breached its SLA', 'Android CI: 33% of runs failed', 'Build failed: Fix crash when the route has no waypoints', 'No fresh data: Pull requests',
-    'Rollout halted: Android BETA closed 3.5.1', 'SLO burn alert: Shop: Payment endpoints available and fast', 'iOS CI: 10% of runs failed', 'ANR rate is 1.17%, above 1%',
+    'Rollout halted: Android BETA closed 3.5.1', 'SLO burn alert: Shop: Payment endpoints available and fast', 'iOS CI: 10% of runs failed', '1 pull request has unresolved comments',
   ], 'the brief: most urgent first, at most 8; pipelines by failure rate (7 days: Android 3 of 9, iOS 1 of 10)');
   assert.match(sql(brief(), 'grafana_ro'), /\|3 of 9 runs · last 7 days\|/);
   assert.match(sql(brief(), 'grafana_ro'), /\|1 of 10 runs · last 7 days\|/);
-  assert.equal(sql(brief(), 'grafana_ro').split('\n')[0].split('|')[5], '13', 'the brief counts all items');
+  assert.equal(sql(brief(), 'grafana_ro').split('\n')[0].split('|')[5], '15', 'the brief counts all items');
   // the health banner: total, verdict, the most urgent item and the count of bad and warn items (also the ones not shown)
   assert.deepEqual(sql(brief(), 'grafana_ro').split('\n').map((l) => l.split('|').slice(5)),
-    Array(8).fill(['13', 'bad', 'SD-1210 breached its SLA', '11']), 'the same verdict columns on every row');
+    Array(8).fill(['15', 'bad', 'SD-1210 breached its SLA', '13']), 'the same verdict columns on every row');
 
   // ---- Google Play: the card and the brief -------------------------------------------------------------------
   const playSql = rolloutCard().targets[0].rawSql;
@@ -721,9 +782,10 @@ test('every dashboard query runs as grafana_ro, and grafana_ro cannot write', { 
     ['Stall', '< 1 h', 'at least', '10 days', 'warn', '1.1.0 at 20%', 'for 5 d · stalled (limit 3 d)'], '1.1.0 went straight to production: lead time 0');
   // the health banner: the verdict, the reason and the count of the items that need attention, over all items
   const verdict = (limit) => sql(brief().replace(/LIMIT \d+$/, `LIMIT ${limit}`), 'grafana_ro').split('\n').map((l) => l.split('|').slice(5));
-  // (6 bad and 5 warn items: the SLA, Android CI, the build, the broken repo, the halt, the SLO burn alert; iOS CI, ANR, the due SLA, the reviews, the stall)
-  assert.deepEqual(verdict(1), [['13', 'bad', 'SD-1210 breached its SLA', '11']], 'one row shown, all 13 items counted');
-  assert.deepEqual(verdict(8)[0], ['13', 'bad', 'SD-1210 breached its SLA', '11']);
+  // (6 bad and 7 warn items: the SLA, Android CI, the build, the broken repo, the halt, the SLO burn alert; iOS CI, ANR,
+  // the due SLA, the reviews, the stall, the unresolved comments, the changes asked by a reviewer)
+  assert.deepEqual(verdict(1), [['15', 'bad', 'SD-1210 breached its SLA', '13']], 'one row shown, all 15 items counted');
+  assert.deepEqual(verdict(8)[0], ['15', 'bad', 'SD-1210 breached its SLA', '13']);
   // a staged rollout through the query: stable 2.8.1 with 2.9.0 at 20%, then only 2.9.0 (completed), then production
   // with only a draft (the internal release instead)
   const stage = (releases, others = []) => sql(withData(store['Store Play'], { generatedAt: now, errors: [], apps: [{ label: 'Stage', packageName: 'com.example.stage', consoleUrl: '#', errors: [],
@@ -758,6 +820,8 @@ test('every dashboard query runs as grafana_ro, and grafana_ro cannot write', { 
   ] }));
   assert.deepEqual(playRows().map((r) => [r.app, r.status, r.message]), [['Bad', 'error', 'HTTP 403'], ['Google Play', 'error', 'No apps in the config']]);
   sql(withData(store['Store Play'], { ...play, generatedAt: now }));
+  assert.equal(counts("select string_agg(pr_id || ':' || changes_requested, ',' order by pr_id) from grafana_prs where list = 'mine'"),
+    '101:false,102:true,103:false', 'a vote of -5 or -10 asks the author for changes');
 
   for (const [title, query] of queries()) {
     const text = query.replaceAll('${range}', '7d').replaceAll('${platform}', 'all').replaceAll(/\$__timeFilter\(([\w.]+)\)/g, "$1 > now() - interval '2 days'");
