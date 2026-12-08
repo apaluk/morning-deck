@@ -1,32 +1,36 @@
 <div class="mdk prs {{mode}}{{#if (expanded __PANEL__)}} open{{/if}}">
 {{#if (expanded __PANEL__)}}
-{{#with (prCounts data)}}
-<div class="prs-top"><a class="cc-toggle" href="{{viewUrl __PANEL__ false}}">← Back to the board</a><span class="chip good">{{ready}} ready to merge</span><span class="chip bad">{{problems}} with problems</span><span class="chip warn">{{review}} need my review</span><span class="muted prs-upd">updated {{agoText updated}}</span></div>
-{{/with}}
+<div class="prs-top"><a class="cc-toggle" href="{{viewUrl __PANEL__ false}}">← Back to the board</a>{{#each (prKinds data)}}<span class="chip flt flt-{{key}} {{tone}}" title="Show only these PRs"><b class="fn">{{n}}</b> {{label}}</span>{{/each}}<span class="flt-clear" title="Show all PRs">✕ Clear</span><span class="muted prs-upd">updated {{agoText (prUpdated data)}}</span></div>
 {{#each (prRepos data)}}
 <div class="repo">
 <div class="repo-h">{{repo}}</div>
 {{#if mine.length}}
-<div class="prt mine head"><span>Mine ({{mine.length}})</span><span>Reviewers</span><span>Build</span><span class="r">Comments</span><span class="r">Last push</span></div>
+<div class="prt mine head"><span>Mine (<span class="hn">{{mine.length}}</span>)</span><span>Reviewers</span><span>Build</span><span class="r">Comments</span><span class="r">Last push</span></div>
 {{#each mine}}
-<div class="prt mine{{#if is_draft}} draft{{/if}}"><div class="one"><a href="{{url}}" target="_blank" rel="noopener">{{title}}</a>{{#if is_draft}} <span class="chip none">Draft</span>{{/if}}{{#if target}} <span class="muted">→ {{target}}</span>{{/if}}{{#if has_conflicts}} <span class="bad" title="Merge conflicts">⚠ conflicts</span>{{/if}}</div><div class="rvs">{{#each (votes reviewer_votes)}}<span class="chip {{cls}}" title="{{name}}: {{label}}">{{mark}} {{short}}</span>{{else}}<span class="muted">–</span>{{/each}}</div><div class="bld {{build_state}}"><span class="dot"></span>{{#if build_url}}<a href="{{build_url}}" target="_blank" rel="noopener">{{buildText build_state failed_step}}</a>{{else}}{{buildText build_state failed_step}}{{/if}}{{#with (act action)}}<span class="act" title="{{title}}">{{label}}<span class="act-params">{{params}}</span></span>{{/with}}</div><div class="r{{#if unresolved_comments}} bad{{/if}}">{{comm unresolved_comments comments}}</div><div class="r muted">{{ago push_ms}}</div></div>
+<div class="prt mine{{#if is_draft}} draft{{/if}}{{prTags this}}"><div class="one"><a href="{{url}}" target="_blank" rel="noopener">{{title}}</a>{{#if is_draft}} <span class="chip none">Draft</span>{{/if}}{{#if target}} <span class="muted">→ {{target}}</span>{{/if}}{{#if has_conflicts}} <span class="bad" title="Merge conflicts">⚠ conflicts</span>{{/if}}</div><div class="rvs">{{#each (votes reviewer_votes)}}<span class="chip {{cls}}" title="{{name}}: {{label}}">{{mark}} {{short}}</span>{{else}}<span class="muted">–</span>{{/each}}</div><div class="bld {{build_state}}"><span class="dot"></span>{{#if build_url}}<a href="{{build_url}}" target="_blank" rel="noopener">{{buildText build_state failed_step}}</a>{{else}}{{buildText build_state failed_step}}{{/if}}{{#with (act action)}}<span class="act" title="{{title}}">{{label}}<span class="act-params">{{params}}</span></span>{{/with}}</div><div class="r{{#if unresolved_comments}} bad{{/if}}">{{comm unresolved_comments comments}}</div><div class="r muted">{{ago push_ms}}</div></div>
 {{/each}}
 {{/if}}
 {{#if review.length}}
-<div class="prt review head"><span>To review ({{review.length}})</span><span>Author</span><span>Reviewers</span><span>Build</span><span class="r">Comments</span><span class="r">Last push</span></div>
+<div class="prt review head"><span>To review (<span class="hn">{{review.length}}</span>)</span><span>Author</span><span>Reviewers</span><span>Build</span><span class="r">Comments</span><span class="r">Last push</span></div>
 {{#each review}}
-<div class="prt review{{#if is_draft}} draft{{/if}}"><div class="one"><a href="{{url}}" target="_blank" rel="noopener">{{title}}</a>{{#if is_draft}} <span class="chip none">Draft</span>{{/if}}{{#if target}} <span class="muted">→ {{target}}</span>{{/if}}{{#if has_conflicts}} <span class="bad" title="Merge conflicts">⚠ conflicts</span>{{/if}}</div><div class="one" title="Opened {{ago created_ms}} ago">{{author}}</div><div class="rvs">{{#each (votes reviewer_votes)}}<span class="chip {{cls}}" title="{{name}}: {{label}}">{{mark}} {{short}}</span>{{else}}<span class="muted">–</span>{{/each}}</div><div class="bld {{build_state}}"><span class="dot"></span>{{#if build_url}}<a href="{{build_url}}" target="_blank" rel="noopener">{{buildText build_state failed_step}}</a>{{else}}{{buildText build_state failed_step}}{{/if}}</div><div class="r{{#if unresolved_comments}} bad{{/if}}">{{comm unresolved_comments comments}}</div><div class="r muted">{{ago push_ms}}</div></div>
+<div class="prt review{{#if is_draft}} draft{{/if}}{{prTags this}}"><div class="one"><a href="{{url}}" target="_blank" rel="noopener">{{title}}</a>{{#if is_draft}} <span class="chip none">Draft</span>{{/if}}{{#if target}} <span class="muted">→ {{target}}</span>{{/if}}{{#if has_conflicts}} <span class="bad" title="Merge conflicts">⚠ conflicts</span>{{/if}}</div><div class="one" title="Opened {{ago created_ms}} ago">{{author}}</div><div class="rvs">{{#each (votes reviewer_votes)}}<span class="chip {{cls}}" title="{{name}}: {{label}}">{{mark}} {{short}}</span>{{else}}<span class="muted">–</span>{{/each}}</div><div class="bld {{build_state}}"><span class="dot"></span>{{#if build_url}}<a href="{{build_url}}" target="_blank" rel="noopener">{{buildText build_state failed_step}}</a>{{else}}{{buildText build_state failed_step}}{{/if}}</div><div class="r{{#if unresolved_comments}} bad{{/if}}">{{comm unresolved_comments comments}}</div><div class="r muted">{{ago push_ms}}</div></div>
 {{/each}}
 {{/if}}
 </div>
 {{/each}}
 {{else}}
-{{#with (prCounts data)}}
-<a class="pr-tiles" href="{{viewUrl __PANEL__ true}}" title="Open all repos">
-<div class="tile good"><b>{{ready}}</b><span>ready to merge</span></div>
-<div class="tile bad"><b>{{problems}}</b><span>with problems</span></div>
-<div class="tile warn"><b>{{review}}</b><span>need my review</span></div>
-</a>
+{{#with (prCard data)}}
+<div class="pr-b">
+<div class="pb-l">
+<a class="pt pt-mine pb-h" href="{{viewUrl __PANEL__ true}}" title="Open my PRs"><b>{{mine}}</b><span>my PRs</span>{{#if repos}}<i>{{repos}}</i>{{/if}}</a>
+{{#each problems}}<a class="pt pt-{{key}} pb-row {{tone}}" href="{{viewUrl __PANEL__ true}}" title="{{#if n}}Open these PRs{{else}}Open all PRs{{/if}}"><span class="k">{{#if n}}{{n}}{{else}}✓{{/if}}</span><span class="one">{{label}}</span></a>{{/each}}
+</div>
+{{#if review}}
+<a class="pt pt-review pb-r warn" href="{{viewUrl __PANEL__ true}}" title="Open the PRs that need my review"><span><b>{{review}}</b><span class="lb">need my review</span></span>{{#with oldest}}<span class="pb-old"><span class="t" title="The oldest review request: {{title}}">{{title}}{{#if author}} · {{author}}{{/if}}</span><span class="w{{#if late}} late{{/if}}">waits {{age}}</span></span>{{/with}}</a>
+{{else}}
+<a class="pt pt-review pb-r none" href="{{viewUrl __PANEL__ true}}" title="Open all PRs"><span><b>0</b><span class="lb">reviews</span></span><small>Nobody waits for you</small></a>
+{{/if}}
+</div>
 {{/with}}
 {{/if}}
 </div>

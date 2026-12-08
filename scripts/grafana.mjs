@@ -120,6 +120,12 @@ WITH latest AS (
   FROM grafana_pipelines p
   LEFT JOIN grafana_pipeline_runs r ON r.pipeline_id = p.pipeline_id AND r.pipeline = p.pipeline AND r.finished_at > now() - interval '\${range}'
   GROUP BY p.pipeline, p.pipeline_id, p.url, p.fail_warn, p.fail_bad
+), comments AS (
+  SELECT count(*) AS n, (array_agg(title ORDER BY unresolved_comments DESC, last_push_at))[1] AS top, max(unresolved_comments) AS most
+  FROM grafana_prs WHERE list = 'mine' AND NOT is_draft AND unresolved_comments > 0
+), changes AS (
+  SELECT count(*) AS n, (array_agg(title ORDER BY last_push_at))[1] AS oldest
+  FROM grafana_prs WHERE list = 'mine' AND NOT is_draft AND changes_requested
 ), items AS (
   SELECT 1 AS sev, '!' AS icon, key || ' breached its SLA' AS title, title || ' · ' || bucket AS sub, url, 'bad' AS tone, COALESCE(sla_remaining_ms, 0) AS ord
   FROM grafana_incidents WHERE sla_state = 'breached'
@@ -169,7 +175,18 @@ WITH latest AS (
   SELECT 3, '✓', 'Merge “' || title || '”', repo || ' · ' || approvals || ' approvals', url, 'good', 0
   FROM grafana_prs WHERE list = 'mine' AND ready
   UNION ALL
-  SELECT 3, '◉', CASE WHEN n = 1 THEN '1 pull request waits for your review' ELSE n || ' pull requests wait for your review' END,
+  -- Severities of the PR items: a failed build (1) blocks the merge. Changes asked by a reviewer, unresolved comments
+  -- and a review request older than 2 days (2) wait for me. A newer review request and a PR ready to merge (3) can wait.
+  SELECT 2, '↺', CASE WHEN n = 1 THEN '1 pull request waits for your changes' ELSE n || ' pull requests wait for your changes' END,
+         'A reviewer asked for changes · oldest: ' || oldest, NULL, 'warn', 0
+  FROM changes WHERE n > 0
+  UNION ALL
+  SELECT 2, '✎', CASE WHEN n = 1 THEN '1 pull request has unresolved comments' ELSE n || ' pull requests have unresolved comments' END,
+         top || ' · ' || most || ' open', NULL, 'warn', 0
+  FROM comments WHERE n > 0
+  UNION ALL
+  SELECT CASE WHEN since < now() - interval '2 days' THEN 2 ELSE 3 END, '◉',
+         CASE WHEN n = 1 THEN '1 pull request waits for your review' ELSE n || ' pull requests wait for your review' END,
          'Oldest: ' || oldest || ' · ' || ${daysAgo('since')}, NULL, 'warn', 0
   FROM review WHERE n > 0
   UNION ALL
@@ -231,20 +248,23 @@ FROM grafana_crash_apps a ${totalsJoin('release')} WHERE a.version IS NOT NULL O
   y += 7;
 
   // ---- Pull requests, pipelines and incidents, side by side ------------------------------------------------
-  // The PR card shows 3 counts; a click opens the panel view with a table per repo (only repos with PRs for me).
-  // The PR card and the Pipelines card share the left half.
-  const pipeW = Math.ceil(half / 2);
-  const prW = half - pipeW;
+  // The PR card (grafana/cards/helpers.js, prCard) shows my PRs and their problems, and the reviews I owe. A click on a
+  // count opens the panel view with a table per repo (only repos with PRs for me), filtered to that count. In the panel
+  // view the counts are chips that filter (prKinds). The PR card and the Pipelines card have the same width; the half
+  // is an odd number of columns, so the 2 cards take one column more than the half, and the incidents card one less.
+  const prW = Math.ceil(half / 2);
+  const pipeW = prW;
+  const incX = L + prW + pipeW;
   panels.push(card([L, y, prW, 5], `
 SELECT repo, list, title, url, author, is_draft, has_conflicts,
        CASE WHEN target_branch = ANY (ARRAY[${DEFAULT_BRANCHES.map((b) => `'${b}'`).join(', ')}]) THEN NULL ELSE NULLIF(target_branch, '') END AS target,
-       build_state, failed_step, build_url, unresolved_comments, comments, reviewer_votes, action, ready, problem,
+       build_state, failed_step, build_url, unresolved_comments, comments, reviewer_votes, action, ready, problem, changes_requested,
        (list = 'review' AND needs_me AND NOT is_draft) AS to_review,
        round(extract(epoch FROM last_push_at) * 1000) AS push_ms, round(extract(epoch FROM created_at) * 1000) AS created_ms,
        round(extract(epoch FROM generated_at) * 1000) AS updated_ms
 FROM grafana_prs
 ORDER BY repo, list, CASE WHEN list = 'review' THEN created_at END NULLS LAST, last_push_at DESC NULLS LAST`, 'prs.hbs', { title: 'Pull requests', empty: 'No open pull requests for you.', afterRender: readCard('pr-actions.js') }));
-  // Pipelines: right of the PR card, in the half of the PR card (pipeW of half). A ring shows the newest runs, with
+  // Pipelines: right of the PR card, as wide as the PR card. A ring shows the newest runs, with
   // the failure rate of the chosen range; a click opens the panel view with the run list and the filter chips
   // (grafana/cards/pipeline-filter.js draws the ring and runs the chips).
   panels.push(card([L + prW, y, pipeW, 5], `
@@ -256,7 +276,7 @@ SELECT p.pipeline, p.url, p.project_url, p.org, p.project, p.fail_warn, p.fail_b
 FROM grafana_pipelines p
 LEFT JOIN grafana_pipeline_runs r ON r.pipeline_id = p.pipeline_id AND r.pipeline = p.pipeline AND r.finished_at > now() - interval '\${range}'
 ORDER BY r.finished_at DESC NULLS LAST, p.pipeline`, 'pipelines.hbs', { title: '${pipelines_title}', empty: 'No pipelines selected yet.', afterRender: readCard('pipeline-filter.js') }));
-  panels.push(card([L + half, y, half, 5], `
+  panels.push(card([incX, y, 24 - incX, 5], `
 SELECT i.key, i.title, i.url,
        CASE i.sla_state WHEN 'due soon' THEN 'soon' ELSE i.sla_state END AS state,
        CASE WHEN i.sla_state = 'breached' THEN replace(COALESCE(i.sla_remaining, ''), '-', '') || ' over'

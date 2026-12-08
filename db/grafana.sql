@@ -45,6 +45,9 @@ SELECT r->>'label' AS repo,
        COALESCE((p->>'ready')::boolean, false) AS ready,
        COALESCE((p->>'problem')::boolean, false) AS problem,
        COALESCE((p->>'needsMe')::boolean, false) AS needs_me,
+       -- A reviewer waits for the author (vote -5) or rejected the PR (vote -10)
+       EXISTS (SELECT 1 FROM jsonb_array_elements(grafana_array(p->'reviewers')) v
+                WHERE (v->>'vote')::int < 0 AND NOT COALESCE((v->>'isGroup')::boolean, false)) AS changes_requested,
        -- The build button of my PRs: {label, title, params}. params is the body for the n8n webhook <path>/action.
        CASE WHEN l.list = 'mine' THEN
          (SELECT jsonb_build_object('label', a.label, 'title', a.title,

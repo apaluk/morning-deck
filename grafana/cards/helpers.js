@@ -13,17 +13,62 @@ hb.registerHelper('things', (n) => (Number(n) === 1 ? '1 thing needs you.' : n +
 hb.registerHelper('pct', (v) => (v === null || v === undefined || v === '' ? '–' : Number(v).toFixed(2) + '%'));
 hb.registerHelper('first', (rows) => (rows && rows.length ? rows[0] : {}));
 
-// Pull requests: the 3 counts, the PRs per repo (only repos with PRs), and the cells of the PR table
+// Pull requests: the board card (prCard), the filter chips (prKinds), the PRs per repo (only repos with PRs),
+// and the cells of the PR table.
+// prFlags says which counts a PR is in. Drafts are in "mine" only: they do not need anything yet.
 const yes = (v) => v === true || v === 'true' || v === 't' || v === 1;
-hb.registerHelper('prCounts', (rows) => {
-  const r = rows || [];
+const prFlags = (p) => {
+  const mine = p.list === 'mine';
+  const live = mine && !yes(p.is_draft);
   return {
-    ready: r.filter((p) => p.list === 'mine' && yes(p.ready)).length,
-    problems: r.filter((p) => p.list === 'mine' && yes(p.problem)).length,
-    review: r.filter((p) => yes(p.to_review)).length,
-    updated: r.length ? r[0].updated_ms : null,
+    mine, review: yes(p.to_review), comments: live && Number(p.unresolved_comments) > 0,
+    author: live && yes(p.changes_requested), build: live && p.build_state === 'failed', ready: mine && yes(p.ready),
+  };
+};
+// [key, label, tone]: the filter chips of the panel view, in this order
+const KINDS = [
+  ['mine', 'my PRs', 'info'], ['review', 'need my review', 'warn'], ['comments', 'unresolved comments', 'warn'],
+  ['author', 'waiting for author', 'warn'], ['build', 'build failed', 'bad'], ['ready', 'ready to merge', 'good'],
+];
+const repoCount = (rows) => new Set((rows || []).filter((p) => p.list === 'mine').map((p) => p.repo)).size;
+hb.registerHelper('prKinds', (rows) => {
+  const r = (rows || []).map(prFlags);
+  const repos = repoCount(rows);
+  return KINDS.map(([key, label, tone]) => {
+    const n = r.filter((f) => f[key]).length;
+    return { key, label, n, tone: n ? tone : 'none', sub: key === 'mine' && repos > 1 ? 'in ' + repos + ' repos' : '' };
+  });
+});
+// The board card. Left: my PRs and the 3 problems that need me as the author (the comments row counts the open
+// comments, not the PRs). Right: the reviews that I owe and the oldest of them: its title, author and age. The age is
+// late (red) from 2 days, as in the brief.
+const DAY = 86400000;
+hb.registerHelper('prCard', (rows) => {
+  const all = rows || [];
+  const f = all.map(prFlags);
+  const n = (k) => f.filter((x) => x[k]).length;
+  const open = all.reduce((a, p, i) => a + (f[i].comments ? Number(p.unresolved_comments) : 0), 0);
+  const problems = [
+    ['build', n('build'), 'build failed', 'no failed builds', 'bad'],
+    ['author', n('author'), 'waiting for author', 'no PR waits for you', 'warn'],
+    ['comments', open, 'open comments', 'no open comments', 'warn'],
+  ].map(([key, c, label, calm, tone]) => ({ key, n: c, label: c ? label : calm, tone: c ? tone : 'none' }));
+  // a review without a date is last: it cannot be the oldest
+  const born = (p) => Number(p.created_ms) || Infinity;
+  const reviews = all.filter((p, i) => f[i].review).sort((x, y) => born(x) - born(y));
+  const first = reviews[0];
+  const repos = repoCount(all);
+  return {
+    mine: n('mine'), repos: repos > 1 ? 'in ' + repos + ' repos' : '', problems, review: reviews.length,
+    oldest: first ? {
+      title: first.title, author: first.author || '', age: ago(first.created_ms) === 'now' ? 'just now' : ago(first.created_ms),
+      late: Date.now() - Number(first.created_ms) >= 2 * DAY,
+    } : null,
   };
 });
+hb.registerHelper('prUpdated', (rows) => (rows && rows.length ? rows[0].updated_ms : null));
+// The filter classes of a PR row (f-<key>): the chips of the panel view show only the rows with their class (pr-actions.js)
+hb.registerHelper('prTags', (p) => Object.entries(prFlags(p)).filter(([, v]) => v).map(([k]) => ' f-' + k).join(''));
 hb.registerHelper('prRepos', (rows) => {
   const repos = [];
   for (const p of rows || []) {
