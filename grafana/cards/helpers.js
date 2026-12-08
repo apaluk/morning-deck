@@ -73,6 +73,198 @@ hb.registerHelper('json', (v) => {
   if (Array.isArray(v)) return v;
   try { return JSON.parse(v || '[]'); } catch { return []; }
 });
+// Google Play: the Release Rollout card. One band per app, from the release rows of the
+// query (one row per track release, and rows with status 'error' for the errors of an app; an error without an app
+// is shown under 'Google Play'). Every text is prepared here, so the cards never print null, NaN or undefined.
+//   Stepper: Internal = internal, Closed = alpha and every other track, Open = beta (or open), Production = production.
+//   A step shows the newest release of its tracks (the highest version code): 100% when completed, the rollout for
+//   inProgress and halted, 'Draft' for a draft and '–' when the track has no release.
+//   Production can hold two releases at once (a staged rollout): the stable one (completed, 100% of the users) and a
+//   newer one in rollout (inProgress or halted, for example 20%).
+//   The rollout card (left side): the release in rollout when it is newer than the stable one, else the stable one.
+//   Without either, the newest release of any track that is not a draft (then the newest draft), and the caption
+//   says where it is.
+//   The Latest Release tile: the stable release ('2.8.1 (100%)'). Without one, the newest release of any track (not
+//   a draft when there is another one), with nothing special said.
+//   Caption: 'Released 2h ago' (first seen by n8n), or 'Tracked since 8 Dec' when the release was already out at the
+//   first run (baseline: its real date is unknown). The tile shows the same caption without 'Released ' ('2h ago').
+const text = (v) => (v === null || v === undefined ? '' : String(v));
+const STEPS = [['Internal', ['internal']], ['Closed', []], ['Open', ['beta', 'open']], ['Production', ['production']]];
+const stepOf = (track) => {
+  const t = text(track);
+  const i = STEPS.findIndex(([, names]) => names.includes(t));
+  return i < 0 ? 1 : i; // alpha, closed and custom tracks are closed testing
+};
+const PLAY_TONE = { completed: 'good', inProgress: 'warn', halted: 'bad', draft: 'none' };
+const PLAY_WORD = { completed: 'Live', inProgress: 'Rolling out', halted: 'Halted', draft: 'Draft' };
+const num = (v) => (v === null || v === undefined || v === '' ? NaN : Number(v));
+const pctText = (n) => String(Math.round(n * 10) / 10) + '%';
+// the rollout under a step: 100%, 20%, or a word when there is no percent
+const share = (r) => {
+  if (r.status === 'completed') return '100%';
+  if (Number.isFinite(r.pct) && (r.status === 'inProgress' || r.status === 'halted')) return pctText(r.pct);
+  return PLAY_WORD[r.status] || text(r.status) || '–';
+};
+const pill = (r) => {
+  if (r.status === 'completed') return 'Live • 100% rollout';
+  if (r.status === 'inProgress' || r.status === 'halted') return PLAY_WORD[r.status] + (Number.isFinite(r.pct) ? ' • ' + pctText(r.pct) : '');
+  return PLAY_WORD[r.status] || text(r.status) || 'Unknown';
+};
+const since = (ms) => {
+  const m = Math.max(0, (Date.now() - ms) / 60000);
+  if (m < 1) return 'just now';
+  if (m < 60) return Math.round(m) + ' min ago';
+  if (m < 48 * 60) return Math.round(m / 60) + 'h ago';
+  if (m < 14 * 1440) return Math.round(m / 1440) + 'd ago';
+  return Math.round(m / 10080) + 'w ago';
+};
+const day = (ms) => {
+  const d = new Date(ms);
+  const o = { day: 'numeric', month: 'short' };
+  if (d.getFullYear() !== new Date().getFullYear()) o.year = 'numeric';
+  return d.toLocaleDateString('en-GB', o);
+};
+// 'Released 2h ago', 'Tracked since 8 Dec', 'Not released yet' or 'Not tracked yet'
+const caption = (r) => {
+  if (r.status === 'draft') return 'Not released yet';
+  if (!Number.isFinite(r.seen)) return 'Not tracked yet';
+  if (r.baseline) return 'Tracked since ' + day(r.seen);
+  return 'Released ' + since(r.seen);
+};
+const codeOf = (r) => (r && Number.isFinite(r.code) ? r.code : -Infinity);
+const newest = (list) => list.reduce((best, r) => (!best || codeOf(r) > codeOf(best) ? r : best), null);
+// the releases of an app: [stable, the release of the rollout card, the release of the tile]
+const pick = (releases) => {
+  const prod = releases.filter((x) => x.track === 'production');
+  const stable = newest(prod.filter((x) => x.status === 'completed'));
+  const rolling = newest(prod.filter((x) => (x.status === 'inProgress' || x.status === 'halted') && (!stable || codeOf(x) > codeOf(stable))));
+  const any = newest(releases.filter((x) => x.status !== 'draft')) || newest(releases);
+  return [stable, rolling || stable || any, stable || any];
+};
+const playModel = (rows) => {
+  const apps = [];
+  for (const r of rows || []) {
+    const isError = r.status === 'error';
+    const name = text(r.app) || (isError ? 'Google Play' : 'App');
+    let app = apps.find((a) => a.app === name);
+    if (!app) apps.push((app = { app: name, url: '', releases: [], errors: [] }));
+    if (!app.url) app.url = text(r.console_url);
+    if (isError) {
+      app.errors.push(text(r.message) || 'Unknown error');
+      continue;
+    }
+    const codes = text(r.version_codes);
+    const code = num(r.version_code);
+    app.releases.push({
+      track: text(r.track), status: text(r.status), version: text(r.version_name) || codes || '–', codes,
+      code: Number.isFinite(code) ? code : num(codes.split(',')[0]), pct: num(r.rollout_pct), seen: num(r.seen_ms), baseline: yes(r.baseline),
+    });
+  }
+  return apps.map((a) => {
+    const steps = STEPS.map(([stepName], i) => {
+      const r = newest(a.releases.filter((x) => stepOf(x.track) === i));
+      return { name: stepName, tone: r ? PLAY_TONE[r.status] || 'none' : 'empty', share: r ? share(r) : '–' }; // not `pct`: that name is a helper
+    });
+    const [, latest, tile] = pick(a.releases);
+    const out = { app: a.app, url: a.url, errors: a.errors, many: apps.length > 1, hasRelease: !!latest, steps };
+    if (!latest) return { ...out, version: '', codes: '', tone: 'none', pill: '', caption: '', tile: { text: '', codes: '', tone: 'none', caption: '' } };
+    // a release that is not on production says where it is: 'Internal · ', 'Closed (alpha) · '
+    const stepName = STEPS[stepOf(latest.track)][0];
+    const where = latest.track === 'production' ? ''
+      : stepName + (latest.track && latest.track.toLowerCase() !== stepName.toLowerCase() ? ' (' + latest.track + ')' : '') + ' · ';
+    const codes = (r) => (r.codes ? 'Version code ' + r.codes : '');
+    return {
+      ...out, version: latest.version, codes: codes(latest), tone: PLAY_TONE[latest.status] || 'none',
+      pill: pill(latest), caption: where + caption(latest),
+      // the tile: '2.8.1 (100%)' and '2h ago' (or 'Tracked since 8 Dec')
+      tile: { text: tile.version + ' (' + share(tile) + ')', codes: codes(tile), tone: PLAY_TONE[tile.status] || 'none', caption: caption(tile).replace(/^Released /, '') },
+    };
+  });
+};
+hb.registerHelper('playApps', playModel);
+// The header of the cards: the console link (when there is one app, or all apps share one link); for the tile also
+// whether there are several apps (then each release has its app name) and whether any app has a release
+hb.registerHelper('playHead', (rows) => {
+  const apps = playModel(rows);
+  const urls = [...new Set(apps.map((a) => a.url))];
+  return { url: urls.length === 1 ? urls[0] : '', many: apps.length > 1, anyRelease: apps.some((a) => a.hasRelease) };
+});
+// Google Play: the Release process strip. One entry per app (rows of grafana_play_process), with 3 prepared cells
+// {tone, pre, value, cap}: lead time, days since the last production release, and the rollout. Unknown values are '–'.
+//   tone: 'ok' (normal), 'none' (grey: unknown or no rollout), 'warn' (a stalled rollout), 'bad' (a halted rollout).
+//   pre: a small word before the value ('at least' when the date is only the start of the tracking: baseline).
+// Not `pct` as a field name: that is a helper.
+// a duration: '< 1 h' (n8n runs hourly, so minutes mean nothing), '30 h' up to 2 days, then '3.5 d' or '12 d'
+const dur = (ms) => {
+  const m = Math.max(0, ms / 60000);
+  if (m < 60) return '< 1 h';
+  if (m < 48 * 60) return Math.round(m / 60) + ' h';
+  const d = m / 1440;
+  return String(d < 10 ? Math.round(d * 10) / 10 : Math.round(d)) + ' d';
+};
+const dayWord = (n) => (n === 0 ? 'today' : n === 1 ? '1 day' : n + ' days');
+const dayOr = (ms, other) => (Number.isFinite(ms) ? day(ms) : other);
+const processModel = (rows) => {
+  const list = rows || [];
+  return list.map((r) => {
+    const leadMs = num(r.lead_ms);
+    const medianMs = num(r.median_ms);
+    const n = num(r.lead_n);
+    const lead = !Number.isFinite(leadMs) ? { tone: 'none', pre: '', value: '–', cap: 'Needs 2 releases seen on a track' } : {
+      tone: 'ok', pre: '', value: dur(leadMs),
+      cap: Number.isFinite(medianMs) ? 'median of last ' + (Number.isFinite(n) && n > 1 ? n : 5) + ': ' + dur(medianMs) : 'median – (1 release)',
+    };
+    const relDays = num(r.release_days);
+    const relMs = num(r.release_ms);
+    let since;
+    if (!Number.isFinite(relDays)) since = { tone: 'none', pre: '', value: '–', cap: 'No stable production release' };
+    else if (yes(r.release_baseline)) {
+      // already out at the first run: only "at least"; on the first day not even that
+      const cap = 'tracked since ' + dayOr(relMs, 'the first run');
+      // first day: the version is the useful fact; the age is shown from the next day
+      const ver = text(r.release_version);
+      since = relDays >= 1 ? { tone: 'ok', pre: 'at least', value: dayWord(relDays), cap } : ver ? { tone: 'ok', pre: '', value: ver, cap: 'live · ' + cap } : { tone: 'none', pre: '', value: '–', cap };
+    } else {
+      since = { tone: 'ok', pre: '', value: dayWord(relDays), cap: [text(r.release_version), Number.isFinite(relMs) ? 'released ' + day(relMs) : ''].filter(Boolean).join(' · ') };
+    }
+    const version = text(r.rollout_version);
+    const status = text(r.rollout_status);
+    let rollout;
+    if (!version && !status) rollout = { tone: 'none', pre: '', value: 'No rollout in progress', cap: '' };
+    else {
+      const share = num(r.rollout_pct);
+      const days = num(r.rollout_days);
+      const base = yes(r.rollout_baseline);
+      const halted = status === 'halted';
+      const stalled = !halted && yes(r.stalled);
+      const limit = num(r.stalled_days_limit);
+      let time = '';
+      if (Number.isFinite(days) && days >= 1) time = 'for ' + (base ? 'at least ' : '') + days + ' d';
+      else if (Number.isFinite(days)) time = base ? 'tracked since today' : halted ? 'today' : 'since today';
+      // 'halted for 2 d', 'halted today', 'halted · tracked since today'
+      const cap = !halted ? time : !time ? 'halted' : time.startsWith('tracked') ? 'halted · ' + time : 'halted ' + time;
+      rollout = {
+        tone: halted ? 'bad' : stalled ? 'warn' : 'ok', pre: '',
+        value: (version || 'Release') + (Number.isFinite(share) ? ' at ' + pctText(share) : ''),
+        cap: [cap, stalled ? 'stalled' + (Number.isFinite(limit) ? ' (limit ' + limit + ' d)' : '') : ''].filter(Boolean).join(' · '),
+      };
+    }
+    return { app: text(r.app) || 'App', many: list.length > 1, lead, since, rollout };
+  });
+};
+hb.registerHelper('playProcess', processModel);
+
+// The health banner of the brief: the verdict of the query (computed over all items, also those the brief does not
+// show), the word, and the reason (the most urgent item, '+N more' when more items need attention).
+hb.registerHelper('health', (rows) => {
+  const r = rows && rows.length ? rows[0] : {};
+  const tone = r.verdict === 'bad' || r.verdict === 'warn' ? r.verdict : 'good';
+  if (tone === 'good') return { tone, ok: true, word: 'Healthy', reason: 'All key metrics are within expected range' };
+  const n = num(r.attention);
+  const reason = text(r.reason) ? text(r.reason) + (Number.isFinite(n) && n > 1 ? ' · +' + (n - 1) + ' more' : '') : 'See the list below';
+  return { tone, ok: false, word: tone === 'bad' ? 'Needs attention' : 'Watch', reason };
+});
+
 // The panel view: Grafana shows one panel on the whole screen when the URL has viewPanel=panel-<id>.
 // A card shows more (the top crashes) in the panel view.
 const params = () => new URLSearchParams(window.location.search);

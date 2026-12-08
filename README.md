@@ -7,6 +7,8 @@ things that need your attention:
   and last push. Buttons rerun a failed build, rebuild an expired build or start a build.
 - **Crashlytics** (Firebase): crash-free users and sessions, the ANR rate, and the top and new crashes.
 - **Incidents** (Jira Service Management): your tickets and the unassigned tickets of a queue, by time to resolution.
+- **Google Play**: the releases and rollouts of each track, the latest release, the release process (lead time,
+  days since the last release, stalled rollouts), with halted, stalled and production rollouts in the brief.
 - **Honeycomb**: SLOs with compliance and error budget, and the results of your queries (for example failing requests).
 - **Sprint** (Jira): the tickets of the current sprint by stage (open, in progress, in review, in test, done) with the
   platform (Android, iOS, BFF) and the story points planned, done and in progress, with a platform filter on the card.

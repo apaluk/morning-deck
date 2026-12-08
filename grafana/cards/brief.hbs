@@ -3,6 +3,16 @@
 <div class="brief-top"><span class="muted">{{today}}</span><span class="refresh" title="Refresh the board">↻ Refresh</span></div>
 <div class="hello">{{greeting}}<br>{{things (lookup (first data) "total")}}</div>
 </div>
+{{#with (health data)}}
+<div class="health {{tone}}">
+<span class="hl-ico">{{#if ok}}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5 10 17l8.5-9.5" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>{{else}}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v7.5" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/><circle cx="12" cy="18" r="1.7" fill="currentColor"/></svg>{{/if}}</span>
+<div class="hl-main">
+<div class="hl-label">Overall health</div>
+<div class="hl-word">{{word}}</div>
+<div class="hl-why">{{reason}}</div>
+</div>
+</div>
+{{/with}}
 {{#each data}}
 <div class="todo {{tone}}">
 <span class="ico {{tone}}">{{icon}}</span>

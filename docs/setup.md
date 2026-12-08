@@ -43,6 +43,54 @@ project.
 
 The wizard lists the service desks and queues that you can see and finds the "Time to resolution" SLA field.
 
+### Google Play
+
+n8n collects the release and rollout state of each app from the Google Play Android Developer API, and Grafana shows it.
+
+- A service account key for Google Play. It is not the Crashlytics key (`credentials.google`): it needs another scope
+  and access in Play Console.
+  1. In the Google Cloud console, open a project and enable the **Google Play Android Developer API** (**APIs &
+     Services → Library**).
+  2. Go to **IAM & Admin → Service Accounts → Create service account**. It needs no Cloud role.
+  3. Go to **Keys → Add key → JSON**. The browser downloads a `.json` file.
+  4. In Play Console, go to **Users and permissions → Invite new users**. Type the service account email, add the apps
+     and give the lowest permission: **View app information (read-only)**.
+- The package name of each app, for example `com.example.app`, and a label.
+- Optional: the link to the app in Play Console, for the link on the card. The API does not return it. On the setup
+  page, paste the Play Console address of the app (or its Play Store address, for the package name) into **Fill in**.
+
+The setup reads the key file and creates the n8n credential (type **Google Service Account API**, scope
+`https://www.googleapis.com/auth/androidpublisher`). The button **Check the key file and the access** on the setup page
+(and `npm run setup:cli` with a new key) opens and deletes a Play edit for each app to test the access. A failed test
+only shows a warning; the setup continues.
+
+Do not use the Google credential of the Crashlytics panel; create a new one. The Crashlytics credential has another
+scope (`cloud-platform`), and Google Play answers it with HTTP 403.
+
+After the deploy, run `docker compose run --rm grafana-init` once: it applies the schema (with the log tables
+`play_release_log` and `play_rollout_log`) and the views (with `grafana_play_process`), so the Grafana cards and the
+*Release process* strip get the Google Play data, and the brief uses the new views. Do it again after each update
+that changes `db/schema.sql` or `db/grafana.sql`.
+
+The release history starts at the deploy: the Play API gives no release date and no rollout history, so n8n logs when
+it first sees each release and each change of its status or rollout percent. The releases of the first run show
+"Tracked since <date>" (their real date is unknown); a release that comes out later shows "Released 2h ago" (accurate to
+the hourly run). The view `grafana_play_log` has the log. The *Release process* strip says "at least N
+days" until the history is long enough, and its lead time needs a release that came out after the deploy (first seen
+on a test track, then on production).
+
+`googleplay.stalledDays` (default 3) is the number of days a production rollout may stay at the same percent before the
+brief and the strip call it stalled. The wizard keeps your value.
+
+Notes about the access:
+
+- The invite can take hours to work. Until then, the test call shows HTTP 403, and the error text (from Google) is on
+  the Google Play card and in the brief.
+- The view-only permission may not be enough to open an edit. n8n opens an edit to read the tracks and deletes it
+  again; it does not change anything. **Release apps to testing tracks** gives the service account write rights on
+  the testing tracks. Grant it only if the HTTP 403 stays more than a day after the invite, and keep the key only in
+  n8n. Do not give it release rights for production.
+
 ### Honeycomb
 
 The panel reads through the Honeycomb MCP server, not the REST API. A Configuration API key can read SLOs only with
@@ -121,10 +169,17 @@ The wizard writes these values. You can also edit them by hand. Start from `conf
 | `prs.repos` | Repos to show. Repos can be in different organizations and projects. Optional `buildDefinitionId`: the pipeline that **Run build** starts. |
 | `crashlytics.*` | Firebase project, apps, time window (`days`) and colour thresholds (`crashFreeMin`, `anrMax`, in %). |
 | `incidents.*` | Jira site, service desk key, queue ID and the "Time to resolution" SLA field ID. |
+| `googleplay.apps` | Apps for the Google Play card in Grafana: `label`, `packageName` (for example `com.example.app`) and the optional `console` link. Credential: `credentials.googlePlay`. |
+| `googleplay.stalledDays` | Days a production rollout may stay at the same percent before it is "stalled" (amber in the brief and the *Release process* strip). Default 3. |
 | `honeycomb.mcpUrl`, `honeycomb.environment` | The MCP server of your region (`https://mcp.eu1.honeycomb.io/mcp` or `https://mcp.honeycomb.io/mcp`) and the environment slug. |
 | `honeycomb.slos` | Which SLOs to show: `tags` (all must match, for example `team:mobile`) and `nameContains` (one must be in the name). Empty lists show all SLOs. |
 | `honeycomb.queries` | Queries to run: `label`, `dataset` (slug), `window` (for example `24h`, `7d`) and `spec` (the Honeycomb query JSON; its time range is replaced by the window). |
 | `sprint.*` | Jira site, the project key and components, the `jql` of the sprint tickets (the only one used; the setup writes it from the project and the components, or from `customJql`), the story points and sprint field IDs, and optional `statuses` and `platforms` to map your status and component names. |
+
+Note: when `page.panels` is missing, all panels are on, also `googleplay`. Then the build needs
+`credentials.googlePlay`. An older `config.json` without `page.panels` fails to build until you add the Google Play
+panel with `npm run setup`, or set `page.panels` to the panels that you want (for example
+`["prs", "crashlytics", "incidents", "honeycomb", "sprint"]`).
 
 ## .env
 
@@ -152,6 +207,8 @@ The wizard writes these values. You can also edit them by hand. Start from `conf
    - Crashlytics: type **Google Service Account API**. Paste `client_email` and `private_key` from the key file, turn on
      **Set up for use in HTTP Request node**, and set the scope to `https://www.googleapis.com/auth/cloud-platform`.
    - Jira: type **Jira SW Cloud API**, with your email, the API token and the site URL.
+   - Google Play: type **Google Service Account API**, like Crashlytics, but with the Google Play key and the scope
+     `https://www.googleapis.com/auth/androidpublisher`.
    - Honeycomb: type **Header Auth**. Name `Authorization`, value `Bearer <key ID>:<key secret>`.
    - Database: type **Postgres**. Host `postgres`, port `5432`, database `morning_deck`, user `morning_deck`, the password
      from `.env`, SSL `disable`.
@@ -180,6 +237,10 @@ Warning: the deploy replaces all nodes. Changes that you made in the n8n editor 
 | `docker compose up` says `POSTGRES_PASSWORD` is not set | Put a password in `.env`, or run `npm run setup`. |
 | `grafana-init` says to set `GRAFANA_DB_PASSWORD` | Put the Grafana passwords in `.env`, or run `npm run setup`. |
 | Crashlytics says it needs a quota project | The service account does not have **Service Usage Consumer**. |
+| The Google Play test call shows HTTP 403, or the card shows "Forbidden" | The service account is not invited for this app yet, or the invite has not spread (it can take hours). If it still fails more than a day later, the view-only permission is probably not enough: give it **Release apps to testing tracks** in Play Console (write rights on the testing tracks; keep the key only in n8n). Also check that the credential has the `androidpublisher` scope, not the Crashlytics one. |
+| The Google Play test call shows HTTP 404, or the card shows that the package was not found | The package name is wrong, or the app is in another developer account than the invite. |
+| The Google Play test call shows HTTP 401, or the wizard gets no Google token | The key is wrong or was deleted. Create a new JSON key for the service account. |
+| `npm run deploy` says `config value missing: credentials.googlePlay` | `config.json` has no `page.panels`, so all panels are on. Run `npm run setup`, or set `page.panels` without `googleplay`. |
 | The wizard says Docker has no permission (Linux) | Run `sudo usermod -aG docker $USER`, sign out and sign in again. |
 | The wizard says n8n did not start in 3 minutes | Read the log lines that it shows, or run `docker compose logs n8n`. |
 | `npm run setup` says n8n does not accept the key | The key was deleted or has expired. Create a new one in **Settings → n8n API**. |

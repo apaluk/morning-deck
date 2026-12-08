@@ -4,6 +4,7 @@ import http from 'node:http';
 import { mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { createSetupApp, fieldProblems } from '../scripts/setup-ui.mjs';
 import { PANELS, buildWorkflow } from '../scripts/build.mjs';
 import { ROOT, exampleConfig } from './harness.mjs';
@@ -53,7 +54,7 @@ test('every panel has setup fields, and the example config is valid for them', a
     const { setup } = panel;
     assert.ok(setup, `${name} has a setup block`);
     assert.ok(panel.credentials[setup.credential.key], `${name}: the credential key is in credentials`);
-    const hooks = await import(join(ROOT, 'panels', name, 'setup.mjs'));
+    const hooks = await import(pathToFileURL(join(ROOT, 'panels', name, 'setup.mjs')).href);
     assert.equal(typeof hooks.credentialData, 'function', `${name} exports credentialData`);
     assert.equal(!!setup.lookup, typeof hooks.lookup === 'function', `${name}: a lookup button needs lookup()`);
     assert.equal(!!setup.link, typeof hooks.fromLink === 'function', `${name}: a link field needs fromLink()`);
@@ -77,8 +78,8 @@ test('field problems: empty, type, pattern and rows', () => {
 test('state: enabled panels first, in the page order; problems for a panel without settings', async () => {
   const { call } = setup({ config: { ...base, page: { ...base.page, panels: ['incidents', 'prs'] } } });
   const s = await call('GET /api/state');
-  assert.deepEqual(s.panels.map((p) => p.name), ['incidents', 'prs', 'crashlytics', 'honeycomb', 'sprint']);
-  assert.deepEqual(s.panels.map((p) => p.enabled), [true, true, false, false, false]);
+  assert.deepEqual(s.panels.map((p) => p.name), ['incidents', 'prs', 'crashlytics', 'googleplay', 'honeycomb', 'sprint']);
+  assert.deepEqual(s.panels.map((p) => p.enabled), [true, true, false, false, false, false]);
   assert.equal(s.n8n.ok && s.n8n.keyOk && s.database, true);
   assert.equal(s.n8n.workflow, null);
   // the Grafana login: the state says only that there is a password; the password comes from its own request
@@ -265,7 +266,7 @@ test('a workflow with the same webhook address: no second workflow is created; t
 });
 
 test('a folder without config.json: the settings and credentials come back from the deployed workflow', async () => {
-  const full = { ...exampleConfig, credentials: { azureDevOps: { name: 'ADO', id: 'a1' }, google: { name: 'G', id: 'g1' }, jira: { name: 'J', id: 'j1' }, honeycomb: { name: 'HC', id: 'h1' }, postgres: { name: 'DB', id: 'db1' } } };
+  const full = { ...exampleConfig, credentials: { azureDevOps: { name: 'ADO', id: 'a1' }, google: { name: 'G', id: 'g1' }, jira: { name: 'J', id: 'j1' }, honeycomb: { name: 'HC', id: 'h1' }, postgres: { name: 'DB', id: 'db1' }, googlePlay: { name: 'GP', id: 'gp1' } } };
   const n8n = fakeN8n({ workflows: { live: { ...buildWorkflow(full), active: true }, empty: { name: 'x', nodes: [] } } });
   const { call, read, envFile } = setup({ n8n });
   const before = await call('GET /api/state');
@@ -284,7 +285,7 @@ test('a folder without config.json: the settings and credentials come back from 
 });
 
 test('import adds only what config.json does not have', async () => {
-  const full = { ...exampleConfig, credentials: { azureDevOps: { name: 'ADO', id: 'a1' }, google: { name: 'G', id: 'g1' }, jira: { name: 'J', id: 'j1' }, honeycomb: { name: 'HC', id: 'h1' }, postgres: { name: 'DB', id: 'db1' } } };
+  const full = { ...exampleConfig, credentials: { azureDevOps: { name: 'ADO', id: 'a1' }, google: { name: 'G', id: 'g1' }, jira: { name: 'J', id: 'j1' }, honeycomb: { name: 'HC', id: 'h1' }, postgres: { name: 'DB', id: 'db1' }, googlePlay: { name: 'GP', id: 'gp1' } } };
   const n8n = fakeN8n({ workflows: { live: buildWorkflow(full) } });
   const mine = { ...base, prs: { me: 'mine@example.com', repos: [] }, credentials: { postgres: { name: 'Mine', id: 'm1' } } };
   const { call, read } = setup({ config: mine, n8n });

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { buildWorkflow } from '../scripts/build.mjs';
 import { exampleConfig, runAll } from './harness.mjs';
 
@@ -27,7 +27,7 @@ test('webhook paths, schedule and credentials come from the config', () => {
 });
 
 test('credential names are not injected into Code nodes', () => {
-  const config = { ...exampleConfig, credentials: { azureDevOps: 'SECRET-NAME-1', google: 'SECRET-NAME-2', jira: 'SECRET-NAME-3', postgres: 'SECRET-NAME-4', honeycomb: 'SECRET-NAME-5' } };
+  const config = { ...exampleConfig, credentials: { azureDevOps: 'SECRET-NAME-1', google: 'SECRET-NAME-2', jira: 'SECRET-NAME-3', postgres: 'SECRET-NAME-4', honeycomb: 'SECRET-NAME-5', googlePlay: 'SECRET-NAME-6' } };
   const code = buildWorkflow(config).nodes.filter((n) => n.parameters?.jsCode).map((n) => n.parameters.jsCode).join('\n');
   assert.ok(!code.includes('SECRET-NAME'));
 });
@@ -41,12 +41,13 @@ test('a credential given as { name, id } binds to that n8n credential', () => {
 
 const onlyPanels = (panels) => {
   const config = { ...exampleConfig, page: { ...exampleConfig.page, panels } };
-  for (const key of ['prs', 'crashlytics', 'incidents', 'honeycomb', 'sprint']) if (!panels.includes(key)) delete config[key];
+  for (const key of ['prs', 'crashlytics', 'incidents', 'googleplay', 'honeycomb', 'sprint']) if (!panels.includes(key)) delete config[key];
   return config;
 };
 const next = (wf, name) => wf.connections[name]?.main[0].map((c) => c.node) ?? [];
+const PLAY_NODES = ['Play config', 'Open Play edit', 'Get Play tracks', 'Close Play edit', 'Play snapshot', 'Store Play'];
 
-test('all panels: triggers → PRs → Crashlytics → Incidents → Honeycomb → Sprint → Load snapshots → Collect snapshots', () => {
+test('all panels: triggers → PRs → Crashlytics → Incidents → Google Play → Honeycomb → Sprint → Load snapshots → Collect snapshots', () => {
   const wf = buildWorkflow(exampleConfig);
   assert.deepEqual(next(wf, 'Every hour'), ['Config']);
   assert.deepEqual(next(wf, 'Refresh webhook'), ['Config']);
@@ -55,7 +56,13 @@ test('all panels: triggers → PRs → Crashlytics → Incidents → Honeycomb �
   assert.deepEqual(next(wf, 'Crashlytics snapshot'), ['Store Crashlytics']);
   assert.deepEqual(next(wf, 'Store Crashlytics'), ['Get incident queue']);
   assert.deepEqual(next(wf, 'Incidents snapshot'), ['Store incidents']);
-  assert.deepEqual(next(wf, 'Store incidents'), ['Honeycomb session']);
+  assert.deepEqual(next(wf, 'Store incidents'), ['Play config']);
+  assert.deepEqual(next(wf, 'Play config'), ['Open Play edit']);
+  assert.deepEqual(next(wf, 'Open Play edit'), ['Get Play tracks']);
+  assert.deepEqual(next(wf, 'Get Play tracks'), ['Close Play edit']);
+  assert.deepEqual(next(wf, 'Close Play edit'), ['Play snapshot']);
+  assert.deepEqual(next(wf, 'Play snapshot'), ['Store Play']);
+  assert.deepEqual(next(wf, 'Store Play'), ['Honeycomb session']);
   assert.deepEqual(next(wf, 'Honeycomb session'), ['Honeycomb calls']);
   assert.deepEqual(next(wf, 'Honeycomb calls'), ['Call Honeycomb']);
   assert.deepEqual(next(wf, 'Call Honeycomb'), ['Honeycomb snapshot']);
@@ -72,6 +79,65 @@ test('the workflow does not serve an HTML page: Grafana shows the data', () => {
   const wf = buildWorkflow(exampleConfig);
   assert.ok(!wf.nodes.some((n) => n.type === 'n8n-nodes-base.respondToWebhook'));
   for (const n of wf.nodes.filter((n) => n.type === 'n8n-nodes-base.webhook')) assert.equal(n.parameters.httpMethod, 'POST', n.name);
+});
+
+test('without googleplay: Store incidents → Load snapshots', () => {
+  const wf = buildWorkflow(onlyPanels(['prs', 'crashlytics', 'incidents']));
+  assert.deepEqual(next(wf, 'Store Crashlytics'), ['Get incident queue']);
+  assert.deepEqual(next(wf, 'Store incidents'), ['Load snapshots']);
+});
+
+test('the Play nodes use the googlePlay credential and the androidpublisher API', () => {
+  const wf = buildWorkflow(exampleConfig);
+  const base = 'https://androidpublisher.googleapis.com/androidpublisher/v3/applications/';
+  const byName = Object.fromEntries(wf.nodes.map((n) => [n.name, n]));
+  for (const name of PLAY_NODES) assert.ok(byName[name], `${name} exists`);
+  // GET is the n8n default, so Get Play tracks has no method parameter
+  const methods = { 'Open Play edit': 'POST', 'Get Play tracks': undefined, 'Close Play edit': 'DELETE' };
+  for (const [name, method] of Object.entries(methods)) {
+    const n = byName[name];
+    assert.equal(n.type, 'n8n-nodes-base.httpRequest', name);
+    assert.deepEqual(n.credentials, { googleApi: { name: exampleConfig.credentials.googlePlay } }, `${name} uses the googlePlay credential`);
+    assert.equal(n.parameters.authentication, 'predefinedCredentialType');
+    assert.equal(n.parameters.nodeCredentialType, 'googleApi');
+    assert.ok(n.parameters.url.replace(/^=/, '').startsWith(base), `${name} calls the androidpublisher API`);
+    assert.equal(n.parameters.method, method, `${name} method`);
+    assert.equal(n.onError, 'continueRegularOutput', `${name} does not stop the workflow`);
+  }
+  assert.ok(byName['Get Play tracks'].parameters.url.includes("$('Play config').item.json.packageName"));
+  assert.ok(byName['Get Play tracks'].parameters.url.endsWith('/edits/{{ $json.id }}/tracks'));
+  assert.equal(byName['Close Play edit'].alwaysOutputData, true, 'Close Play edit returns an empty body');
+  assert.equal(byName['Play config'].parameters.jsCode.includes('const CONFIG ='), true);
+  assert.ok(byName['Play snapshot'].parameters.jsCode.includes("$('Get Play tracks').all()"));
+  assert.ok(byName['Store Play'].parameters.query.includes("VALUES ('play',"));
+  assert.ok(wf.nodeGroups.some((g) => g.name === 'Google Play' && JSON.stringify(g.nodeNames) === JSON.stringify(PLAY_NODES)));
+  // the Crashlytics nodes keep their own credential
+  for (const n of wf.nodes.filter((n) => n.credentials?.googleApi && !PLAY_NODES.includes(n.name))) {
+    assert.deepEqual(n.credentials.googleApi, { name: exampleConfig.credentials.google }, n.name);
+  }
+});
+
+test('a panel that is not in page.panels has no Play nodes', () => {
+  const config = onlyPanels(['prs', 'crashlytics', 'incidents']);
+  assert.equal(config.googleplay, undefined, 'onlyPanels removes the googleplay config');
+  const wf = buildWorkflow(config);
+  const names = new Set(wf.nodes.map((n) => n.name));
+  for (const n of PLAY_NODES) assert.ok(!names.has(n), `${n} is removed`);
+  assert.ok(!(wf.nodeGroups ?? []).some((g) => g.name === 'Google Play'));
+  const only = buildWorkflow(onlyPanels(['googleplay']));
+  assert.deepEqual(next(only, 'Every hour'), ['Play config']);
+  assert.deepEqual(next(only, 'Store Play'), ['Load snapshots']);
+  const types = new Set(only.nodes.flatMap((n) => Object.keys(n.credentials ?? {})));
+  assert.deepEqual([...types].sort(), ['googleApi', 'postgres']);
+  const creds = new Set(only.nodes.flatMap((n) => Object.values(n.credentials ?? {}).map((c) => c.name)));
+  assert.deepEqual([...creds].sort(), [exampleConfig.credentials.googlePlay, exampleConfig.credentials.postgres].sort());
+});
+
+test('the example config enables googleplay, a Grafana-only panel with no page files', () => {
+  assert.ok(exampleConfig.page.panels.includes('googleplay'), 'the example config enables googleplay');
+  const panel = JSON.parse(readFileSync(new URL('../panels/googleplay/panel.json', import.meta.url), 'utf8'));
+  assert.equal(panel.cardId, undefined, 'no card on a page');
+  for (const file of ['card.html', 'panel.css', 'panel.js']) assert.ok(!existsSync(new URL(`../panels/googleplay/${file}`, import.meta.url)), file);
 });
 
 test('a panel that is not in page.panels has no nodes, credentials or config', () => {
@@ -122,7 +188,7 @@ test('Postgres queries: schema first, one parameter, no data in SQL text', () =>
   const schema = readFileSync(new URL('../db/schema.sql', import.meta.url), 'utf8').trim();
   assert.ok(!JSON.stringify(wf).includes('__SCHEMA__'));
   const pg = wf.nodes.filter((n) => n.type === 'n8n-nodes-base.postgres');
-  assert.deepEqual(pg.map((n) => n.name).sort(), ['Load snapshots', 'Store Crashlytics', 'Store PRs', 'Store honeycomb', 'Store incidents', 'Store sprint']);
+  assert.deepEqual(pg.map((n) => n.name).sort(), ['Load snapshots', 'Store Crashlytics', 'Store PRs', 'Store Play', 'Store honeycomb', 'Store incidents', 'Store sprint']);
   for (const n of pg) {
     const q = n.parameters.query;
     assert.ok(q.startsWith(schema), `${n.name} starts with the schema`);

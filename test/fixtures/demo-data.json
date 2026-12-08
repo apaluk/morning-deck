@@ -1036,5 +1036,115 @@
       }
     ],
     "errors": []
+  },
+  "play": {
+    "generatedAt": "2026-11-22T10:21:21.518Z",
+    "apps": [
+      {
+        "label": "Android PROD",
+        "packageName": "com.example.app",
+        "consoleUrl": "#",
+        "stalledDays": 3,
+        "tracks": [
+          {
+            "track": "internal",
+            "releases": [
+              {
+                "name": "3.5.0",
+                "versionCodes": [
+                  350
+                ],
+                "status": "completed",
+                "rolloutPct": 100
+              }
+            ]
+          },
+          {
+            "track": "closed",
+            "releases": [
+              {
+                "name": "3.5.0",
+                "versionCodes": [
+                  350
+                ],
+                "status": "completed",
+                "rolloutPct": 100
+              }
+            ]
+          },
+          {
+            "track": "production",
+            "releases": [
+              {
+                "name": "3.4.1",
+                "versionCodes": [
+                  341
+                ],
+                "status": "inProgress",
+                "rolloutPct": 20
+              },
+              {
+                "name": "3.4.0",
+                "versionCodes": [
+                  340
+                ],
+                "status": "completed",
+                "rolloutPct": 100
+              }
+            ]
+          }
+        ],
+        "errors": []
+      },
+      {
+        "label": "Android BETA",
+        "packageName": "com.example.app.beta",
+        "consoleUrl": "#",
+        "stalledDays": 3,
+        "tracks": [
+          {
+            "track": "internal",
+            "releases": [
+              {
+                "name": null,
+                "versionCodes": [
+                  352
+                ],
+                "status": "draft",
+                "rolloutPct": null
+              }
+            ]
+          },
+          {
+            "track": "closed",
+            "releases": [
+              {
+                "name": "3.5.1",
+                "versionCodes": [
+                  351
+                ],
+                "status": "halted",
+                "rolloutPct": 50
+              }
+            ]
+          },
+          {
+            "track": "production",
+            "releases": [
+              {
+                "name": "3.4.0",
+                "versionCodes": [
+                  340
+                ],
+                "status": "completed",
+                "rolloutPct": 100
+              }
+            ]
+          }
+        ],
+        "errors": []
+      }
+    ],
+    "errors": []
   }
 }
