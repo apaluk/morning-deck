@@ -33,11 +33,23 @@ export default async function setup(ctx, { previous, defaults, credentials }) {
     },
   });
 
-  if (!auth && (await yes('The credential is saved in n8n and cannot be read. Look up the field IDs with your API token now? (The token is not saved.)', true))) {
+  // The fields of the Jira site. With a new credential we have the token. A stored n8n credential cannot be read, so n8n
+  // makes the call itself (ctx.viaCredential). If that fails, the token can be typed (it is not saved), or the IDs.
+  let fields = [];
+  if (auth) {
+    fields = (await http(`${jiraUrl}/rest/api/3/field`, auth).catch(() => null)) ?? [];
+  } else if (ctx.viaCredential) {
+    try {
+      fields = await ctx.viaCredential({ type: 'jiraSoftwareCloudApi', ref, url: `${jiraUrl}/rest/api/3/field` });
+    } catch (e) {
+      say(`  n8n could not read the fields with this credential (${e.message}).`);
+    }
+  }
+  if (!fields.length && !auth && (await yes('Look up the field IDs with your API token instead? (The token is not saved.)', false))) {
     const email = await ask('Your Atlassian email');
     auth = { user: email, password: await secret('API token') };
+    fields = (await http(`${jiraUrl}/rest/api/3/field`, auth).catch(() => null)) ?? [];
   }
-  const fields = auth ? ((await http(`${jiraUrl}/rest/api/3/field`, auth).catch(() => null)) ?? []) : [];
   const pickField = async (label, matches, current) => {
     const found = fields.filter(matches);
     if (found.length === 1) { say(`  ${label}: ${found[0].name} (${found[0].id})`); return found[0].id; }

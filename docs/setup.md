@@ -63,7 +63,8 @@ queries on the setup page or in `config.json`.
 - The key of your Jira project, for example `ABC`, and optionally the components of your team.
 
 The wizard builds the JQL from these, for example `project = ABC AND sprint in openSprints() AND component in (…) ORDER BY Rank`,
-and lets you edit it. It finds the story points field and the sprint field. The stages and the platforms are found from the status
+and lets you edit it. It finds the story points field and the sprint field. With an existing n8n credential it does not
+need the token: n8n makes the call. The stages and the platforms are found from the status
 and component names (see [architecture](architecture.md#sprint)).
 
 ## The setup

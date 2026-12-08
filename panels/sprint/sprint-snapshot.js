@@ -61,7 +61,11 @@ function summarize(list) {
   };
 }
 
-const raw = res.issues ?? [];
+// A response without a list of issues is an error (Jira error body, timeout, HTML page), not an empty sprint.
+if (!errors.length && !Array.isArray(res.issues)) {
+  errors.push(res.errorMessages?.[0] ?? res.message ?? 'Jira did not return a list of issues.');
+}
+const raw = Array.isArray(res.issues) ? res.issues : [];
 const issues = raw.map((i) => {
   const f = i.fields ?? {};
   const sp = f[S.storyPointsField];

@@ -93,5 +93,10 @@ test('no tickets, truncation and request errors are reported, not thrown', () =>
   assert.equal(run([issue('A-1', 'To Do', 1)], exampleConfig, { isLast: false }).truncated, true);
   const { output } = runAll('panels/sprint/sprint-snapshot.js', { input: [{ error: { message: 'Unauthorized' } }] });
   assert.deepEqual(output[0].errors, ['Unauthorized']);
+  // a response without an issue list is an error too, not an empty sprint
+  for (const [body, message] of [[{}, 'Jira did not return a list of issues.'], [{ errorMessages: ['The JQL is invalid.'], errors: {} }, 'The JQL is invalid.'], [{ message: 'Gateway Timeout' }, 'Gateway Timeout']]) {
+    const r = runAll('panels/sprint/sprint-snapshot.js', { input: [body] }).output[0];
+    assert.deepEqual([r.total, r.errors], [0, [message]], JSON.stringify(body));
+  }
   assert.deepEqual(output[0].issues, []);
 });
