@@ -78,14 +78,13 @@ Do not use the Google credential of the Crashlytics panel; create a new one. The
 scope (`cloud-platform`), and Google Play answers it with HTTP 403.
 
 After the deploy, run `docker compose run --rm grafana-init` once: it applies the schema (with the log tables
-`play_release_log` and `play_rollout_log`) and the views (with `grafana_play_process`), so the Grafana cards and the
-*Release process* strip get the Google Play data, and the brief uses the new views. Do it again after each update
+`play_release_log` and `play_rollout_log`) and the views (with `grafana_play_process`), so the Grafana card gets the Google Play data, and the brief uses the new views. Do it again after each update
 that changes `db/schema.sql` or `db/grafana.sql`.
 
 The release history starts at the deploy: the Play API gives no release date and no rollout history, so n8n logs when
 it first sees each release and each change of its status or rollout percent. The releases of the first run show
 "Tracked since <date>" (their real date is unknown); a release that comes out later shows "Released 2h ago" (accurate to
-the hourly run). The view `grafana_play_log` has the log. The *Release process* strip says "at least N
+the hourly run). The view `grafana_play_log` has the log. The view `grafana_play_process` says "at least N
 days" until the history is long enough, and its lead time needs a release that came out after the deploy (first seen
 on a test track, then on production).
 
@@ -180,7 +179,7 @@ The wizard writes these values. You can also edit them by hand. Start from `conf
 | `crashlytics.*` | Firebase project, apps, time window (`days`) and colour thresholds (`crashFreeMin`, `anrMax`, in %). |
 | `incidents.*` | Jira site, service desk key, queue ID and the "Time to resolution" SLA field ID. |
 | `googleplay.apps` | Apps for the Google Play card in Grafana: `label`, `packageName` (for example `com.example.app`) and the optional `console` link. Credential: `credentials.googlePlay`. |
-| `googleplay.stalledDays` | Days a production rollout may stay at the same percent before it is "stalled" (amber in the brief and the *Release process* strip). Default 3. |
+| `googleplay.stalledDays` | Days a production rollout may stay at the same percent before it is "stalled" (amber in the brief). Default 3. |
 | `honeycomb.mcpUrl`, `honeycomb.environment` | The MCP server of your region (`https://mcp.eu1.honeycomb.io/mcp` or `https://mcp.honeycomb.io/mcp`) and the environment slug. |
 | `honeycomb.slos` | Which SLOs to show: `tags` (all must match, for example `team:mobile`) and `nameContains` (one must be in the name). Empty lists show all SLOs. |
 | `honeycomb.queries` | Queries to run: `label`, `dataset` (slug), `window` (for example `24h`, `7d`) and `spec` (the Honeycomb query JSON; its time range is replaced by the window). |

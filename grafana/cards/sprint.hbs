@@ -2,11 +2,12 @@
 {{#with (first data)}}
 <div class="spr-h">
 <div class="spr-title"><b>{{sprint}}</b>{{#if end_text}}<span class="muted"> · {{days_left}} days left · ends {{end_text}}</span>{{/if}}</div>
-<div class="spr-chips" role="radiogroup" aria-label="Platform" data-current="{{platform}}">
+<div class="spr-chips" role="radiogroup" aria-label="Filter" data-current="{{platform}}">
 <span class="spr-chip" role="radio" tabindex="-1" aria-checked="false" data-value="all">All <i>{{all_tickets}}</i></span>
 <span class="spr-chip" role="radio" tabindex="-1" aria-checked="false" data-value="android">Android <i>{{android_tickets}}</i></span>
 <span class="spr-chip" role="radio" tabindex="-1" aria-checked="false" data-value="ios">iOS <i>{{ios_tickets}}</i></span>
 <span class="spr-chip" role="radio" tabindex="-1" aria-checked="false" data-value="bff">BFF <i>{{bff_tickets}}</i></span>
+<span class="spr-chip" role="radio" tabindex="-1" aria-checked="false" data-value="mine" title="Tickets assigned to me">Mine <i>{{mine_tickets}}</i></span>
 </div>
 </div>
 <div class="spr-stages">

@@ -34,9 +34,7 @@ const demo = JSON.parse(readFileSync(join(ROOT, 'test', 'fixtures', 'demo-data.j
 const allPanels = (d) => d.panels.flatMap((p) => [p, ...(p.panels ?? [])]);
 // The Google Play cards have no Grafana title: their title is the first text of the card
 const rolloutCard = (d = buildDashboard()) => allPanels(d).find((p) => p.options?.content?.startsWith('<div class="mdk play '));
-const latestCard = (d = buildDashboard()) => allPanels(d).find((p) => p.options?.content?.startsWith('<div class="mdk latest '));
-const processCard = (d = buildDashboard()) => allPanels(d).find((p) => p.options?.content?.startsWith('<div class="mdk proc '));
-const cardName = (p) => p.title || p.options?.content?.match(/class="(?:pl-title|lt-label|rp-title|inc-title)[^"]*">([^<{]+)</)?.[1] || '';
+const cardName = (p) => p.title || p.options?.content?.match(/class="(?:pl-title|inc-title)[^"]*">([^<{]+)</)?.[1] || '';
 const queries = () => [
   ...allPanels(buildDashboard()).filter((p) => p.targets).map((p) => [cardName(p) || p.fieldConfig.defaults.displayName || `panel ${p.id}`, p.targets[0].rawSql]),
   ...buildDashboard().templating.list.filter((v) => v.type === 'query').map((v) => [`variable ${v.name}`, v.query]),
@@ -67,9 +65,9 @@ test('the dashboard: the brief on the left, the sections on the right, no rows, 
   assert.match(top[0].options.afterRender, /context\.grafana\?\.refresh/);
   assert.equal(brief.h, Math.max(...top.map((p) => p.gridPos.y + p.gridPos.h)), 'the brief is as high as the right side');
   for (const p of top.slice(1)) assert.ok(p.gridPos.x >= brief.w, `${p.title} is right of the brief`);
-  // the Play cards have no Grafana title: their title is in the card (with the Play logo or the rocket), as in the mock-up
+  // the Play card has no Grafana title: its title is in the card (with the Play logo), as in the mock-up
   assert.deepEqual(top.map(cardName).filter(Boolean), ['Crashlytics · all versions', 'Crashlytics · latest release', 'Pull requests', '${pipelines_title}', 'Incidents',
-    'Release Rollout – Google Play', 'Latest Release', 'Release process', 'Honeycomb · SLOs', 'Honeycomb · queries', 'Sprint']);
+    'Release Rollout – Google Play', 'Sprint', 'Honeycomb · SLOs', 'Honeycomb · queries']);
   // the range chooser is the first card of the right column, as wide as the column, above the Crashlytics cards
   const chooser = top[1];
   assert.equal(chooser.title, '');
@@ -91,35 +89,27 @@ test('the dashboard: the brief on the left, the sections on the right, no rows, 
   // pull requests, pipelines and incidents share the next line; the PR card opens its own panel view with the tables
   const [prs, pipes, sla] = top.slice(4);
   assert.deepEqual([prs.gridPos.x, prs.gridPos.y], [brief.w, crashY + crash[0].gridPos.h]);
-  // the Google Play cards: Release Rollout and the Latest Release tile side by side, under pull requests and incidents,
-  // together as wide as the right column, inside the screen part
+  // Google Play Release Rollout and Sprint share the line under pull requests and incidents, half each (1 to 1)
   const playY = sla.gridPos.y + sla.gridPos.h;
-  assert.deepEqual(rolloutCard(d).gridPos, { x: brief.w, y: playY, w: 12, h: 5 });
-  assert.deepEqual(latestCard(d).gridPos, { x: brief.w + 12, y: playY, w: 24 - brief.w - 12, h: 5 });
-  assert.deepEqual(rolloutCard(d).gridPos, { x: 6, y: 13, w: 12, h: 5 });
-  assert.deepEqual(latestCard(d).gridPos, { x: 18, y: 13, w: 6, h: 5 });
-  // the Release process strip: under the rollout card and the tile, as wide as the right column, 3 rows high
-  assert.deepEqual(processCard(d).gridPos, { x: brief.w, y: playY + 5, w: 24 - brief.w, h: 3 });
-  assert.deepEqual(processCard(d).gridPos, { x: 6, y: 18, w: 18, h: 3 });
-  assert.equal(top.length, 13, 'the brief, the chooser, 2 crash cards, pull requests, pipelines, incidents, the 2 Play cards, the strip, 2 Honeycomb cards and the sprint');
-  for (const c of [rolloutCard(d), latestCard(d), processCard(d)]) assert.ok(c.gridPos.y + c.gridPos.h <= brief.h, 'the Play cards are in the screen part');
-  // Honeycomb: the SLOs and the queries share the line under the Release process strip
-  const [slos, hcQueries, sprint] = top.slice(10);
-  const strip = processCard(d).gridPos;
-  assert.deepEqual([slos.gridPos.x, hcQueries.gridPos.x, slos.gridPos.y], [brief.w, brief.w + (24 - brief.w) / 2, strip.y + strip.h]);
-  assert.equal(slos.gridPos.y + slos.gridPos.h, brief.h - sprint.gridPos.h, 'the Honeycomb cards are above the Sprint card');
-  // the sprint card is under them, as wide as the right side, and ends with the screen part
-  assert.deepEqual([sprint.gridPos.x, sprint.gridPos.y, sprint.gridPos.w], [brief.w, slos.gridPos.y + slos.gridPos.h, 24 - brief.w]);
-  assert.equal(sprint.gridPos.y + sprint.gridPos.h, brief.h, 'the sprint card ends at the bottom of the screen part');
-  assert.equal(brief.h, 32, 'the screen part: 1 + 7 + 5 + 5 (Play) + 3 (strip) + 5 (Honeycomb) + 6 (Sprint)');
+  const halfW = (24 - brief.w) / 2;
+  const [, sprint, slos, hcQueries] = top.slice(7);
+  assert.deepEqual(rolloutCard(d).gridPos, { x: brief.w, y: playY, w: halfW, h: 6 });
+  assert.deepEqual(sprint.gridPos, { x: brief.w + halfW, y: playY, w: halfW, h: 6 });
+  assert.deepEqual(rolloutCard(d).gridPos, { x: 6, y: 13, w: 9, h: 6 });
+  assert.equal(top.length, 11, 'the brief, the chooser, 2 crash cards, pull requests, pipelines, incidents, the Play card, the sprint and 2 Honeycomb cards');
+  // Honeycomb: the SLOs and the queries share the last line, under Google Play and Sprint, and end with the screen part
+  assert.deepEqual([slos.gridPos.x, hcQueries.gridPos.x, slos.gridPos.y, hcQueries.gridPos.y], [brief.w, brief.w + halfW, playY + 6, playY + 6]);
+  assert.equal(slos.gridPos.y + slos.gridPos.h, brief.h, 'the Honeycomb cards end at the bottom of the screen part');
+  assert.equal(brief.h, 24, 'the screen part: 1 + 7 + 5 + 6 (Play and Sprint) + 5 (Honeycomb)');
   assert.equal(sprint.targets[0].rawSql.includes("platform = '${platform}'"), true, 'the card follows the variable');
   assert.match(sprint.options.afterRender, /'var-platform'/);
-  assert.deepEqual([...sprint.options.content.matchAll(/data-value="(\w+)"/g)].map((m) => m[1]), ['all', 'android', 'ios', 'bff'], 'the chips are the variable values');
+  assert.deepEqual([...sprint.options.content.matchAll(/data-value="(\w+)"/g)].map((m) => m[1]), ['all', 'android', 'ios', 'bff', 'mine'], 'the chips are the variable values');
+  assert.match(sprint.options.content, /data-value="mine"[^>]*>Mine <i>\{\{mine_tickets\}\}<\/i>/, 'the Mine chip has its count');
+  assert.match(sprint.targets[0].rawSql, /WHERE platform = 'mine'\) AS mine_tickets/);
   assert.match(slos.targets[0].rawSql, /FROM grafana_honeycomb_slos ORDER BY rank/);
   assert.match(hcQueries.targets[0].rawSql, /FROM grafana_honeycomb_queries q ORDER BY q\.rank/);
   // pipelines: right of the PR card; ring, chips, run list
   // pull requests and pipelines are the same width (half of the half, rounded up); the incidents take the rest of the row
-  const halfW = (24 - brief.w) / 2;
   assert.deepEqual([prs.gridPos.w, pipes.gridPos.x, pipes.gridPos.y, pipes.gridPos.w], [Math.ceil(halfW / 2), brief.w + prs.gridPos.w, prs.gridPos.y, prs.gridPos.w]);
   assert.deepEqual([sla.gridPos.x, sla.gridPos.x + sla.gridPos.w, sla.gridPos.y], [pipes.gridPos.x + pipes.gridPos.w, 24, prs.gridPos.y]);
   assert.match(pipes.options.content, /class="ring"[^>]*data-runs="\{\{ring\}\}"/);
@@ -272,7 +262,7 @@ test('the range variable and the range chooser card', () => {
 test('the platform variable', () => {
   const platform = buildDashboard().templating.list.find((x) => x.name === 'platform');
   assert.deepEqual([platform.type, platform.hide, platform.multi, platform.current.value], ['custom', 2, false, 'all'], 'hidden, with All as the default');
-  assert.equal(platform.query, 'All : all, Android : android, iOS : ios, BFF : bff');
+  assert.equal(platform.query, 'All : all, Android : android, iOS : ios, BFF : bff, Mine : mine');
   assert.deepEqual(platform.options.filter((o) => o.selected).map((o) => o.value), ['all']);
 });
 
@@ -327,8 +317,6 @@ const playHelpers = () => cardHelpers(rolloutCard().options.helpers);
 test('the Google Play card: the query, the track order, the empty card and the template', () => {
   const c = rolloutCard();
   const q = c.targets[0].rawSql;
-  assert.equal(allPanels(buildDashboard()).filter((p) => p.targets?.[0]?.rawSql === q).length, 2, 'the Release Rollout card and the Latest Release tile share one query');
-  assert.equal(latestCard().targets[0].rawSql, q);
   assert.match(q, /SELECT app, track, version_name, version_codes, version_code, status, rollout_pct, console_url, seen_ms, baseline, message\b/);
   assert.match(q, /round\(extract\(epoch FROM first_seen\) \* 1000\) AS seen_ms, baseline/);
   assert.match(q, /FROM grafana_play_releases/);
@@ -345,7 +333,7 @@ test('the Google Play card: the query, the track order, the empty card and the t
     assert.match(t, /<span class="pl-title one">Release Rollout – Google Play<\/span>/);
   }
   assert.match(c.options.defaultContent, /No Google Play data yet\./);
-  assert.match(c.options.content, /\{\{#with \(playHead data\)\}\}[^]*\{\{#if url\}\}<a class="pl-link" href="\{\{url\}\}"[^>]*>View in Play Console →<\/a>\{\{\/if\}\}/);
+  assert.match(c.options.content, /\{\{#with \(playHead data\)\}\}[^]*\{\{#if url\}\}<a class="pl-link" href="\{\{url\}\}"[^>]*>Play Console ↗<\/a>\{\{\/if\}\}/);
   assert.match(c.options.content, /\{\{#each \(playApps data\)\}\}/);
   // the band: version, pill, caption on the left; the 4 steps on the right
   assert.match(c.options.content, /class="pl-ver one" title="\{\{codes\}\}">\{\{version\}\}<[^]*class="pl-pill \{\{tone\}\}">\{\{pill\}\}<[^]*class="pl-cap one">\{\{caption\}\}</);
@@ -357,23 +345,6 @@ test('the Google Play card: the query, the track order, the empty card and the t
   }
   assert.doesNotMatch(c.options.styles, /@import|url\(/, 'no external fonts or images');
   for (const cls of ['.mdk.play', '.pl-step', '.pl-pill.good', '.pl-pill.warn', '.pl-pill.bad', '.mdk.light { --on-tone', '.mdk.dark { --on-tone']) assert.ok(c.options.styles.includes(cls), cls);
-});
-
-test('the Latest Release tile: a rocket, the stable release of each app, the time and the console link', () => {
-  const t = latestCard();
-  assert.equal(t.title, '');
-  for (const x of [t.options.content, t.options.defaultContent]) {
-    assert.match(x, /^<div class="mdk latest \{\{mode\}\}"><svg class="lt-ico" viewBox="0 0 24 24" aria-hidden="true">(<path [^>]*\/>)+<\/svg>/, 'an inline SVG rocket');
-    assert.match(x, /<div class="lt-label one">Latest Release<\/div>/);
-    assert.doesNotMatch(x, /\{\{(rollout_pct|version_name|version_codes|version_code|status|seen_ms|baseline|pct)\}\}/);
-    assert.doesNotMatch(x, /<img|<link|<script|https?:\/\//, 'inline SVG only, no external images, fonts or scripts');
-  }
-  assert.match(t.options.defaultContent, /No Google Play data yet\./);
-  // one entry per app with a release (the app name only with several apps), else a short text; the link at the bottom
-  assert.match(t.options.content, /\{\{#with \(playHead data\)\}\}\{\{#if anyRelease\}\}\{\{#each \(playApps @root\.data\)\}\}\{\{#if hasRelease\}\}<div class="lt-app\{\{#if many\}\} many\{\{\/if\}\}">\{\{#if many\}\}<div class="lt-name one">/);
-  assert.match(t.options.content, /<div class="lt-ver one \{\{tile\.tone\}\}" title="\{\{tile\.codes\}\}">\{\{tile\.text\}\}<\/div><div class="lt-when one">\{\{tile\.caption\}\}<\/div>/);
-  assert.match(t.options.content, /\{\{else\}\}<div class="lt-when">No release yet\.<\/div>\{\{\/if\}\}\{\{#if url\}\}<a class="lt-link" href="\{\{url\}\}"[^>]*>View in Play Console →<\/a>\{\{\/if\}\}\{\{\/with\}\}/);
-  for (const cls of ['.mdk.latest', '.lt-ico', '.lt-ver', '.lt-when', '.lt-link']) assert.ok(t.options.styles.includes(cls), cls);
 });
 
 test('the Google Play helper: stable and in rollout (a staged rollout on production)', () => {
@@ -502,93 +473,6 @@ test('the Google Play helper: one band per app, errors as red lines, the console
   assert.equal(playHead([rel('One', 'production', '1.0.0', 100, 'completed', 100)]).url, '#');
   assert.equal(playApps([rel('One', 'production', '1.0.0', 100, 'completed', 100)])[0].many, false, 'one app: no app name');
   assert.deepEqual(playHead([]), { url: '', many: false, anyRelease: false });
-});
-
-test('the Release process strip: the query, the template and the empty card', () => {
-  const c = processCard();
-  const q = c.targets[0].rawSql;
-  assert.match(q, /FROM grafana_play_process\b/);
-  assert.equal(c.title, '', 'the title is in the card, as on the other Play cards');
-  for (const t of [c.options.content, c.options.defaultContent]) {
-    assert.match(t, /^<div class="mdk proc \{\{mode\}\}">/);
-    assert.match(t, /<span class="rp-title one">Release process<\/span>/);
-    // only the prepared texts of the helper; `pct` is a helper of its own, so a field of that name would call it
-    assert.doesNotMatch(t, /\{\{(lead_ms|median_ms|release_days|release_ms|rollout_pct|rollout_days|rollout_status|pct)\}\}/);
-    assert.doesNotMatch(t, /\{\{[^}]*\bpct\b[^}]*\}\}/, 'no template field called pct');
-    assert.doesNotMatch(t, /<img|<link|<script|https?:\/\//, 'inline SVG only, no external images, fonts or scripts');
-  }
-  assert.match(c.options.defaultContent, /No Google Play data yet\./);
-  assert.match(c.options.content, /\{\{#each \(playProcess data\)\}\}/);
-  // three cells: lead time, since the last production release, rollout; each with its icon, label, value and caption
-  for (const [cell, label] of [['lead', 'Lead time'], ['since', 'Since last production release'], ['rollout', 'Rollout']]) {
-    assert.ok(c.options.content.includes(`<div class="rp-cell {{${cell}.tone}}"`), cell);
-    assert.ok(c.options.content.includes(`<div class="rp-lbl one">${label}</div>`), label);
-    assert.ok(c.options.content.includes(`{{${cell}.value}}`) && c.options.content.includes(`{{${cell}.cap}}`), cell);
-  }
-  assert.equal(c.options.content.match(/<svg class="rp-ico"/g).length, 3, 'one inline SVG icon per cell');
-  for (const cls of ['.mdk.proc', '.rp-cell', '.rp-cell.warn', '.rp-cell.bad', '.rp-cell.none', '.rp-val']) assert.ok(c.options.styles.includes(cls), cls);
-});
-
-const D = 24 * H;
-// A row of the strip query
-const proc = (extra = {}) => ({
-  app: 'Demo', many: false, console_url: '#', lead_ms: 2 * D, median_ms: 3.5 * D, lead_n: 5,
-  release_version: '2.8.1', release_ms: Date.now() - 12 * D, release_baseline: false, release_days: 12,
-  rollout_version: '2.9.0', rollout_pct: 20, rollout_status: 'inProgress', rollout_days: 1, rollout_baseline: false, stalled: false, stalled_days_limit: 3,
-  ...extra,
-});
-const procTexts = (apps) => apps.flatMap((a) => [a.app, ...['lead', 'since', 'rollout'].flatMap((k) => [a[k].tone, a[k].pre, a[k].value, a[k].cap])]);
-
-test('the Release process helper: lead time, days since the last production release and the rollout state', () => {
-  const { playProcess } = cardHelpers(processCard().options.helpers);
-  const one = (extra) => playProcess([proc(extra)])[0];
-  const cell = (c) => [c.tone, c.pre, c.value, c.cap];
-  // normal: a rollout in progress, not stalled
-  let a = one({});
-  assert.deepEqual(cell(a.lead), ['ok', '', '2 d', 'median of last 5: 3.5 d']);
-  assert.equal(cell(a.since)[2], '12 days');
-  assert.match(a.since.cap, /^2\.8\.1 · released \d{1,2} [A-Z][a-z]{2}/);
-  assert.deepEqual(cell(a.rollout), ['ok', '', '2.9.0 at 20%', 'for 1 d']);
-  // stalled: amber, with the limit
-  a = one({ rollout_days: 6, stalled: true });
-  assert.deepEqual(cell(a.rollout), ['warn', '', '2.9.0 at 20%', 'for 6 d · stalled (limit 3 d)']);
-  // halted: red
-  a = one({ rollout_status: 'halted', rollout_days: 2, stalled: false });
-  assert.deepEqual(cell(a.rollout), ['bad', '', '2.9.0 at 20%', 'halted for 2 d']);
-  // no rollout: grey
-  a = one({ rollout_version: null, rollout_pct: null, rollout_status: null, rollout_days: null, rollout_baseline: null });
-  assert.deepEqual(cell(a.rollout), ['none', '', 'No rollout in progress', '']);
-  // baseline: only "at least" (tracked since the first run)
-  const seen = new Date(new Date().getFullYear(), 11, 8, 9).getTime();
-  a = one({ release_baseline: 't', release_ms: seen, release_days: 12, rollout_baseline: true, rollout_days: 4, stalled: true });
-  assert.deepEqual(cell(a.since), ['ok', 'at least', '12 days', 'tracked since 8 Dec']);
-  assert.deepEqual(cell(a.rollout), ['warn', '', '2.9.0 at 20%', 'for at least 4 d · stalled (limit 3 d)']);
-  a = one({ release_baseline: true, release_ms: seen, release_days: 0 });
-  assert.deepEqual(cell(a.since), ['ok', '', '2.8.1', 'live · tracked since 8 Dec'], 'tracked since today: the age is unknown, so the version is shown');
-  a = one({ release_baseline: true, release_ms: seen, release_days: 0, release_version: null });
-  assert.deepEqual(cell(a.since), ['none', '', '–', 'tracked since 8 Dec'], 'no version either: nothing to show');
-  // missing lead time, single release (no median), short times
-  a = one({ lead_ms: null, median_ms: null, lead_n: 0 });
-  assert.deepEqual(cell(a.lead), ['none', '', '–', 'Needs 2 releases seen on a track']);
-  a = one({ lead_ms: 5 * H, median_ms: null, lead_n: 1 });
-  assert.deepEqual(cell(a.lead), ['ok', '', '5 h', 'median – (1 release)']);
-  a = one({ lead_ms: 20 * 60000, median_ms: 30 * H, lead_n: 2, release_days: 1, rollout_days: 0 });
-  assert.deepEqual([a.lead.value, a.lead.cap, a.since.value, a.rollout.cap], ['< 1 h', 'median of last 2: 30 h', '1 day', 'since today'], 'the runs are hourly: no minutes');
-  a = one({ release_days: 0, rollout_status: 'halted', rollout_days: 0 });
-  assert.deepEqual([a.since.value, a.rollout.cap], ['today', 'halted today']);
-  // no stable production release, a rollout without a percent
-  a = one({ release_version: null, release_ms: null, release_days: null, release_baseline: null, rollout_pct: null });
-  assert.deepEqual(cell(a.since), ['none', '', '–', 'No stable production release']);
-  assert.equal(a.rollout.value, '2.9.0');
-  // nothing at all (an app with errors): no null, NaN or undefined
-  const empty = playProcess([{ app: 'Broken', many: true, lead_ms: null, median_ms: null, lead_n: 0, release_version: null, release_ms: null, release_baseline: null, release_days: null,
-    rollout_version: null, rollout_pct: null, rollout_status: null, rollout_days: null, rollout_baseline: null, stalled: false, stalled_days_limit: 3 }, proc({ app: undefined })]);
-  assert.deepEqual(empty.map((x) => [x.app, x.many]), [['Broken', true], ['App', true]]);
-  for (const text of procTexts(empty)) {
-    assert.equal(typeof text, 'string');
-    assert.doesNotMatch(text, /null|NaN|undefined/);
-  }
-  assert.deepEqual(playProcess(undefined), []);
 });
 
 test('the health banner: a verdict over all brief items, a reason, and Healthy on the empty brief', () => {
@@ -728,7 +612,7 @@ test('every dashboard query runs as grafana_ro, and grafana_ro cannot write', { 
   assert.equal(counts('select count(*) from grafana_sprint'), '15');
   assert.equal(counts("select string_agg(stage || ':' || n, ',' order by o) from (select stage, min(stage_order) o, count(*) n from grafana_sprint group by stage) q"), 'open:4,progress:3,review:4,test:1,done:3');
   assert.equal(counts("select count(*) from grafana_sprint where is_android and is_ios"), '1', 'a ticket of 2 platforms is in both filters');
-  assert.equal(counts("select string_agg(platform || ':' || tickets || '/' || sp_planned || '/' || sp_done, ',' order by platform) from grafana_sprint_summary"), 'all:15/41/5,android:6/18/2,bff:3/8/2,ios:6/16/1');
+  assert.equal(counts("select string_agg(platform || ':' || tickets || '/' || sp_planned || '/' || sp_done, ',' order by platform) from grafana_sprint_summary"), 'all:15/41/5,android:6/18/2,bff:3/8/2,ios:6/16/1,mine:3/8/0');
   const sprintCard = (platform) => JSON.parse(counts(`select row_to_json(q) from (${buildDashboard().panels.find((p) => p.title === 'Sprint').targets[0].rawSql.replaceAll('${platform}', platform)}) q`));
   const all = sprintCard('all');
   assert.deepEqual([all.sprint, all.tickets, all.sp_planned, all.sp_done, all.sp_in_progress, all.sp_open, all.done_pct, all.progress_pct, all.unestimated], ['Sprint 25', 15, 41, 5, 30, 6, 12, 73, 1]);
@@ -810,7 +694,7 @@ test('every dashboard query runs as grafana_ro, and grafana_ro cannot write', { 
     { track: 'production', releases: [{ name: '1.9.0', versionCodes: [190], status: 'inProgress', rolloutPct: 0.5 }] },
   ] }] }));
   assert.ok(fullBrief().some((r) => r[1] === 'Rolling out 1.9.0 at 0.5%'), 'the brief shows 0.5%');
-  // a stalled rollout (5 days at 20%, limit 3) and a release halted 4 days ago: the brief and the Release process strip
+  // a stalled rollout (5 days at 20%, limit 3) and a release halted 4 days ago: the brief
   const daysAgo = (d) => new Date(Date.now() - d * 86400000 - 3600000).toISOString();
   const stall = (generatedAt, tracks) => sql(withData(store['Store Play'], { generatedAt, errors: [], apps: [{ label: 'Stall', packageName: 'com.example.stall', consoleUrl: 'https://example.com/stall', stalledDays: 3, errors: [], tracks }] }));
   const stable = { name: '1.0.0', versionCodes: [100], status: 'completed', rolloutPct: 100 };
@@ -824,11 +708,6 @@ test('every dashboard query runs as grafana_ro, and grafana_ro cannot write', { 
     ['⏸', 'Rollout halted: Stall closed 1.2.0', '30% · halted for 4 days · Google Play', 'https://example.com/stall', 'bad'],
     ['⏳', 'Rollout stalled: Stall 1.1.0 at 20%', '5 days at 20% · Google Play', 'https://example.com/stall', 'warn'],
   ], 'the halted release says for how long; the stalled rollout replaces its "Rolling out" item');
-  const procSql = processCard().targets[0].rawSql;
-  const procRows = () => JSON.parse(sql(`select json_agg(row_to_json(q)) from (${procSql}) q`, 'grafana_ro'));
-  const [stalled] = helpers.playProcess(procRows());
-  assert.deepEqual([stalled.app, stalled.lead.value, stalled.since.pre, stalled.since.value, stalled.rollout.tone, stalled.rollout.value, stalled.rollout.cap],
-    ['Stall', '< 1 h', 'at least', '10 days', 'warn', '1.1.0 at 20%', 'for 5 d · stalled (limit 3 d)'], '1.1.0 went straight to production: lead time 0');
   // the health banner: the verdict, the reason and the count of the items that need attention, over all items
   const verdict = (limit) => sql(brief().replace(/LIMIT \d+$/, `LIMIT ${limit}`), 'grafana_ro').split('\n').map((l) => l.split('|').slice(5));
   // (6 bad and 7 warn items: the SLA, Android CI, the build, the broken repo, the halt, the SLO burn alert; iOS CI, ANR,

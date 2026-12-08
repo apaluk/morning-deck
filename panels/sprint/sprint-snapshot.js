@@ -2,7 +2,8 @@
 // The Store sprint node saves it in Postgres.
 //   stage    = open | progress | review | test | done, from the status (see stageOf)
 //   platform = android | ios | bff, from the components, the labels or the "Android - " style prefix of the summary
-//   summary  = the numbers of each filter (all, android, ios, bff): tickets and story points (SP) of each stage.
+//   summary  = the numbers of each filter (all, android, ios, bff, mine): tickets and story points (SP) of each stage.
+//              mine = the tickets assigned to the owner of the Jira credential (Get sprint user), on all platforms.
 //              planned = all SP, done = SP in done, inProgress = SP in progress + review + test, open = SP in open.
 //              A ticket of 2 platforms counts in both filters, but once in `all`.
 const CONFIG = __CONFIG__;
@@ -10,7 +11,10 @@ const S = CONFIG.sprint;
 const JIRA = S.jiraUrl.replace(/\/$/, '');
 
 const res = $input.first().json;
-const errors = res.error ? [res.error.message ?? String(res.error)] : [];
+// The owner of the credential (/rest/api/3/myself). Without it, the Mine filter is empty.
+let me = {};
+try { me = $('Get sprint user').first().json ?? {}; } catch { me = {}; }
+const errors = [res, me].filter((x) => x.error).map((x) => x.error.message ?? String(x.error));
 
 const STAGES = ['open', 'progress', 'review', 'test', 'done'];
 const PLATFORMS = ['android', 'ios', 'bff'];
@@ -78,6 +82,7 @@ const issues = raw.map((i) => {
     stage: stageOf(f.status),
     sp: typeof sp === 'number' ? sp : null,
     assignee: f.assignee?.displayName ?? null,
+    mine: !!me.accountId && f.assignee?.accountId === me.accountId,
     platforms: platformsOf(f),
   };
 });
@@ -100,7 +105,10 @@ const sprintData = {
   url: JIRA + '/issues/?jql=' + encodeURIComponent(S.jql),
   total: issues.length,
   truncated: res.isLast === false,
-  summary: Object.fromEntries(['all', ...PLATFORMS].map((p) => [p, summarize(p === 'all' ? issues : issues.filter((i) => i.platforms.includes(p)))])),
+  summary: {
+    ...Object.fromEntries(['all', ...PLATFORMS].map((p) => [p, summarize(p === 'all' ? issues : issues.filter((i) => i.platforms.includes(p)))])),
+    mine: summarize(issues.filter((i) => i.mine)),
+  },
   issues,
   errors,
 };

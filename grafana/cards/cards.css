@@ -215,11 +215,11 @@
 .mdk .pl-top { display: flex; align-items: center; gap: 10px; min-width: 0; flex: none; }
 .mdk .pl-logo { width: 24px; height: 24px; flex: none; }
 .mdk .pl-title { font-size: 16px; font-weight: 700; min-width: 0; }
-.mdk .pl-link, .mdk .lt-link { flex: none; margin-left: auto; font-size: 12px; font-weight: 600; color: var(--link); white-space: nowrap; }
-.mdk .pl-link:hover, .mdk .lt-link:hover { color: var(--link); text-decoration: underline; }
+.mdk .pl-link { flex: none; margin-left: auto; font-size: 12px; font-weight: 600; color: var(--link); white-space: nowrap; }
+.mdk .pl-link:hover { color: var(--link); text-decoration: underline; }
 /* centred in the free height; with more apps than fit, the card scrolls (auto margins, not justify-content: they never
    push the first band over the header) */
-.mdk .pl-bands { display: flex; flex-direction: column; gap: 8px; flex: 1 0 auto; }
+.mdk .pl-bands { display: flex; flex-direction: column; gap: 8px; flex: 1 0 auto; padding-top: 12px; }
 .mdk .pl-bands > :first-child { margin-top: auto; } .mdk .pl-bands > :last-child { margin-bottom: auto; }
 .mdk .pl-band { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .mdk .pl-band.many + .pl-band.many { border-top: 1px solid var(--line); padding-top: 8px; }
@@ -250,54 +250,6 @@
 .mdk .pl-band.many .pl-step i { width: 12px; height: 12px; margin-bottom: 4px; } .mdk .pl-band.many .pl-step + .pl-step::before { top: 4px; height: 3px; }
 .mdk .pl-band.many .pl-step b, .mdk .pl-band.many .pl-step span { font-size: 12px; }
 .mdk .play-err { font-size: 12px; color: var(--bad-ink); overflow-wrap: anywhere; }
-/* Google Play, Latest Release: a small tile with a rocket, the stable production release of each app (100%), the time
-   and the console link */
-.mdk.latest { display: flex; gap: 14px; padding: 6px 10px 2px; overflow-y: auto; }
-.mdk .lt-ico { width: 30px; height: 30px; flex: none; color: var(--link); margin-top: 2px; }
-.mdk .lt-main { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
-.mdk .lt-label { font-size: 13px; color: var(--muted); font-weight: 500; }
-.mdk .lt-app { display: flex; flex-direction: column; min-width: 0; margin-bottom: 4px; }
-.mdk .lt-name { font-size: 11px; font-weight: 700; color: var(--muted); margin-top: 2px; }
-.mdk .lt-ver { font-size: 26px; font-weight: 700; line-height: 1.2; color: var(--text); }
-.mdk .lt-ver.warn { color: var(--warn-ink); } .mdk .lt-ver.bad { color: var(--bad-ink); }
-.mdk .lt-when { font-size: 13px; color: var(--muted); }
-.mdk .lt-link { margin-top: auto; align-self: flex-end; padding-top: 4px; }
-/* the parts keep their height (the tile scrolls when they do not fit); several apps: smaller versions */
-.mdk .lt-main > * { flex: none; }
-.mdk .lt-app.many { margin-bottom: 2px; } .mdk .lt-app.many .lt-ver { font-size: 19px; line-height: 1.15; } .mdk .lt-app.many .lt-when { font-size: 12px; }
-/* Google Play, Release process: a strip under the Play cards. The title on the left, then 3 cells per app (an icon, a
-   label, a value and a caption). The rollout cell is amber when stalled, red when halted, grey when there is none. */
-/* stretch and auto margins, not align-items: center: with more apps than fit, the strip scrolls and the first app is not cut */
-.mdk.proc { display: flex; align-items: stretch; gap: 16px; padding: 2px 8px; overflow-y: auto; }
-.mdk .rp-head { display: flex; align-items: center; gap: 10px; flex: none; width: 160px; align-self: center; }
-.mdk .rp-logo { width: 24px; height: 24px; flex: none; }
-.mdk .rp-head-t { display: flex; flex-direction: column; min-width: 0; }
-.mdk .rp-title { font-size: 16px; font-weight: 700; line-height: 1.2; }
-.mdk .rp-sub { font-size: 12px; color: var(--muted); }
-.mdk .rp-apps { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 0; margin: auto 0; }
-.mdk .rp-app { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-.mdk .rp-cell { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 8px 12px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); }
-.mdk .rp-ico { width: 34px; height: 34px; padding: 8px; flex: none; border-radius: 10px; background: var(--info-bg); color: var(--info); }
-.mdk .rp-txt { display: flex; flex-direction: column; min-width: 0; }
-.mdk .rp-lbl { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
-.mdk .rp-val { font-size: 20px; font-weight: 700; line-height: 1.2; letter-spacing: -0.01em; color: var(--text); }
-.mdk .rp-val small { font-size: 12px; font-weight: 600; letter-spacing: 0; color: var(--muted); }
-.mdk .rp-cap { font-size: 12px; color: var(--muted); }
-.mdk .rp-cell.warn { border-left: 4px solid var(--warn); background: var(--warn-bg); } .mdk .rp-cell.warn .rp-ico { background: var(--card); color: var(--warn); }
-.mdk .rp-cell.warn .rp-val, .mdk .rp-cell.warn .rp-cap { color: var(--warn-ink); }
-.mdk .rp-cell.bad { border-left: 4px solid var(--bad); background: var(--bad-bg); } .mdk .rp-cell.bad .rp-ico { background: var(--card); color: var(--bad); }
-.mdk .rp-cell.bad .rp-val, .mdk .rp-cell.bad .rp-cap { color: var(--bad-ink); }
-.mdk .rp-cell.none .rp-ico { background: var(--none-bg); color: var(--muted); } .mdk .rp-cell.none .rp-val { color: var(--muted); }
-.mdk .rp-cell.none .rp-val { font-size: 15px; font-weight: 600; }
-/* several apps: a name column and compact cells (one line each); the strip scrolls when they do not fit */
-.mdk .rp-app.many { grid-template-columns: 110px repeat(3, minmax(0, 1fr)); gap: 8px; align-items: center; }
-.mdk .rp-name { font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
-.mdk .rp-app.many .rp-cell { padding: 3px 10px; gap: 8px; }
-.mdk .rp-app.many .rp-ico { width: 22px; height: 22px; padding: 4px; border-radius: 7px; }
-.mdk .rp-app.many .rp-lbl { display: none; }
-.mdk .rp-app.many .rp-txt { flex-direction: row; align-items: baseline; gap: 8px; }
-.mdk .rp-app.many .rp-val { font-size: 14px; flex: none; overflow: visible; }
-.mdk .rp-app.many .rp-cap { min-width: 0; }
 /* Honeycomb: one row per SLO (dot, name, compliance, budget left), and one column per query */
 .mdk.hc { display: flex; flex-direction: column; gap: 6px; padding: 0 6px 2px; }
 .mdk .hc-row { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto 104px; gap: 10px; align-items: center; }

@@ -68,7 +68,8 @@ test('all panels: triggers → PRs → Crashlytics → Incidents → Google Play
   assert.deepEqual(next(wf, 'Call Honeycomb'), ['Honeycomb snapshot']);
   assert.deepEqual(next(wf, 'Honeycomb snapshot'), ['Store honeycomb']);
   assert.deepEqual(next(wf, 'Store honeycomb'), ['Sprint config']);
-  assert.deepEqual(next(wf, 'Sprint config'), ['Search sprint issues']);
+  assert.deepEqual(next(wf, 'Sprint config'), ['Get sprint user']);
+  assert.deepEqual(next(wf, 'Get sprint user'), ['Search sprint issues']);
   assert.deepEqual(next(wf, 'Search sprint issues'), ['Sprint snapshot']);
   assert.deepEqual(next(wf, 'Sprint snapshot'), ['Store sprint']);
   assert.deepEqual(next(wf, 'Store sprint'), ['Pipelines config']);

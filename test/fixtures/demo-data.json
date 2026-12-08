@@ -841,6 +841,38 @@
           "inProgress": 3,
           "done": 2
         }
+      },
+      "mine": {
+        "count": 3,
+        "unestimated": 0,
+        "byStage": {
+          "open": {
+            "count": 2,
+            "sp": 3
+          },
+          "progress": {
+            "count": 1,
+            "sp": 5
+          },
+          "review": {
+            "count": 0,
+            "sp": 0
+          },
+          "test": {
+            "count": 0,
+            "sp": 0
+          },
+          "done": {
+            "count": 0,
+            "sp": 0
+          }
+        },
+        "sp": {
+          "planned": 8,
+          "open": 3,
+          "inProgress": 5,
+          "done": 0
+        }
       }
     },
     "issues": [
@@ -855,7 +887,8 @@
         "assignee": "Kim Novak",
         "platforms": [
           "android"
-        ]
+        ],
+        "mine": true
       },
       {
         "key": "PROJ-102",
@@ -868,7 +901,8 @@
         "assignee": "Sam Lee",
         "platforms": [
           "android"
-        ]
+        ],
+        "mine": false
       },
       {
         "key": "PROJ-103",
@@ -881,7 +915,8 @@
         "assignee": "Kim Novak",
         "platforms": [
           "android"
-        ]
+        ],
+        "mine": false
       },
       {
         "key": "PROJ-104",
@@ -894,7 +929,8 @@
         "assignee": null,
         "platforms": [
           "android"
-        ]
+        ],
+        "mine": true
       },
       {
         "key": "PROJ-105",
@@ -907,7 +943,8 @@
         "assignee": "Alex Roe",
         "platforms": [
           "android"
-        ]
+        ],
+        "mine": false
       },
       {
         "key": "PROJ-106",
@@ -920,7 +957,8 @@
         "assignee": "Jan Kowal",
         "platforms": [
           "ios"
-        ]
+        ],
+        "mine": false
       },
       {
         "key": "PROJ-107",
@@ -933,7 +971,8 @@
         "assignee": "Jan Kowal",
         "platforms": [
           "ios"
-        ]
+        ],
+        "mine": false
       },
       {
         "key": "PROJ-108",
@@ -946,7 +985,8 @@
         "assignee": "Pat Doe",
         "platforms": [
           "ios"
-        ]
+        ],
+        "mine": false
       },
       {
         "key": "PROJ-109",
@@ -959,7 +999,8 @@
         "assignee": null,
         "platforms": [
           "ios"
-        ]
+        ],
+        "mine": true
       },
       {
         "key": "PROJ-110",
@@ -972,7 +1013,8 @@
         "assignee": "Pat Doe",
         "platforms": [
           "ios"
-        ]
+        ],
+        "mine": false
       },
       {
         "key": "PROJ-111",
@@ -985,7 +1027,8 @@
         "assignee": "Sam Lee",
         "platforms": [
           "bff"
-        ]
+        ],
+        "mine": false
       },
       {
         "key": "PROJ-112",
@@ -998,7 +1041,8 @@
         "assignee": "Alex Roe",
         "platforms": [
           "bff"
-        ]
+        ],
+        "mine": false
       },
       {
         "key": "PROJ-113",
@@ -1011,7 +1055,8 @@
         "assignee": null,
         "platforms": [
           "bff"
-        ]
+        ],
+        "mine": false
       },
       {
         "key": "PROJ-114",
@@ -1025,7 +1070,8 @@
         "platforms": [
           "android",
           "ios"
-        ]
+        ],
+        "mine": false
       },
       {
         "key": "PROJ-115",
@@ -1036,7 +1082,8 @@
         "stage": "open",
         "sp": null,
         "assignee": null,
-        "platforms": []
+        "platforms": [],
+        "mine": false
       }
     ],
     "errors": []

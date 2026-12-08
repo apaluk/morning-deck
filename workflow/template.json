@@ -1129,12 +1129,32 @@
       }
     },
     {
+      "id": "8e3b6f2a-0d47-4c19-b5a8-6f1e2d9c4a07",
+      "name": "Get sprint user",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        5280,
+        300
+      ],
+      "parameters": {
+        "url": "%%sprint.jiraUrl%%/rest/api/3/myself",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "jiraSoftwareCloudApi",
+        "options": {}
+      },
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "jiraSoftwareCloudApi": "@credential:jira"
+      }
+    },
+    {
       "id": "2f8a9d4c-7b36-4e1f-8c05-5a3e9b7d1c02",
       "name": "Search sprint issues",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        5280,
+        5520,
         300
       ],
       "parameters": {
@@ -1145,7 +1165,7 @@
         "sendBody": true,
         "contentType": "json",
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify($json) }}",
+        "jsonBody": "={{ JSON.stringify($('Sprint config').first().json) }}",
         "options": {}
       },
       "onError": "continueRegularOutput",
@@ -1159,7 +1179,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        5520,
+        5760,
         300
       ],
       "parameters": {
@@ -1175,7 +1195,7 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.5,
       "position": [
-        5760,
+        6000,
         300
       ],
       "parameters": {
@@ -1600,6 +1620,17 @@
       "main": [
         [
           {
+            "node": "Get sprint user",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get sprint user": {
+      "main": [
+        [
+          {
             "node": "Search sprint issues",
             "type": "main",
             "index": 0
@@ -1849,6 +1880,7 @@
       "name": "Sprint",
       "nodeNames": [
         "Sprint config",
+        "Get sprint user",
         "Search sprint issues",
         "Sprint snapshot",
         "Store sprint"

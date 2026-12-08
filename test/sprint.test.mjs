@@ -14,7 +14,7 @@ const issue = (key, status, sp, components = [], extra = {}) => ({
     ...extra,
   },
 });
-const run = (issues, config = exampleConfig, extra = {}) => runAll('panels/sprint/sprint-snapshot.js', { input: [{ issues, isLast: true, ...extra }], config }).output[0];
+const run = (issues, config = exampleConfig, extra = {}, nodes = {}) => runAll('panels/sprint/sprint-snapshot.js', { input: [{ issues, isLast: true, ...extra }], config, nodes }).output[0];
 
 test('config node: the search asks for the JQL and the fields of the config', () => {
   const { output } = runAll('panels/sprint/sprint-config.js');
@@ -99,4 +99,22 @@ test('no tickets, truncation and request errors are reported, not thrown', () =>
     assert.deepEqual([r.total, r.errors], [0, [message]], JSON.stringify(body));
   }
   assert.deepEqual(output[0].issues, []);
+});
+
+test('mine: the tickets assigned to the owner of the credential, on all platforms', () => {
+  const me = { accountId: 'me-1' };
+  const by = (accountId) => ({ assignee: { accountId, displayName: `User ${accountId}` } });
+  const d = run([
+    issue('A-1', 'To Do', 2, ['Android'], by('me-1')),
+    issue('A-2', 'Done', 3, ['iOS'], by('me-1')),
+    issue('A-3', 'In Progress', 5, ['iOS'], by('other')),
+    issue('A-4', 'To Do', 1, []),
+  ], exampleConfig, {}, { 'Get sprint user': [me] });
+  assert.deepEqual(d.issues.map((i) => i.mine), [true, true, false, false]);
+  assert.equal(d.summary.mine.count, 2);
+  assert.deepEqual(d.summary.mine.sp, { planned: 5, open: 2, inProgress: 0, done: 3 });
+  // without the user (the node failed or is missing), Mine is empty and the error is reported
+  assert.equal(run([issue('A-1', 'To Do', 2, [], by('me-1'))]).summary.mine.count, 0);
+  const failed = run([issue('A-1', 'To Do', 2, [], by('me-1'))], exampleConfig, {}, { 'Get sprint user': [{ error: { message: 'Forbidden' } }] });
+  assert.deepEqual([failed.summary.mine.count, failed.errors], [0, ['Forbidden']]);
 });
