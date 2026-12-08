@@ -7,10 +7,11 @@ things that need your attention:
   and last push. Buttons rerun a failed build, rebuild an expired build or start a build.
 - **Crashlytics** (Firebase): crash-free users and sessions, the ANR rate, and the top and new crashes.
 - **Incidents** (Jira Service Management): your tickets and the unassigned tickets of a queue, by time to resolution.
+- **Honeycomb**: SLOs with compliance and error budget, and the results of your queries (for example failing requests).
 
 n8n fetches the data every hour and saves it in Postgres. Grafana shows it at http://localhost:3000: the urgent items
-on the left, cards with small graphs on the right, light or dark with the Grafana theme. Log in as `admin` with
-`GRAFANA_ADMIN_PASSWORD` from `.env`.
+on the left, cards with small graphs on the right, light or dark with the Grafana theme. Log in as `admin`: the
+setup page (`npm run setup`) copies or shows the password, which is `GRAFANA_ADMIN_PASSWORD` in `.env`.
 
 See [docs/architecture.md](docs/architecture.md) for how it works.
 
@@ -22,9 +23,10 @@ You need [Node.js](https://nodejs.org) 20 or later. Then run:
 npm run setup
 ```
 
-The wizard starts n8n, Postgres and Grafana in Docker (it installs Docker if needed), gets an n8n API key, creates
-the credentials of the panels you select, and publishes the workflow. Tokens go straight into n8n
-credentials, never into a file. Run it again at any time to change an answer.
+The first time, the setup asks some questions in the terminal: it starts n8n, Postgres and Grafana in Docker (it
+installs Docker if needed) and gets an n8n API key. Then it opens the **setup page** in your browser. There you turn
+panels on and off, set their order, fill in their settings and deploy. Tokens go straight into n8n credentials, never
+into a file. Run `npm run setup` again at any time to open the setup page.
 
 [docs/setup.md](docs/setup.md) tells what to prepare for each panel, and how to set up without the wizard.
 
@@ -46,7 +48,7 @@ To change a rule (for example, what counts as "ready to merge"), edit the source
 config.example.json    settings: repos, apps, queue, thresholds, credential names
 workflow/              template.json (n8n nodes, with %%config%% and @file: placeholders), collect.js and load.sql
                        (the answer of the refresh webhook)
-panels/<name>/         one folder per panel: panel.json, setup.mjs, Code node sources, store.sql
+panels/<name>/         one folder per panel: panel.json (nodes and setup fields), setup.mjs, Code node sources, store.sql
 db/                    schema.sql (tables), grafana.sql (read-only role and views)
 grafana/               provisioning, the built dashboard and cards/ (templates, styles, scripts)
 scripts/               setup wizard, build, deploy, grafana

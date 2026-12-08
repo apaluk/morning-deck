@@ -12,5 +12,59 @@
     "Search incidents",
     "Incidents snapshot",
     "Store incidents"
-  ]
+  ],
+  "setup": {
+    "credential": {
+      "key": "jira",
+      "defaultName": "Jira",
+      "help": "Create an API token at https://id.atlassian.com/manage-profile/security/api-tokens. The token has the same access as your Jira account.",
+      "fields": [
+        {
+          "key": "email",
+          "label": "Your Atlassian email",
+          "help": "The email of your Atlassian account."
+        },
+        {
+          "key": "apiToken",
+          "label": "API token",
+          "secret": true,
+          "help": "id.atlassian.com → Security → API tokens → Create API token."
+        }
+      ]
+    },
+    "lookup": "Check the token and load the queues",
+    "lookupHelp": "Type the Jira site URL first. Select a service desk and load again to see its queues.",
+    "fields": [
+      {
+        "key": "jiraUrl",
+        "label": "Jira site URL",
+        "pattern": "^https://[^/]+/?$",
+        "patternHelp": "use the form https://<site>.atlassian.net",
+        "help": "The start of the address of your Jira, for example https://your-site.atlassian.net."
+      },
+      {
+        "key": "serviceDesk",
+        "label": "Service desk project key",
+        "help": "The letters in the ticket keys (SD in SD-123). In the queue address: …/projects/<key>/queues/…"
+      },
+      {
+        "key": "queueId",
+        "label": "Queue ID",
+        "type": "number",
+        "help": "The number at the end of the queue address: …/queues/custom/<ID>."
+      },
+      {
+        "key": "slaField",
+        "label": "SLA field for \"Time to resolution\"",
+        "pattern": "^customfield_\\d+$",
+        "patternHelp": "use the form customfield_12345.",
+        "help": "For example customfield_10000. \"Check the token\" finds it. By hand: open <site>/rest/api/3/issue/<a ticket key>?expand=names and search for \"Time to resolution\"."
+      }
+    ],
+    "link": {
+      "label": "Paste a link to the queue",
+      "placeholder": "https://your-site.atlassian.net/jira/servicedesk/projects/SD/queues/custom/42",
+      "help": "Open the queue in Jira Service Management and copy the address. It fills the site, the service desk and the queue ID."
+    }
+  }
 }

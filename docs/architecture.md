@@ -6,11 +6,12 @@ flowchart TB
     ado["Azure DevOps<br/><i>PRs, builds, policies</i>"]
     fcr["Firebase Crashlytics<br/><i>rates, top issues</i>"]
     jsm["Jira Service Management<br/><i>incidents, SLAs</i>"]
+    hc["Honeycomb MCP<br/><i>SLOs, queries</i>"]
   end
 
   subgraph collect["n8n · collect"]
     trig(["Every hour<br/>POST …/refresh"])
-    panels["Panels, one after the other<br/>PRs → Crashlytics → Incidents"]
+    panels["Panels, one after the other<br/>PRs → Crashlytics → Incidents → Honeycomb"]
     store["Store nodes"]
     trig --> panels --> store
   end
@@ -32,7 +33,7 @@ flowchart TB
 
   you(("You"))
 
-  ado & fcr & jsm --> panels
+  ado & fcr & jsm & hc --> panels
   store -- "save" --> state
   init -. "each start" .-> views
   views -- "SELECT as grafana_ro" --> dash
@@ -45,7 +46,7 @@ flowchart TB
   classDef db fill:#e5f3ec,stroke:#1f8a5b,color:#1b1d21
   classDef gr fill:#f3e8fd,stroke:#8a4fd8,color:#1b1d21
   classDef user fill:#fbe9e7,stroke:#c8423b,color:#1b1d21
-  class ado,fcr,jsm ext
+  class ado,fcr,jsm,hc ext
   class trig,panels,store,action flow
   class state,views db
   class init,dash gr
@@ -75,7 +76,7 @@ are created on the first run.
 
 | Table | Content |
 |---|---|
-| `panel_state` | One row per panel (`prs`, `crash`, `incidents`): the latest snapshot as `jsonb` and `generated_at`. The `crash` snapshot holds the history of the rates (see Crashlytics). |
+| `panel_state` | One row per panel (`prs`, `crash`, `incidents`, `honeycomb`): the latest snapshot as `jsonb` and `generated_at`. The `crash` snapshot holds the history of the rates (see Crashlytics). |
 
 There is no history table. The Crashlytics API returns a time series, so each run saves it again in the snapshot.
 `db/schema.sql` drops the old table `crash_metrics` (`DROP TABLE IF EXISTS`), so a database from an earlier version
@@ -101,6 +102,8 @@ Grafana is the `grafana` service in `docker-compose.yml`. It shows the dashboard
 - The cards are [Business Text](https://grafana.com/grafana/plugins/marcusolsson-dynamictext-panel/) panels
   (version 6.1.0, installed from its GitHub release, because some networks block the Grafana catalog). The templates,
   CSS and scripts are in `grafana/cards`. Each template becomes one line, because it goes through Markdown.
+- The dashboard is the same for every setup: it has the cards of all panels. A panel that is off (not in
+  `page.panels`) has no data, and its cards say so.
 - The layout: the brief on the left, the cards on the right, the detail tables in collapsed rows. A card opens its
   panel view (`viewPanel=panel-<id>`) for more: the top crashes, or the PR table per repo.
 - The card graphs are SVG from `charts.js`, because a Grafana graph cannot be inside a card and always zooms. The data
@@ -115,8 +118,14 @@ Grafana is the `grafana` service in `docker-compose.yml`. It shows the dashboard
 
 ## Setup and deploy
 
-- `scripts/setup.mjs` is the setup wizard. It uses the n8n public API to create the credentials and the workflow. Each
-  panel adds its questions in `panels/<name>/setup.mjs`.
+- `scripts/setup.mjs` starts the setup. The first steps run in the terminal, and only when they are necessary: n8n, the
+  API key and the database. Then it starts the setup page.
+- The setup page is `scripts/setup-ui.mjs` (a server on `127.0.0.1` with a random port) and `scripts/setup-ui.html`. It
+  turns panels on and off, sets their order and settings, creates the n8n credentials and deploys. Each request needs
+  the token of that run, which is in the page link. Tokens and keys go from the form into an n8n credential: they are
+  not saved in a file and are never sent back to the page.
+- The form of a panel comes from `panels/<name>/panel.json` → `setup`, with functions in `panels/<name>/setup.mjs`.
+- `npm run setup:cli` asks all questions in the terminal. It uses the default export of `panels/<name>/setup.mjs`.
 - `scripts/deploy.mjs` builds the workflow, writes it into `N8N_WORKFLOW_ID` and publishes it.
 
 ## Pull requests
@@ -202,3 +211,38 @@ The brief still uses the `days` window of `config.json` (`grafana_crash_apps`) f
 
 The time left is `ongoingCycle.remainingTime` of the SLA field: red when breached, amber under 24 hours, grey when
 paused.
+
+## Honeycomb
+
+The panel calls the Honeycomb MCP server (`honeycomb.mcpUrl`) with JSON-RPC over HTTP. No model is used: each request
+calls one tool with fixed arguments. The reason for MCP is the key: a Management API key with the scopes
+**Model Context Protocol** read and **Environments** read cannot change anything, but the REST API needs a Configuration
+key with **Manage SLOs**.
+
+1. *Honeycomb session* sends `initialize`. If the server answers with an `Mcp-Session-Id` header, the next requests
+   send it, after a `notifications/initialized` message.
+2. *Honeycomb calls* (`honeycomb-calls.js`) makes one request per tool call, and *Call Honeycomb* sends them:
+
+   | Tool | Use |
+   |---|---|
+   | `get_slos` | The SLOs of the environment (at most 100), filtered by `honeycomb.slos.tags`. |
+   | `run_query` | One call per entry of `honeycomb.queries`: the `spec`, with `from` set to the `window`. |
+
+3. *Honeycomb snapshot* (`honeycomb-snapshot.js`) reads the answers. An answer is JSON or an event stream. The tool
+   text is Markdown for a model, so the node reads its tables: `# SLOs` and `# Results`. This format is not a fixed
+   contract. If a table is missing, the snapshot has an error for that part.
+
+Rules (see the tests):
+
+- `honeycomb.slos.nameContains` filters the SLOs by name in the snapshot node, because the tool filters only by tag.
+- SLO order: triggered burn alerts first, then the least error budget left.
+- **Over budget**: budget left under 0 and not triggered.
+- A query keeps its rows (the breakdown values) and the `TOTAL` row. The `OTHER` row is kept only when it is not 0.
+- Counts are estimates when the dataset is sampled: Honeycomb multiplies them by the sample rate.
+
+In Grafana (views `grafana_honeycomb_slos`, `grafana_honeycomb_queries` and `grafana_honeycomb_rows`):
+
+- The card *Honeycomb · SLOs* shows the 4 worst SLOs: red with a burn alert, orange when out of budget.
+- The card *Honeycomb · queries* shows each query with its total and its top 3 groups.
+- The row *Honeycomb details* has all SLOs and all query rows.
+- The brief has an item for each SLO with a triggered burn alert.

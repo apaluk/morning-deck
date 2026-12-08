@@ -42,7 +42,7 @@ test('the dashboard: the brief on the left, the sections on the right, collapsed
   const d = buildDashboard();
   const rows = d.panels.filter((p) => p.type === 'row');
   assert.deepEqual(rows.map((r) => [r.title, r.collapsed]),
-    [['Pull request details', true], ['Crash details', true], ['Incident details', true], ['Data health', true]]);
+    [['Pull request details', true], ['Crash details', true], ['Incident details', true], ['Honeycomb details', true], ['Data health', true]]);
   const top = d.panels.filter((p) => p.type !== 'row');
   const brief = top[0].gridPos;
   assert.deepEqual([brief.x, brief.y], [0, 0], 'the brief is the column on the left');
@@ -51,7 +51,7 @@ test('the dashboard: the brief on the left, the sections on the right, collapsed
   assert.match(top[0].options.afterRender, /context\.grafana\?\.refresh/);
   assert.equal(brief.h, rows[0].gridPos.y, 'the brief is as high as the screen part');
   for (const p of top.slice(1)) assert.ok(p.gridPos.x >= brief.w, `${p.title} is right of the brief`);
-  assert.deepEqual(top.map((p) => p.title).filter(Boolean), ['Crashlytics · all versions', 'Crashlytics · latest release', 'Pull requests', 'Incidents']);
+  assert.deepEqual(top.map((p) => p.title).filter(Boolean), ['Crashlytics · all versions', 'Crashlytics · latest release', 'Pull requests', 'Incidents', 'Honeycomb · SLOs', 'Honeycomb · queries']);
   // the range chooser is the first card of the right column, as wide as the column, above the Crashlytics cards
   const chooser = top[1];
   assert.equal(chooser.title, '');
@@ -73,6 +73,12 @@ test('the dashboard: the brief on the left, the sections on the right, collapsed
   // pull requests and incidents share the next line; the PR card opens its own panel view with the tables
   const [prs, sla] = top.slice(4);
   assert.deepEqual([prs.gridPos.x, sla.gridPos.x, prs.gridPos.y], [brief.w, brief.w + (24 - brief.w) / 2, crashY + crash[0].gridPos.h]);
+  // Honeycomb: the SLOs and the queries share the last line of the screen part
+  const [slos, hcQueries] = top.slice(6);
+  assert.deepEqual([slos.gridPos.x, hcQueries.gridPos.x, slos.gridPos.y], [brief.w, brief.w + (24 - brief.w) / 2, prs.gridPos.y + prs.gridPos.h]);
+  assert.equal(slos.gridPos.y + slos.gridPos.h, brief.h, 'the Honeycomb cards end with the screen part');
+  assert.match(slos.targets[0].rawSql, /FROM grafana_honeycomb_slos ORDER BY rank/);
+  assert.match(hcQueries.targets[0].rawSql, /FROM grafana_honeycomb_queries q ORDER BY q\.rank/);
   // no panel of the screen part overlaps another one
   const rects = top.map((p) => p.gridPos);
   rects.forEach((a, i) => rects.slice(i + 1).forEach((b) => {
@@ -170,9 +176,10 @@ test('every dashboard query runs as grafana_ro, and grafana_ro cannot write', { 
     .filter((n) => n.type === 'n8n-nodes-base.postgres').map((n) => [n.name, n.parameters.query]));
   const withData = (query, data) => query.replaceAll('$1', `'${JSON.stringify(data).replaceAll("'", "''")}'`);
   const now = new Date().toISOString();
-  const { crash, incidents, ...prs } = demo;
+  const { crash, incidents, honeycomb, ...prs } = demo;
   sql(withData(store['Store PRs'], { ...prs, generatedAt: now, repos: [...prs.repos, { label: 'Broken', error: 'HTTP 401', mine: [], review: [] }] }));
   sql(withData(store['Store incidents'], { ...incidents, generatedAt: now }));
+  sql(withData(store['Store honeycomb'], { ...honeycomb, generatedAt: now }));
   // the demo history is from the past: move it so that its last point is now
   sql(withData(store['Store Crashlytics'], { ...crash, generatedAt: now, apps: crash.apps.map((a) => retime(a, Date.now())) }));
 
@@ -194,12 +201,18 @@ test('every dashboard query runs as grafana_ro, and grafana_ro cannot write', { 
     '52000|8100|99.92|3.4.0-1a2b3c4d');
   assert.equal(counts('select string_agg(person || \':\' || incidents, \',\' order by person) from grafana_incident_others'), 'Kim Novak:2,Sam Lee:1');
   assert.equal(counts('select source || \': \' || message from grafana_errors'), 'Broken: HTTP 401');
+  // Honeycomb: the SLOs in the order of the snapshot (worst first), and the queries with their groups
+  assert.equal(counts("select string_agg(state || ':' || budget_remaining, ',' order by rank) from grafana_honeycomb_slos"), 'triggered:-95.3,ok:-64.5,ok:18.3,ok:98.6');
+  assert.equal(counts("select string_agg(label || ':' || time_window || ':' || total, ',' order by rank) from grafana_honeycomb_queries"), 'Android failing requests:24h:186,iOS failing requests:24h:1013');
+  assert.equal(counts("select string_agg(query_rank || '.' || rank || ':' || value, ',' order by query_rank, rank) from grafana_honeycomb_rows"), '1.1:84,1.2:58,1.3:44,2.1:997,2.2:16');
+  assert.equal(counts("select string_agg(panel, ',' order by panel) from grafana_updates"), 'Crashlytics,Honeycomb,Incidents,Pull requests');
 
   assert.deepEqual(sql(brief(), 'grafana_ro').split('\n').map((l) => l.split('|')[1]), [
-    'SD-1210 breached its SLA', 'Build failed: Fix crash when the route has no waypoints', 'No fresh data: Pull requests', 'ANR rate is 1.17%, above 1%',
-    'SD-1201 is due in 5h 10m', '3 pull requests wait for your review', 'Merge “Offline map download for selected regions”', '2 unassigned incidents',
+    'SD-1210 breached its SLA', 'Build failed: Fix crash when the route has no waypoints', 'No fresh data: Pull requests',
+    'SLO burn alert: Shop: Payment endpoints available and fast', 'ANR rate is 1.17%, above 1%',
+    'SD-1201 is due in 5h 10m', '3 pull requests wait for your review', 'Merge “Offline map download for selected regions”',
   ], 'the brief: most urgent first, at most 8');
-  assert.equal(sql(brief(), 'grafana_ro').split('\n')[0].split('|')[5], '8', 'the brief counts all items');
+  assert.equal(sql(brief(), 'grafana_ro').split('\n')[0].split('|')[5], '9', 'the brief counts all items');
 
   for (const [title, query] of queries()) {
     const text = query.replaceAll('${range}', '7d').replaceAll(/\$__timeFilter\(([\w.]+)\)/g, "$1 > now() - interval '2 days'");

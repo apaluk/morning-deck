@@ -13,5 +13,87 @@
     "Get latest issues",
     "Crashlytics snapshot",
     "Store Crashlytics"
-  ]
+  ],
+  "setup": {
+    "credential": {
+      "key": "google",
+      "defaultName": "Crashlytics viewer",
+      "help": "Google Cloud console → the Firebase project → IAM & Admin → Service Accounts → Create service account. Roles: Firebase Crashlytics Viewer and Service Usage Consumer. Then Keys → Add key → JSON. Do not use the key from the Firebase console \"Service accounts\" tab: it has admin rights. Delete the file after the setup.",
+      "fields": [
+        {
+          "key": "keyFile",
+          "label": "Service account key (.json file)",
+          "type": "file",
+          "secret": true,
+          "help": "The .json file that the browser downloaded at Keys → Add key → JSON."
+        }
+      ]
+    },
+    "lookup": "Check the key file",
+    "fields": [
+      {
+        "key": "quotaProject",
+        "label": "Firebase project ID",
+        "help": "Firebase console → Project settings (the gear) → General → Project ID. It is also in the address: …/project/<project ID>/…"
+      },
+      {
+        "key": "apps",
+        "label": "Apps",
+        "type": "rows",
+        "columns": [
+          {
+            "key": "label",
+            "label": "Label on the dashboard",
+            "help": "A short name, for example Android PROD."
+          },
+          {
+            "key": "appId",
+            "label": "App ID",
+            "pattern": "^1:\\d+:(android|ios):[0-9a-f]+$",
+            "patternHelp": "this is not an Android or iOS App ID.",
+            "help": "Firebase console → Project settings → General → Your apps → App ID."
+          },
+          {
+            "key": "console",
+            "label": "Link to the Crashlytics console",
+            "required": false,
+            "help": "The address of the app's Crashlytics page. Empty: the link goes to the project."
+          },
+          {
+            "key": "anr",
+            "label": "ANR rate (Android)",
+            "type": "bool",
+            "help": "On for Android. iOS has no ANR rate."
+          }
+        ],
+        "help": "One row for each app on the dashboard."
+      },
+      {
+        "key": "days",
+        "label": "Days for the rates on the card",
+        "type": "number",
+        "default": 7,
+        "help": "The time of the rates in the alerts, for example 7."
+      },
+      {
+        "key": "crashFreeMin",
+        "label": "Crash-free users: red under (%)",
+        "type": "number",
+        "default": 90,
+        "help": "For example 90. The limit of Google Play for bad behaviour is 98.91."
+      },
+      {
+        "key": "anrMax",
+        "label": "ANR rate: red over (%)",
+        "type": "number",
+        "default": 1,
+        "help": "For example 1. The limit of Google Play for bad behaviour is 0.47."
+      }
+    ],
+    "link": {
+      "label": "Paste a link to the app's Crashlytics page",
+      "placeholder": "https://console.firebase.google.com/project/your-firebase-project/crashlytics/app/android:com.example.app/issues",
+      "help": "Firebase console → Crashlytics → select the app, and copy the address. It fills the project ID and the link of the app. The App ID is not in the address: copy it from Project settings."
+    }
+  }
 }

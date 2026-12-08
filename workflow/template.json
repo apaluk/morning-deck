@@ -643,6 +643,135 @@
       },
       "onError": "continueRegularOutput",
       "alwaysOutputData": true
+    },
+    {
+      "id": "b1a6f0c2-3d47-4e8a-9c15-7f2e6d8a4b01",
+      "name": "Honeycomb session",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        5040,
+        320
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "%%honeycomb.mcpUrl%%",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json, text/event-stream"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "{\"jsonrpc\":\"2.0\",\"id\":\"init\",\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"morning-deck\",\"version\":\"1.0.0\"}}}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "text"
+            }
+          }
+        }
+      },
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpHeaderAuth": "@credential:honeycomb"
+      }
+    },
+    {
+      "id": "c2b7a1d3-4e58-4f9b-8d26-8a3f7e9b5c02",
+      "name": "Honeycomb calls",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5280,
+        320
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "@file:panels/honeycomb/honeycomb-calls.js"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "d3c8b2e4-5f69-4a0c-9e37-9b4a8f0c6d03",
+      "name": "Call Honeycomb",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        5520,
+        320
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "%%honeycomb.mcpUrl%%",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "specifyHeaders": "json",
+        "jsonHeaders": "={{ JSON.stringify($json.headers) }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          }
+        }
+      },
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpHeaderAuth": "@credential:honeycomb"
+      }
+    },
+    {
+      "id": "e4d9c3f5-6a7a-4b1d-8f48-0c5b9a1d7e04",
+      "name": "Honeycomb snapshot",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5760,
+        320
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "@file:panels/honeycomb/honeycomb-snapshot.js"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "@file:panels/honeycomb/store.sql",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify($json)] }}"
+        }
+      },
+      "id": "f5e0d4a6-7b8b-4c2e-9a59-1d6c0b2e8f05",
+      "name": "Store honeycomb",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        6000,
+        320
+      ],
+      "credentials": {
+        "postgres": "@credential:postgres"
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
     }
   ],
   "connections": {
@@ -949,6 +1078,50 @@
           }
         ]
       ]
+    },
+    "Honeycomb session": {
+      "main": [
+        [
+          {
+            "node": "Honeycomb calls",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Honeycomb calls": {
+      "main": [
+        [
+          {
+            "node": "Call Honeycomb",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Honeycomb": {
+      "main": [
+        [
+          {
+            "node": "Honeycomb snapshot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Honeycomb snapshot": {
+      "main": [
+        [
+          {
+            "node": "Store honeycomb",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "settings": {
@@ -1011,6 +1184,18 @@
         "Store incidents"
       ],
       "description": "Jira Service Management queue: mine, unassigned and others, with time to resolution; saved in Postgres"
+    },
+    {
+      "id": "a6f1e5b7-8c9c-4d3f-8b6a-2e7d1c3f9a06",
+      "name": "Honeycomb",
+      "nodeNames": [
+        "Honeycomb session",
+        "Honeycomb calls",
+        "Call Honeycomb",
+        "Honeycomb snapshot",
+        "Store honeycomb"
+      ],
+      "description": "SLOs and query results through the Honeycomb MCP server (JSON-RPC, read-only key); saved in Postgres"
     }
   ]
 }

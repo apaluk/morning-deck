@@ -43,11 +43,28 @@ project.
 
 The wizard lists the service desks and queues that you can see and finds the "Time to resolution" SLA field.
 
-## The wizard
+### Honeycomb
+
+The panel reads through the Honeycomb MCP server, not the REST API. A Configuration API key can read SLOs only with
+the permission **Manage SLOs**, which can also change them. The MCP server accepts a key that can only read.
+
+- A Management API key (Honeycomb → **Team settings → API keys → Create Management API key**). Only a team owner can
+  create it. Scopes: **Model Context Protocol** read and **Environments** read. No write scopes.
+- The environment slug, from the URL `…/environments/<slug>`.
+- For each query: the dataset slug and the query spec, in the JSON form of the Honeycomb query API (`calculations`, `filters`,
+  `breakdowns`, `orders`, `limit`).
+
+The setup page has a row for each query. The terminal wizard asks for the key and the SLO filter only: add the
+queries on the setup page or in `config.json`.
+
+## The setup
 
 ```bash
 npm run setup
 ```
+
+The steps 1 to 3 are questions in the terminal. They run only when something is missing: n8n does not answer, the API
+key does not work, or the database has no credential. If all is ready, the setup page opens at once.
 
 1. **n8n.** Type the n8n URL, or press Enter for `http://localhost:5678`. If n8n does not answer, the wizard installs or
    starts Docker, finds a free port and starts n8n with `docker compose up -d`. It writes your time zone to `.env`
@@ -57,13 +74,26 @@ npm run setup
 3. **Database.** The wizard starts Postgres, generates `POSTGRES_PASSWORD` if needed and creates the n8n credential.
    If your n8n does not run from `docker-compose.yml`, it asks for a Postgres that n8n can reach.
    Then it generates the Grafana passwords in `.env` and starts **Grafana**, which shows the dashboard.
-4. **Panels.** For each panel that you select, use an existing n8n credential or paste a token to create one. Then
-   answer the panel questions. With a token, the wizard shows lists to select from.
-5. **Workflow.** The wizard writes `config.json` (the earlier version stays as `config.json.bak`), creates or replaces
-   the workflow, publishes it and fetches the data once. Then it opens Grafana at `http://localhost:3000`.
+4. **The setup page** opens in your browser. It runs on this computer only (`127.0.0.1`), while `npm run setup` runs.
+   - **Panels.** The switch turns a panel on: the workflow then fetches its data. Drag a panel, or use the arrows, to
+     change the order of the fetch.
+   - **Settings.** Use an existing n8n credential, or type a token to create one. Then fill in the fields and select
+     **Save**. With a typed token, a button checks it and loads lists to select from (repos, queues).
+     You can also paste an address from the service (a repo, a queue, a Crashlytics page, a Honeycomb query): **Fill in**
+     reads the values from it.
+     A panel can be on only when it has a credential and all its fields. If you turn on a panel that is not ready, the
+     page opens its settings and shows in red what is missing. You can save a panel without a credential and add it
+     later.
+   - **Save and deploy** writes `config.json` (the version from before stays as `config.json.bak`), creates or
+     replaces the workflow, publishes it and fetches the data once. Then it shows the link to Grafana.
+   - **Your dashboard** (at the top) has the Grafana address, the user `admin` and the buttons **Copy password** and
+     **Show**. The password is `GRAFANA_ADMIN_PASSWORD` from `.env`. Grafana asks for it once and keeps you logged in.
+   - **Close**, or Ctrl+C in the terminal, stops the setup page.
 
-To change something later, run `npm run setup` again (Enter keeps an answer), or edit `config.json` and run
-`npm run deploy`.
+To change something later, run `npm run setup` again, or edit `config.json` and run `npm run deploy`.
+
+`npm run setup:cli` asks all questions in the terminal, also the panels. Use it to turn Grafana on or off later, or
+on a computer without a browser.
 
 ## Settings in config.json
 
@@ -80,6 +110,9 @@ The wizard writes these values. You can also edit them by hand. Start from `conf
 | `prs.repos` | Repos to show. Repos can be in different organizations and projects. Optional `buildDefinitionId`: the pipeline that **Run build** starts. |
 | `crashlytics.*` | Firebase project, apps, time window (`days`) and colour thresholds (`crashFreeMin`, `anrMax`, in %). |
 | `incidents.*` | Jira site, service desk key, queue ID and the "Time to resolution" SLA field ID. |
+| `honeycomb.mcpUrl`, `honeycomb.environment` | The MCP server of your region (`https://mcp.eu1.honeycomb.io/mcp` or `https://mcp.honeycomb.io/mcp`) and the environment slug. |
+| `honeycomb.slos` | Which SLOs to show: `tags` (all must match, for example `team:mobile`) and `nameContains` (one must be in the name). Empty lists show all SLOs. |
+| `honeycomb.queries` | Queries to run: `label`, `dataset` (slug), `window` (for example `24h`, `7d`) and `spec` (the Honeycomb query JSON; its time range is replaced by the window). |
 
 ## .env
 
@@ -107,6 +140,7 @@ The wizard writes these values. You can also edit them by hand. Start from `conf
    - Crashlytics: type **Google Service Account API**. Paste `client_email` and `private_key` from the key file, turn on
      **Set up for use in HTTP Request node**, and set the scope to `https://www.googleapis.com/auth/cloud-platform`.
    - Jira: type **Jira SW Cloud API**, with your email, the API token and the site URL.
+   - Honeycomb: type **Header Auth**. Name `Authorization`, value `Bearer <key ID>:<key secret>`.
    - Database: type **Postgres**. Host `postgres`, port `5432`, database `morning_deck`, user `morning_deck`, the password
      from `.env`, SSL `disable`.
 4. Either:
@@ -125,6 +159,8 @@ Warning: the deploy replaces all nodes. Changes that you made in the n8n editor 
 
 | Problem | Cause |
 |---|---|
+| Grafana does not start, and `docker compose logs grafana-init` says `password authentication failed for user "morning_deck"` | `POSTGRES_PASSWORD` in `.env` is not the password of the database. Postgres takes the password only when it creates its data, and all checkouts share that data (the Docker volume `morning-deck_pg_data`). This happens after a setup in a second folder, which generated a new password. Use the `.env` of the first folder. If it is lost, set the password of the database to the one in `.env`: `set -a; . ./.env; set +a; docker compose exec postgres psql -U morning_deck -d morning_deck -c "ALTER USER morning_deck PASSWORD '$POSTGRES_PASSWORD'"`. Then put the same password in the Postgres credential in n8n. |
+| The deploy fails with HTTP 409 "There is a conflict with one of the webhooks" | Another published workflow in n8n uses the same webhook address (`n8n.webhookPath`). This happens when `N8N_WORKFLOW_ID` in `.env` is empty or wrong, so the deploy created a second workflow. On the setup page, select **Use this workflow** for the published one, and delete the other in n8n. |
 | The refresh webhook returns 404 "webhook is not registered" | The workflow is not published. |
 | The brief shows "No fresh data" | The last run had an error. The row *Errors of the last run* shows it. Usually a credential is wrong or has too few rights. |
 | The PR card shows "404" or "203" for a repo | Wrong Azure DevOps token, or the token has no access to that repo. |

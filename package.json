@@ -9,6 +9,7 @@
   },
   "scripts": {
     "setup": "node scripts/setup.mjs",
+    "setup:cli": "node scripts/setup.mjs --cli",
     "build": "node scripts/build.mjs",
     "test": "node --test test/*.test.mjs",
     "deploy": "node scripts/deploy.mjs",

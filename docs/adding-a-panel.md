@@ -54,9 +54,66 @@ Tip: build the nodes in the n8n editor first, then copy them into the template.
 2. Add a card or a table in `scripts/grafana.mjs` (templates in `grafana/cards`), then run `npm run grafana`.
 3. Run `docker compose run --rm grafana-init` to update the views of a running Grafana.
 
-## 4. Setup questions: setup.mjs
+## 4. Setup: panel.json and setup.mjs
 
-`scripts/setup.mjs` calls `panels/<name>/setup.mjs` when the user selects the panel:
+### The form of the setup page
+
+The setup page (`npm run setup`) builds the form of a panel from `panel.json` → `setup`:
+
+```json
+"setup": {
+  "intro": "A line of help above the form.",
+  "credential": {
+    "key": "weatherApi",
+    "defaultName": "Weather API",
+    "help": "Where to create the key, and which rights it needs.",
+    "fields": [{ "key": "apiKey", "label": "API key", "secret": true }]
+  },
+  "lookup": "Check the key and load the cities",
+  "link": { "label": "Paste a link to the city page", "placeholder": "https://weather.example.com/cities/brno", "help": "What the link fills." },
+  "fields": [
+    { "key": "city", "label": "City", "help": "Shown under the field." },
+    { "key": "units.temperature", "label": "Unit", "type": "select", "default": "C", "options": [{ "value": "C", "label": "Celsius" }] }
+  ]
+}
+```
+
+- `credential.key` is a key of `credentials` in the same file. Its `fields` are the token inputs (`secret` hides the
+  text, `"type": "file"` reads a file).
+- A field `key` is a path in the panel's config section (`units.temperature`). The example values of
+  `config.example.json` show as placeholders.
+- Field types: text (the default, with optional `pattern` and `patternHelp`), `number`, `bool`, `select` (`options`),
+  `list` (texts with commas), `json` and `rows` (a table: `columns` are fields; `repeat` copies the value of the row
+  above into a new row). A field is necessary unless it has `"required": false`. `default` is the first value.
+- Give each field, column and token input a `help` text that says where to find the value, with an example.
+- `test/setup-ui.test.mjs` checks that the example config is valid for the fields, that each has a `help` and that
+  `fromLink()` understands the `placeholder` of `link`.
+
+`panels/<name>/setup.mjs` has the functions that the form needs:
+
+```js
+// Necessary: the data of the n8n credential, from the token inputs and the saved settings.
+export const credentialData = (input, config) => ({ name: 'X-Api-Key', value: input.apiKey });
+// Optional, with "lookup" in panel.json: checks the token and loads lists. Options are for a field key, or for
+// "<rows key>.<column key>". Values fill only empty fields. Throw an Error with a message for the user.
+export async function lookup({ values, input, http }) {
+  return { message: 'The key works.', options: { city: ['Brno', 'Prague'] }, values: {} };
+}
+// Optional, with "link" in panel.json: reads values from an address that the user pasted. `row` fills or adds a row
+// of a rows field. Return null when the address is not for this panel.
+export function fromLink(link) {
+  const m = /\/cities\/([^/]+)/.exec(new URL(link).pathname);
+  return m && { message: 'Filled the city.', values: { city: m[1] }, row: null };
+}
+// Optional: changes the settings before they are saved (for example, removes a "/" at the end of a URL).
+export const normalize = (config) => config;
+```
+
+The token inputs exist only in the request. Do not save them, log them or return them.
+
+### The questions of the terminal wizard
+
+`npm run setup:cli` calls the default export of `panels/<name>/setup.mjs` when the user selects the panel:
 
 ```js
 export default async function setup(ctx, { previous, defaults, credentials }) {

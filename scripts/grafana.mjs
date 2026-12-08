@@ -5,7 +5,7 @@
 //
 // Edit this file, not the JSON: test/grafana.test.mjs checks that the JSON is up to date.
 // Layout (one 1440 x 900 screen): the brief (what needs you now), then the rows Crashlytics, Pull requests and
-// Incidents. Collapsed rows under the screen hold the detail tables. The cards are Business Text panels: their
+// Incidents, and Honeycomb. Collapsed rows under the screen hold the detail tables. The cards are Business Text panels: their
 // templates, styles (light and dark) and helpers are in grafana/cards. The queries read only the views of
 // db/grafana.sql.
 // The range chooser (grafana/cards/range.hbs) sets the hidden variable `range`. The Crashlytics graphs show that
@@ -130,6 +130,7 @@ const row = (title, y, collapsed, panels) => ({ id: nextId++, type: 'row', title
 // ---- Shared column styles -----------------------------------------------------------------------------------
 const BUILD = { succeeded: ['✓ OK', 'green'], failed: ['✗ Failed', 'red'], running: ['● Running', 'blue'], expired: ['⟳ Expired', 'orange'], canceled: ['Canceled', grey], partial: ['Partial', 'orange'], none: ['No build', grey] };
 const SLA = { breached: ['Breached', 'red'], 'due soon': ['Due in < 24 h', 'orange'], paused: ['⏸ Paused', grey], ok: ['On track', 'green'], none: ['No SLA', grey] };
+const SLO_STATE = { triggered: ['▲ Burn alert', 'red'], ok: ['OK', 'green'], noEvents: ['No events', grey], noAlerts: ['No alerts', grey], unknown: ['Unknown', grey] };
 const PR_STATE = { 'Ready to merge': ['Ready to merge', 'green'], 'Needs work': ['Needs work', 'red'], 'In review': ['In review', 'blue'], Draft: ['Draft', grey], 'Needs my review': ['Needs my review', 'orange'], Reviewed: ['Reviewed', 'green'] };
 const badge = (name, values, w) => byName(name, mapping(values), cell('color-background', { mode: 'basic' }), prop('custom.align', 'center'), ...(w ? [width(w)] : []));
 const ago = (name, w = 130) => byName(name, prop('unit', 'dateTimeFromNow'), width(w));
@@ -199,6 +200,9 @@ WITH latest AS (
   UNION ALL
   SELECT 2, '◷', 'Old data: ' || panel, 'The last n8n run was ' || ${daysAgo('generated_at').replace("'today'", "extract(hour FROM now() - generated_at)::int || ' hours'")} || ' ago', NULL, 'warn', 0
   FROM grafana_updates WHERE generated_at < now() - interval '2 hours'
+  UNION ALL
+  SELECT 1, '▲', 'SLO burn alert: ' || name, COALESCE('Budget left: ' || round(budget_remaining, 1) || '% · ', '') || COALESCE(burn_alerts, 'Honeycomb'), url, 'bad', 0
+  FROM grafana_honeycomb_slos WHERE state = 'triggered'
   UNION ALL
   SELECT 1, '↯', 'Crash-free users at ' || round(crash_free_users, 2) || '%', app || ' · below ' || cf_min || '%', NULL, 'bad', 0
   FROM latest WHERE crash_free_users <= cf_min
@@ -297,6 +301,29 @@ SELECT i.key, i.title, i.url,
        q.others
 FROM grafana_incidents i CROSS JOIN grafana_incident_queue q
 ORDER BY CASE i.sla_state WHEN 'breached' THEN 0 WHEN 'due soon' THEN 1 WHEN 'ok' THEN 2 WHEN 'paused' THEN 3 ELSE 4 END, i.sla_remaining_ms NULLS LAST`, 'sla.hbs', { title: 'Incidents', empty: 'No open incidents for you, and none unassigned.' }));
+  y += 5;
+
+  // ---- Honeycomb: SLOs and queries, side by side -------------------------------------------------------------
+  // The SLO card shows the 4 worst SLOs (the snapshot sorts them); the query card shows the total and the top 3 groups
+  // (an address without its host, so the path is readable; the full value is in the tooltip and in Honeycomb details).
+  const hcEmpty = 'No Honeycomb data. Turn the panel on with <code>npm run setup</code>.';
+  panels.push(card([L, y, half, 5], `
+SELECT name, url, target, compliance, environment,
+       CASE WHEN state = 'triggered' THEN 'bad' WHEN budget_remaining < 0 THEN 'warn' WHEN state = 'ok' THEN 'good' ELSE 'none' END AS tone,
+       CASE WHEN budget_remaining IS NULL THEN CASE state WHEN 'noEvents' THEN 'no events' WHEN 'noAlerts' THEN 'no alerts' ELSE '–' END
+            WHEN budget_remaining < 0 THEN 'budget ' || round(budget_remaining, 1) || '%'
+            ELSE round(budget_remaining, 1) || '% left' END AS budget,
+       COALESCE(burn_alerts, '') AS burn_alerts,
+       count(*) OVER () AS total,
+       count(*) FILTER (WHERE state = 'triggered') OVER () AS triggered,
+       count(*) FILTER (WHERE budget_remaining < 0) OVER () AS over
+FROM grafana_honeycomb_slos ORDER BY rank`, 'hc-slos.hbs', { title: 'Honeycomb · SLOs', empty: hcEmpty }));
+  panels.push(card([L + half, y, half, 5], `
+SELECT q.label, q.url, q.time_window, q.total, q.error,
+       CASE WHEN q.total > 0 THEN 'warn' ELSE 'good' END AS tone,
+       (SELECT COALESCE(json_agg(json_build_object('key', r.key, 'short', COALESCE(NULLIF(regexp_replace(r.key, '^https?://[^/]+', ''), ''), r.key), 'value', r.value) ORDER BY r.rank), '[]')
+          FROM grafana_honeycomb_rows r WHERE r.query_rank = q.rank AND r.rank <= 3) AS top
+FROM grafana_honeycomb_queries q ORDER BY q.rank`, 'hc-queries.hbs', { title: 'Honeycomb · queries', empty: hcEmpty }));
   y += 5;
 
   y = Math.max(y, H); // the right side can be shorter than the brief: room for more panels
@@ -403,6 +430,36 @@ FROM grafana_incidents WHERE bucket = '${bucket}' ORDER BY sla_remaining_ms NULL
   ]));
   y += 1;
 
+  panels.push(row('Honeycomb details', y, true, [
+    table('SLOs', [0, y + 1, 24, 8], `
+SELECT name AS "SLO", url, state AS "State", compliance AS "Compliance", target AS "Target", budget_remaining AS "Budget left",
+       burn_alerts AS "Burn alerts", period AS "Period", tags AS "Tags"
+FROM grafana_honeycomb_slos ORDER BY rank`, {
+      overrides: [
+        ...hidden('url'),
+        byName('SLO', link('Open in Honeycomb', 'url')),
+        badge('State', SLO_STATE, 150),
+        byName('Compliance', prop('unit', 'percent'), prop('decimals', 2), width(120)),
+        byName('Target', prop('unit', 'percent'), width(100)),
+        byName('Budget left', prop('unit', 'percent'), prop('decimals', 1), width(120), cell('color-text'), prop('thresholds', steps(['red', null], ['green', 0]))),
+        byName('Burn alerts', width(150)), byName('Period', width(100)), byName('Tags', width(200)),
+      ],
+    }),
+    table('Query results', [0, y + 9, 24, 8], `
+SELECT q.label AS "Query", q.url, q.time_window AS "Window", r.key AS "Group", COALESCE(r.value, q.total) AS "Count", q.error AS "Error"
+FROM grafana_honeycomb_queries q LEFT JOIN grafana_honeycomb_rows r ON r.query_rank = q.rank
+ORDER BY q.rank, r.rank`, {
+      overrides: [
+        ...hidden('url'),
+        byName('Query', link('Open in Honeycomb', 'url'), width(240)),
+        byName('Window', width(90)), byName('Count', width(110)),
+        byName('Error', prop('color', { mode: 'fixed', fixedColor: 'red' }), cell('color-text')),
+      ],
+      description: 'One row per group of each query. A query without groups has one row with its total.',
+    }),
+  ]));
+  y += 1;
+
   panels.push(row('Data health', y, true, [
     table('Errors of the last run', [0, y + 1, 16, 6], 'SELECT panel AS "Panel", source AS "Source", message AS "Error", generated_at AS "Run" FROM grafana_errors ORDER BY panel, source', {
       overrides: [byName('Panel', width(130)), byName('Source', width(140)), ago('Run'), byName('Error', prop('color', { mode: 'fixed', fixedColor: 'red' }), cell('color-text'))],
@@ -415,7 +472,7 @@ FROM grafana_incidents WHERE bucket = '${bucket}' ORDER BY sla_remaining_ms NULL
   return {
     uid: 'morning-deck',
     title: 'Morning Deck',
-    description: 'Pull requests, Crashlytics and incidents from the Morning Deck database.',
+    description: 'Pull requests, Crashlytics, incidents and Honeycomb from the Morning Deck database.',
     tags: ['morning-deck'],
     editable: false,
     graphTooltip: 1,

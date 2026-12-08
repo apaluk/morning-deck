@@ -8,13 +8,15 @@
     "azureDevOps": "Azure DevOps",
     "google": "Crashlytics viewer",
     "jira": "Jira",
+    "honeycomb": "Honeycomb MCP",
     "postgres": "Morning Deck DB"
   },
   "page": {
     "panels": [
       "prs",
       "crashlytics",
-      "incidents"
+      "incidents",
+      "honeycomb"
     ]
   },
   "prs": {
@@ -54,5 +56,46 @@
     "serviceDesk": "SD",
     "queueId": 1,
     "slaField": "customfield_10000"
+  },
+  "honeycomb": {
+    "mcpUrl": "https://mcp.eu1.honeycomb.io/mcp",
+    "environment": "prod",
+    "slos": {
+      "tags": [
+        "team:your-team"
+      ],
+      "nameContains": []
+    },
+    "queries": [
+      {
+        "label": "Android failing requests",
+        "dataset": "your-android-dataset",
+        "window": "24h",
+        "spec": {
+          "calculations": [
+            {
+              "op": "COUNT"
+            }
+          ],
+          "breakdowns": [
+            "http.url"
+          ],
+          "filters": [
+            {
+              "column": "http.status_code",
+              "op": ">=",
+              "value": 300
+            }
+          ],
+          "orders": [
+            {
+              "op": "COUNT",
+              "order": "descending"
+            }
+          ],
+          "limit": 20
+        }
+      }
+    ]
   }
 }

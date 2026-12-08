@@ -13,7 +13,7 @@ $$ SELECT CASE WHEN jsonb_typeof(j) = 'array' THEN j ELSE '[]'::jsonb END $$;
 
 -- Views turn the panel snapshots (panel_state.data) into plain columns. Grafana reads only the views.
 -- A changed view is dropped and created again, because CREATE OR REPLACE VIEW cannot remove or rename columns.
-DROP VIEW IF EXISTS grafana_prs, grafana_incidents, grafana_incident_queue, grafana_incident_others, grafana_crash_apps, grafana_crash_issues, grafana_crash_history, grafana_crash_totals, grafana_errors, grafana_updates;
+DROP VIEW IF EXISTS grafana_prs, grafana_incidents, grafana_incident_queue, grafana_incident_others, grafana_crash_apps, grafana_crash_issues, grafana_crash_history, grafana_crash_totals, grafana_honeycomb_slos, grafana_honeycomb_queries, grafana_honeycomb_rows, grafana_errors, grafana_updates;
 
 -- One row per pull request: list 'mine' or 'review'.
 CREATE VIEW grafana_prs AS
@@ -198,6 +198,51 @@ CROSS JOIN LATERAL (VALUES ('all', a->'totals'), ('release', a->'latest'->'total
 CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(l.totals) = 'object' THEN l.totals ELSE '{}'::jsonb END) r
 WHERE s.panel = 'crash';
 
+-- One row per Honeycomb SLO, worst first (rank). state: triggered (a burn alert fires), ok, noEvents, noAlerts or unknown.
+-- budget_remaining: the error budget that is left, in %. Below 0: the SLO is out of budget.
+CREATE VIEW grafana_honeycomb_slos AS
+SELECT o.rank::int AS rank,
+       o.slo->>'name' AS name,
+       o.slo->>'url' AS url,
+       (o.slo->>'target')::numeric AS target,
+       o.slo->>'period' AS period,
+       COALESCE(o.slo->>'state', 'unknown') AS state,
+       (o.slo->>'compliance')::numeric AS compliance,
+       (o.slo->>'budgetRemaining')::numeric AS budget_remaining,
+       o.slo->>'burnAlerts' AS burn_alerts,
+       (SELECT string_agg(t, ', ') FROM jsonb_array_elements_text(grafana_array(o.slo->'tags')) t) AS tags,
+       s.data->>'environment' AS environment,
+       s.generated_at
+FROM panel_state s
+CROSS JOIN LATERAL jsonb_array_elements(grafana_array(s.data->'slos')) WITH ORDINALITY AS o(slo, rank)
+WHERE s.panel = 'honeycomb';
+
+-- One row per Honeycomb query of config.json. total: the sum of all groups. time_window: for example 24h.
+CREATE VIEW grafana_honeycomb_queries AS
+SELECT q.rank::int AS rank,
+       q.query->>'label' AS label,
+       q.query->>'dataset' AS dataset,
+       q.query->>'window' AS time_window,
+       (q.query->>'total')::numeric AS total,
+       q.query->>'url' AS url,
+       q.query->>'error' AS error,
+       s.generated_at
+FROM panel_state s
+CROSS JOIN LATERAL jsonb_array_elements(grafana_array(s.data->'queries')) WITH ORDINALITY AS q(query, rank)
+WHERE s.panel = 'honeycomb';
+
+-- The result rows of the Honeycomb queries: one row per group (key), in the order of the query.
+CREATE VIEW grafana_honeycomb_rows AS
+SELECT q.rank::int AS query_rank,
+       q.query->>'label' AS label,
+       r.rank::int AS rank,
+       r.item->>'key' AS key,
+       (r.item->>'value')::numeric AS value
+FROM panel_state s
+CROSS JOIN LATERAL jsonb_array_elements(grafana_array(s.data->'queries')) WITH ORDINALITY AS q(query, rank)
+CROSS JOIN LATERAL jsonb_array_elements(grafana_array(q.query->'rows')) WITH ORDINALITY AS r(item, rank)
+WHERE s.panel = 'honeycomb';
+
 -- Errors of the last run, from all panels.
 CREATE VIEW grafana_errors AS
 SELECT 'Pull requests' AS panel, r->>'label' AS source, r->>'error' AS message, s.generated_at
@@ -211,11 +256,15 @@ WHERE s.panel = 'crash'
 UNION ALL
 SELECT 'Incidents', s.data->>'queue', e, s.generated_at
 FROM panel_state s CROSS JOIN LATERAL jsonb_array_elements_text(grafana_array(s.data->'errors')) e
-WHERE s.panel = 'incidents';
+WHERE s.panel = 'incidents'
+UNION ALL
+SELECT 'Honeycomb', s.data->>'environment', e, s.generated_at
+FROM panel_state s CROSS JOIN LATERAL jsonb_array_elements_text(grafana_array(s.data->'errors')) e
+WHERE s.panel = 'honeycomb';
 
 -- The time of the last run of each panel.
 CREATE VIEW grafana_updates AS
-SELECT CASE panel WHEN 'prs' THEN 'Pull requests' WHEN 'crash' THEN 'Crashlytics' WHEN 'incidents' THEN 'Incidents' ELSE panel END AS panel,
+SELECT CASE panel WHEN 'prs' THEN 'Pull requests' WHEN 'crash' THEN 'Crashlytics' WHEN 'incidents' THEN 'Incidents' WHEN 'honeycomb' THEN 'Honeycomb' ELSE panel END AS panel,
        generated_at
 FROM panel_state;
 
@@ -224,4 +273,5 @@ REVOKE ALL ON ALL TABLES IN SCHEMA public FROM grafana_ro;
 GRANT CONNECT ON DATABASE morning_deck TO grafana_ro;
 GRANT USAGE ON SCHEMA public TO grafana_ro;
 GRANT SELECT ON grafana_prs, grafana_incidents, grafana_incident_queue, grafana_incident_others, grafana_crash_apps, grafana_crash_issues,
-                grafana_crash_history, grafana_crash_totals, grafana_errors, grafana_updates TO grafana_ro;
+                grafana_crash_history, grafana_crash_totals, grafana_honeycomb_slos, grafana_honeycomb_queries, grafana_honeycomb_rows,
+                grafana_errors, grafana_updates TO grafana_ro;
