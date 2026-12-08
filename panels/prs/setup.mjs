@@ -63,3 +63,37 @@ export default async function setup(ctx, { previous, credentials }) {
 
   return { config: { ...prev, me, repos }, credentials: { azureDevOps: ref } };
 }
+
+// ---- For the setup page (scripts/setup-ui.mjs). The fields are in panel.json → setup. ----
+export const credentialData = (input) => ({ user: 'pat', password: input.pat });
+
+/** Checks the token and loads the repo names of the first row's project, and the login. */
+export async function lookup({ values, input, http }) {
+  const { org, project } = (values.repos ?? [])[0] ?? {};
+  if (!org || !project) throw new Error('Type the organization and project in the first repo row first.');
+  if (!input.pat) throw new Error('Type the Personal Access Token first. n8n does not show a saved token.');
+  const auth = { user: 'pat', password: input.pat };
+  const base = `https://dev.azure.com/${encodeURIComponent(org)}`;
+  let repos;
+  try {
+    repos = (await http(`${base}/${encodeURIComponent(project)}/_apis/git/repositories?api-version=7.1`, auth)).value.map((r) => r.name).sort((a, b) => a.localeCompare(b));
+  } catch (e) {
+    throw new Error(`The token does not work for ${org}/${project} (${e.message}).`);
+  }
+  const data = await http(`${base}/_apis/connectionData`, auth).catch(() => null);
+  const me = data?.authenticatedUser?.properties?.Account?.$value ?? '';
+  return { message: `The token works. ${repos.length} repos are in the list of the Repo column.`, options: { 'repos.repo': repos }, values: me ? { me } : {} };
+}
+
+/** A repo address: https://dev.azure.com/<org>/<project>/_git/<repo> (or https://<org>.visualstudio.com/<project>/_git/<repo>). */
+export function fromLink(link) {
+  const u = new URL(link);
+  const parts = u.pathname.split('/').filter(Boolean).map(decodeURIComponent);
+  let org;
+  if (u.hostname === 'dev.azure.com') org = parts.shift();
+  else if (u.hostname.endsWith('.visualstudio.com')) org = u.hostname.split('.')[0];
+  const [project, kind, repo] = parts;
+  if (!org || !project) return null;
+  if (kind === '_git' && repo) return { message: `Added the repo ${repo}.`, row: { key: 'repos', values: { org, project, repo, label: repo } } };
+  return { message: 'Filled the organization and project. The address has no repo: open the repo (Repos → Files) to get it too.', row: { key: 'repos', values: { org, project } } };
+}

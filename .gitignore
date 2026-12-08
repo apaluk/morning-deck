@@ -10,3 +10,6 @@ node_modules/
 *.log
 # Claude local notes
 CLAUDE.local.md
+# IDE files
+.idea/
+.vscode/

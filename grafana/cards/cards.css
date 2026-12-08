@@ -225,6 +225,19 @@
 .mdk .rp-app.many .rp-txt { flex-direction: row; align-items: baseline; gap: 8px; }
 .mdk .rp-app.many .rp-val { font-size: 14px; flex: none; overflow: visible; }
 .mdk .rp-app.many .rp-cap { min-width: 0; }
+/* Honeycomb: one row per SLO (dot, name, compliance, budget left), and one column per query */
+.mdk.hc { display: flex; flex-direction: column; gap: 6px; padding: 0 6px 2px; }
+.mdk .hc-row { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto 104px; gap: 10px; align-items: center; }
+.mdk .hc-row a { font-weight: 600; }
+.mdk .hc-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--none); }
+.mdk .hc-dot.good { background: var(--good); } .mdk .hc-dot.warn { background: var(--warn); } .mdk .hc-dot.bad { background: var(--bad); }
+.mdk .hc-num { font-size: 12px; white-space: nowrap; }
+.mdk .left.good { color: var(--good-ink); } .mdk .left.warn { color: var(--warn-ink); } .mdk .left.bad { color: var(--bad-ink); }
+.mdk.hcq { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 18px; padding: 0 6px 2px; }
+.mdk .hcq-col { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.mdk .hcq-h { display: flex; gap: 8px; align-items: baseline; font-size: 12px; } .mdk .hcq-h a { font-weight: 600; font-size: 13px; } .mdk .hcq-h span { flex: none; }
+.mdk .hcq-total { font-size: 24px; font-weight: 700; line-height: 1.15; }
+.mdk .hcq-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; font-size: 12px; }
 /* The build button of a PR (pr-actions.js) */
 .mdk .act { flex: none; margin-left: auto; padding: 1px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--card); color: var(--text); font-size: 12px; font-weight: 600; cursor: pointer; user-select: none; }
 .mdk .act:hover { border-color: var(--info); color: var(--info); }
@@ -232,3 +245,24 @@
 .mdk .act.busy { opacity: .6; cursor: progress; }
 .mdk .act.done { border-color: var(--good); color: var(--good); cursor: default; }
 .mdk .act.fail { border-color: var(--bad); color: var(--bad-ink); }
+
+/* Sprint card: the platform chips, 5 stage numbers, the story point bar and its numbers (sprint.js) */
+.mdk.spr { display: flex; flex-direction: column; gap: 8px; padding: 0 6px 2px; overflow-y: auto; }
+.mdk .spr-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.mdk .spr-title { font-size: 14px; min-width: 0; }
+.mdk .spr-chips { display: flex; gap: 6px; flex: none; }
+.mdk .spr-chip { font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--muted); cursor: pointer; user-select: none; outline: none; }
+.mdk .spr-chip i { font-style: normal; font-weight: 500; opacity: 0.8; margin-left: 2px; }
+.mdk .spr-chip:hover { color: var(--text); border-color: var(--link); }
+.mdk .spr-chip[aria-checked="true"] { background: var(--info-bg); color: var(--info); border-color: var(--info); }
+.mdk .spr-chip:focus-visible { box-shadow: 0 0 0 2px var(--link); }
+.mdk .spr-stages { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.mdk .spr-st { padding: 6px 10px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--none); min-width: 0; }
+.mdk .spr-st.progress { border-left-color: var(--info); } .mdk .spr-st.review { border-left-color: var(--info); }
+.mdk .spr-st.test { border-left-color: var(--warn); } .mdk .spr-st.done { border-left-color: var(--good); }
+.mdk .spr-st .big { font-size: 22px; }
+.mdk .spr-bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--track); flex: none; }
+.mdk .spr-bar .d { background: var(--good); } .mdk .spr-bar .p { background: var(--info); }
+.mdk .spr-foot { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 12px; }
+.mdk .spr-foot a { color: var(--link); }
+.mdk .info { color: var(--info); }

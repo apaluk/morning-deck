@@ -126,3 +126,70 @@ async function openAndCloseEdit(packageName, token) {
   await fetch(`${EDITS(packageName)}/${encodeURIComponent(id)}`, { method: 'DELETE', headers, signal: AbortSignal.timeout(20000) }).catch(() => {});
   return 200;
 }
+
+// ---- For the setup page (scripts/setup-ui.mjs). The fields are in panel.json → setup. ----
+function parseKey(text) {
+  let key;
+  try { key = JSON.parse(text ?? ''); } catch { throw new Error('The key file is not a JSON file.'); }
+  if (!key?.client_email || !key?.private_key) throw new Error('The key file has no client_email or private_key.');
+  return key;
+}
+
+/** The n8n credential (Google Service Account API) with the androidpublisher scope, not the Crashlytics one. */
+export function credentialData(input) {
+  const key = parseKey(input.keyFile);
+  return { email: key.client_email, privateKey: key.private_key, httpNode: true, scopes: SCOPE };
+}
+
+/**
+ * Reads the key file, then opens and deletes a Play edit for each app with a package name. A failed call only warns:
+ * the invite can take hours to work. Never returns the key or the token.
+ */
+export async function lookup({ values, input }) {
+  const key = parseKey(input.keyFile);
+  const apps = (values?.apps ?? []).filter((a) => a?.packageName);
+  const lines = [`Service account: ${key.client_email}. Delete the file after the setup.`];
+  if (!apps.length) return { message: `${lines[0]} Fill in the package names to test the access.`, values: {} };
+  let token;
+  try {
+    token = await accessToken(key.client_email, key.private_key);
+  } catch (e) {
+    throw new Error(`Cannot get a Google token (${e.message}). Check that the key file is the one of this service account and is not deleted.`);
+  }
+  for (const app of apps) {
+    const name = app.label || app.packageName;
+    try {
+      const status = await openAndCloseEdit(app.packageName, token);
+      lines.push(status === 200 ? `${name}: OK.` : `${name}: ${playApiProblem(status)}`);
+    } catch (e) {
+      lines.push(`${name}: the test call failed (${e.message}).`);
+    }
+  }
+  return { message: lines.join(' '), values: {} };
+}
+
+/** An empty console link is left out, so the cards have no link. */
+export function normalize(config) {
+  const apps = (config.apps ?? []).map(({ console: link, ...a }) => ({ ...a, ...(link ? { console: link } : {}) }));
+  return { ...config, apps };
+}
+
+/**
+ * A Play Console address (https://play.google.com/console/…/developers/<id>/app/<id>/…) fills the console link of a new
+ * app row. A Play Store address (https://play.google.com/store/apps/details?id=<package>) fills its package name.
+ */
+export function fromLink(link) {
+  const u = new URL(link);
+  if (u.hostname !== 'play.google.com') return null;
+  const app = /^\/console\/(?:u\/\d+\/)?developers\/(\d+)\/app\/(\d+)/.exec(u.pathname);
+  if (app) {
+    return {
+      message: 'Filled the Play Console link of a new app. Type its package name and label.',
+      values: {},
+      row: { key: 'apps', values: { console: `https://play.google.com/console/developers/${app[1]}/app/${app[2]}/app-dashboard` } },
+    };
+  }
+  const pkg = u.pathname.startsWith('/store/apps/details') ? u.searchParams.get('id') : null;
+  if (pkg && PACKAGE.test(pkg)) return { message: 'Filled the package name of a new app. Type its label.', values: {}, row: { key: 'apps', values: { packageName: pkg } } };
+  return null;
+}

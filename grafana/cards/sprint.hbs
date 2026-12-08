@@ -1,0 +1,25 @@
+<div class="mdk spr {{mode}}">
+{{#with (first data)}}
+<div class="spr-h">
+<div class="spr-title"><b>{{sprint}}</b>{{#if end_text}}<span class="muted"> · {{days_left}} days left · ends {{end_text}}</span>{{/if}}</div>
+<div class="spr-chips" role="radiogroup" aria-label="Platform" data-current="{{platform}}">
+<span class="spr-chip" role="radio" tabindex="-1" aria-checked="false" data-value="all">All <i>{{all_tickets}}</i></span>
+<span class="spr-chip" role="radio" tabindex="-1" aria-checked="false" data-value="android">Android <i>{{android_tickets}}</i></span>
+<span class="spr-chip" role="radio" tabindex="-1" aria-checked="false" data-value="ios">iOS <i>{{ios_tickets}}</i></span>
+<span class="spr-chip" role="radio" tabindex="-1" aria-checked="false" data-value="bff">BFF <i>{{bff_tickets}}</i></span>
+</div>
+</div>
+<div class="spr-stages">
+<div class="spr-st open"><div class="lbl">Open</div><div class="big">{{open_tickets}}</div><div class="cap">{{num open_sp}} SP</div></div>
+<div class="spr-st progress"><div class="lbl">In progress</div><div class="big">{{progress_tickets}}</div><div class="cap">{{num progress_sp}} SP</div></div>
+<div class="spr-st review"><div class="lbl">In review</div><div class="big">{{review_tickets}}</div><div class="cap">{{num review_sp}} SP</div></div>
+<div class="spr-st test"><div class="lbl">In test</div><div class="big">{{test_tickets}}</div><div class="cap">{{num test_sp}} SP</div></div>
+<div class="spr-st done"><div class="lbl">Done</div><div class="big">{{done_tickets}}</div><div class="cap">{{num done_sp}} SP</div></div>
+</div>
+<div class="spr-bar" title="Done, in progress and open story points"><span class="d" style="width:{{done_pct}}%"></span><span class="p" style="width:{{progress_pct}}%"></span></div>
+<div class="spr-foot">
+<span><b>{{num sp_planned}} SP</b> planned · <span class="good">{{num sp_done}} done{{#if done_pct}} ({{done_pct}}%){{/if}}</span> · <span class="info">{{num sp_in_progress}} in progress</span> · {{num sp_open}} open</span>
+<span class="muted">{{#if unestimated}}{{unestimated}} without SP · {{/if}}{{#if truncated}}first 100 tickets only · {{/if}}<a href="{{sprint_url}}" target="_blank" rel="noopener">Open in Jira</a> · {{agoText updated_ms}}</span>
+</div>
+{{/with}}
+</div>

@@ -1,7 +1,6 @@
 {
   "title": "Pull requests (Azure DevOps)",
   "order": 1,
-  "cardId": "prs",
   "credentials": {
     "azureDevOps": "httpBasicAuth"
   },
@@ -27,5 +26,71 @@
     "Prepare action",
     "Call DevOps",
     "Store PRs"
-  ]
+  ],
+  "setup": {
+    "credential": {
+      "key": "azureDevOps",
+      "defaultName": "Azure DevOps",
+      "help": "Azure DevOps → User settings → Personal access tokens → New Token. Scopes: Code (Read) and Build (Read & execute). Rebuild of an expired build policy can also need Code (Status).",
+      "fields": [
+        {
+          "key": "pat",
+          "label": "Personal Access Token",
+          "secret": true,
+          "help": "Azure DevOps → User settings (top right) → Personal access tokens → New Token."
+        }
+      ]
+    },
+    "lookup": "Check the token and load the repos",
+    "lookupHelp": "Fill in the organization and project of the first row first. Then you can select the repos from a list.",
+    "fields": [
+      {
+        "key": "repos",
+        "label": "Repos",
+        "type": "rows",
+        "columns": [
+          {
+            "key": "org",
+            "label": "Organization",
+            "repeat": true,
+            "help": "dev.azure.com/<organization>/…"
+          },
+          {
+            "key": "project",
+            "label": "Project",
+            "repeat": true,
+            "help": "…/<organization>/<project>/…"
+          },
+          {
+            "key": "repo",
+            "label": "Repo",
+            "help": "…/_git/<repo>"
+          },
+          {
+            "key": "label",
+            "label": "Label on the dashboard",
+            "help": "A short name, for example Android."
+          },
+          {
+            "key": "buildDefinitionId",
+            "label": "Pipeline ID for Run build",
+            "type": "number",
+            "required": false,
+            "help": "Pipelines → your pipeline: the number after definitionId= in the address."
+          }
+        ],
+        "help": "One row for each repo on the dashboard."
+      },
+      {
+        "key": "me",
+        "label": "Your Azure DevOps login",
+        "help": "Usually your email. It decides which PRs are yours. To check it: Azure DevOps → your picture (top right) shows it under your name."
+      }
+    ],
+    "link": {
+      "label": "Paste a link to a repo",
+      "placeholder": "https://dev.azure.com/your-org/YourProject/_git/your-repo",
+      "help": "Open the repo in Azure DevOps and copy the address from the browser. It fills the organization, project and repo."
+    }
+  }
 }

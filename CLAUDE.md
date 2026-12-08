@@ -1,6 +1,7 @@
 # Morning Deck
 
-A personal dashboard served by n8n: PRs (Azure DevOps), Crashlytics and incidents (Jira Service Management).
+A personal Grafana dashboard: PRs (Azure DevOps), Crashlytics and incidents (Jira Service Management). n8n fetches
+the data into Postgres.
 Read `README.md` and `docs/architecture.md` first. `docs/adding-a-panel.md` explains `panel.json` and `setup.mjs`.
 
 ## Commands
@@ -8,8 +9,9 @@ Read `README.md` and `docs/architecture.md` first. `docs/adding-a-panel.md` expl
 - `npm test`: run all tests. Run them after each change.
 - `npm run build`: build the workflow JSON into `dist/`.
 - `npm run deploy`: build and publish the workflow to the n8n in `.env`. Use `-- --dry` for a summary only.
-- `npm run setup`: the interactive setup wizard for a new user.
-- `npm run preview`: render the page locally.
+- `npm run setup`: the setup page in the browser (panels on and off, their settings, deploy). The first steps (n8n, API
+  key, database, Grafana) run in the terminal when they are necessary. `npm run setup:cli` asks everything in the terminal.
+- `npm run grafana`: build the Grafana dashboard JSON from `scripts/grafana.mjs`.
 
 ## Rules
 

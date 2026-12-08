@@ -1,0 +1,519 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Morning Deck setup</title>
+<style>
+:root {
+  --bg: #f6f7f9; --panel: #ffffff; --text: #1d2330; --muted: #6b7385; --line: #e8eaef; --line-strong: #cfd4dd; --hover: #f2f4f7;
+  --green: #1f8a4c; --amber: #a66300; --red: #c4322b; --blue: #2459c4; --on-blue: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #12151b; --panel: #1a1e26; --text: #e6e9ef; --muted: #8d95a7; --line: #262b35; --line-strong: #3a4150; --hover: #20252e;
+    --green: #4cc27e; --amber: #f0b44c; --red: #f0716a; --blue: #7aa2f7; --on-blue: #12151b;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 980px; margin: 0 auto; padding: 20px 16px 110px; }
+header { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+h1 { font-size: 20px; margin: 0; flex: 1; }
+h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 22px 0 8px; }
+h3 { font-size: 15px; margin: 0; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; margin-bottom: 10px; }
+.card.over { border-color: var(--blue); }
+.card.dragging { opacity: .5; }
+.row { display: flex; align-items: center; gap: 10px; padding: 10px 14px; }
+.row + .row { border-top: 1px solid var(--line); }
+.row .name { width: 110px; color: var(--muted); flex: none; }
+.row .grow, .head .grow { flex: 1; min-width: 0; }
+.head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; }
+.grip { cursor: grab; color: var(--muted); user-select: none; padding: 0 2px; }
+.body { border-top: 1px solid var(--line); padding: 14px; }
+.badge { font-size: 12px; padding: 1px 9px; border-radius: 10px; background: var(--hover); color: var(--muted); white-space: nowrap; }
+.badge.ok { color: var(--green); } .badge.warn { color: var(--amber); } .badge.bad { color: var(--red); }
+.ok-text { color: var(--green); } .bad-text { color: var(--red); } .muted { color: var(--muted); }
+button { font: inherit; font-size: 13px; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--line-strong); background: var(--panel); color: var(--text); cursor: pointer; white-space: nowrap; }
+button:hover { border-color: var(--muted); }
+button:disabled { opacity: .5; cursor: default; }
+button.primary { background: var(--blue); border-color: var(--blue); color: var(--on-blue); font-weight: 600; }
+button.small { padding: 1px 7px; font-size: 12px; }
+input[type=text], input[type=number], input[type=password], select, textarea {
+  font: inherit; width: 100%; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--line-strong); background: var(--bg); color: var(--text);
+}
+textarea { font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; min-height: 90px; resize: vertical; }
+input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+.field { margin-bottom: 12px; max-width: 620px; }
+.field.wide { max-width: none; }
+.field > label { display: block; font-weight: 600; margin-bottom: 3px; }
+.help { color: var(--muted); font-size: 12px; margin-top: 3px; }
+.box { border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-bottom: 14px; }
+.box > .title { font-weight: 600; margin-bottom: 8px; }
+table { border-collapse: collapse; width: 100%; }
+th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 600; padding: 0 6px 4px 0; }
+td { padding: 0 6px 6px 0; vertical-align: top; }
+td.act { width: 1%; }
+.msg { white-space: pre-line; margin: 8px 0 0; }
+.notice { border: 1px solid var(--red); border-left-width: 4px; border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; }
+.notice b { color: var(--red); }
+.notice ul { margin: 6px 0 0; padding-left: 18px; }
+.invalid > input, .invalid > select, .invalid > textarea, td.invalid input, td.invalid textarea, .box.invalid { border-color: var(--red); }
+.need { color: var(--red); font-size: 12px; margin-top: 3px; }
+.link { display: flex; gap: 8px; }
+th .help { font-weight: 400; margin: 0 0 2px; }
+.switch { position: relative; width: 36px; height: 20px; flex: none; }
+.switch input { opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; position: absolute; z-index: 1; }
+.switch span { position: absolute; inset: 0; border-radius: 10px; background: var(--line-strong); transition: background .15s; }
+.switch span::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--panel); transition: transform .15s; }
+.switch input:checked + span { background: var(--green); }
+.switch input:checked + span::after { transform: translateX(16px); }
+.switch input:focus-visible + span { outline: 2px solid var(--blue); outline-offset: 1px; }
+.bar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--panel); border-top: 1px solid var(--line-strong); }
+.bar > div { max-width: 980px; margin: 0 auto; padding: 12px 16px; display: flex; align-items: center; gap: 14px; }
+.bar .msg { flex: 1; margin: 0; }
+a { color: var(--blue); }
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Morning Deck setup</h1><button type="button" id="close" title="Stop the setup page">Close</button></header>
+  <h2>This computer</h2>
+  <section class="card" id="status"></section>
+  <h2>Panels</h2>
+  <p class="muted" style="margin:0 0 10px">Turn a panel on to fetch its data for the dashboard. Drag a panel, or use the arrows, to change the order of the fetch. Changes go live with <b>Save and deploy</b>.</p>
+  <section id="panels"></section>
+</main>
+<div class="bar"><div><p class="msg" id="result"></p><button type="button" class="primary" id="deploy">Save and deploy</button></div></div>
+<script>
+// The setup page of scripts/setup-ui.mjs. All text goes into the page as text nodes, never as HTML.
+const TOKEN = new URLSearchParams(location.search).get('token');
+const OPEN = (new URLSearchParams(location.search).get('open') || '').split(',');   // …&open=prs opens the settings of a panel
+let S = null;            // the state from the server
+let order = [];          // panel names in the order of this page
+const forms = {};        // name → { values, cred, options, open, dirty, msg, raw }
+
+async function call(method, path, body) {
+  const res = await fetch(path, { method, headers: { 'X-Setup-Token': TOKEN, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  const json = await res.json().catch(() => ({ error: 'HTTP ' + res.status }));
+  if (!res.ok) throw new Error(json.error || 'HTTP ' + res.status);
+  return json;
+}
+function h(tag, attrs, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === false || v === null || v === undefined) continue;
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'class') el.className = v;
+    else if (k in el && k !== 'list') el[k] = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of children.flat(Infinity)) if (c !== null && c !== undefined && c !== false) el.append(c.nodeType ? c : document.createTextNode(String(c)));
+  return el;
+}
+const panel = (name) => S.panels.find((p) => p.name === name);
+// Marks a form as changed. The badge changes in place, so the input keeps the focus.
+function markDirty(name) {
+  if (forms[name].dirty) return;
+  forms[name].dirty = true;
+  const badge = document.querySelector(`[data-badge="${name}"]`);
+  if (badge) { badge.className = 'badge warn'; badge.textContent = 'Not saved'; }
+}
+const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
+
+async function load() {
+  S = await call('GET', '/api/state');
+  order = [...order.filter((n) => panel(n)), ...S.panels.map((p) => p.name).filter((n) => !order.includes(n))];
+  for (const p of S.panels) {
+    const f = forms[p.name] ??= { open: OPEN.includes(p.name), dirty: false, options: {}, msg: null, raw: new WeakMap(), text: {} };
+    if (!f.dirty) {
+      f.values = clone(p.values);
+      f.text = {};
+      f.cred = p.credential && { mode: p.credential.current ? 'existing' : 'new', id: p.credential.current ?? p.credential.existing[0]?.id ?? null, name: p.setup.credential.defaultName, input: {} };
+    }
+  }
+  render();
+}
+
+// ---- This computer ----
+function renderStatus() {
+  const n = S.n8n;
+  const row = (name, ok, ...content) => h('div', { class: 'row' }, h('span', { class: 'name' }, name), h('span', { class: ok ? 'ok-text' : 'bad-text' }, ok ? '✓' : '✕'), h('div', { class: 'grow' }, ...content));
+  const key = h('input', { type: 'password', placeholder: 'Paste the API key', autocomplete: 'off' });
+  const keyMsg = h('span', { class: 'bad-text' });
+  const saveKey = async () => { try { await call('POST', '/api/apikey', { key: key.value }); await load(); } catch (e) { keyMsg.textContent = ' ' + e.message; } };
+  document.getElementById('status').replaceChildren(
+    row('n8n', n.ok, n.ok ? h('a', { href: n.url, target: '_blank', rel: 'noopener' }, n.url) : `n8n does not answer at ${n.url}. Start it, or run \`npm run setup:cli\` in the terminal.`),
+    row('API key', n.keyOk, n.keyOk ? 'The API key in .env works.' : !n.ok ? 'Not checked.' : h('div', {},
+      h('div', {}, 'n8n does not accept the API key in .env. Create a key in ', h('a', { href: n.url + '/settings/api', target: '_blank', rel: 'noopener' }, 'n8n → Settings → n8n API'), ' with "No expiration", and paste it here.'),
+      h('div', { style: 'display:flex;gap:8px;margin-top:6px;max-width:520px' }, key, h('button', { type: 'button', onclick: saveKey }, 'Save')), keyMsg)),
+    row('Database', S.database, S.database ? 'Postgres has its n8n credential.' : 'Not set up. Run `npm run setup:cli` in the terminal.'),
+    settingsRow(row),
+    workflowRow(row),
+    row('Your dashboard', true, grafanaLogin()),
+  );
+}
+
+// The Grafana address and login. The password comes from .env only on a click, so it is not in the page before.
+function grafanaLogin() {
+  const g = S.grafana;
+  const link = h('a', { href: g.url, target: '_blank', rel: 'noopener' }, g.url);
+  if (!g.hasPassword) return h('span', {}, link, ' (Grafana: user admin, password GRAFANA_ADMIN_PASSWORD in .env)');
+  const msg = h('span', { class: 'muted' });
+  const shown = h('code', { style: 'user-select:all' });
+  const get = async () => (await call('POST', '/api/grafana-password')).password;
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(await get()); msg.textContent = ' Copied. Paste it in the Grafana login.'; }
+    catch (e) { msg.textContent = ' Cannot copy (' + e.message + '). Select Show.'; }
+  };
+  const show = async (e) => {
+    try {
+      if (shown.textContent) { shown.textContent = ''; e.target.textContent = 'Show'; return; }
+      shown.textContent = await get(); e.target.textContent = 'Hide'; msg.textContent = '';
+    } catch (err) { msg.textContent = ' ' + err.message; }
+  };
+  return h('div', {},
+    h('div', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap' }, link, h('span', {}, 'User: ', h('code', { style: 'user-select:all' }, g.user)),
+      h('button', { type: 'button', class: 'small', onclick: copy }, 'Copy password'), h('button', { type: 'button', class: 'small', onclick: show }, 'Show'), shown, msg),
+    h('div', { class: 'muted', style: 'font-size:12px;margin-top:2px' }, 'Grafana asks for the login once and keeps you logged in. This is the password from .env: if you changed it in Grafana, use your own.'));
+}
+
+// Which config.json this run uses. Without one, the settings can come back from the workflow of an earlier deploy.
+function settingsRow(row) {
+  const c = S.config;
+  const sources = S.n8n.workflow ? [S.n8n.workflow] : S.n8n.others;
+  const missing = S.panels.filter((p) => !c.panels.includes(p.title)).length;
+  const read = async (w) => {
+    try {
+      const res = await call('POST', '/api/import', { id: w.id });
+      for (const f of Object.values(forms)) f.dirty = false;
+      await load();
+      show(true, res.panels.length ? `Read the settings of ${res.panels.join(', ')} from the workflow "${w.name}".` : `The workflow "${w.name}" has no settings that are missing here.`);
+    } catch (e) { show(false, e.message); }
+  };
+  const offer = S.n8n.keyOk && missing > 0 && sources.map((w) => h('div', { style: 'display:flex;gap:10px;align-items:center;margin-top:6px' },
+    h('button', { type: 'button', onclick: () => read(w) }, 'Read the settings from n8n'), `from the workflow "${w.name}" (${w.id}). Only missing settings are added.`));
+  return row('Settings', c.exists, c.exists
+    ? (c.panels.length ? `${c.file} has the settings of: ${c.panels.join(', ')}.` : `${c.file} has no panel settings yet.`)
+    : `There is no ${c.file}. If you have one in another folder, run \`npm run setup\` there. Else the first Save creates it.`, offer);
+}
+
+// The workflow that deploy writes to. Two workflows cannot be published for the same webhook address (n8n answers 409).
+function workflowRow(row) {
+  const n = S.n8n;
+  const use = async (id) => { try { await call('POST', '/api/workflow', { id }); await load(); } catch (e) { show(false, e.message); } };
+  if (n.workflow) {
+    const live = n.others.filter((w) => w.active);
+    return row('Workflow', !live.length, `Deploy replaces the workflow "${n.workflow.name}" (${n.workflow.id}).`,
+      live.length ? h('div', { class: 'bad-text' }, `Another published workflow uses the same webhook address: ${live.map((w) => `"${w.name}" (${w.id})`).join(', ')}. Unpublish or delete it in n8n, or the deploy fails.`) : null);
+  }
+  if (!n.others.length) return row('Workflow', true, 'The first deploy creates a new workflow.');
+  return row('Workflow', false, 'n8n already has a workflow for this webhook address. Select the one that deploy replaces:',
+    n.others.map((w) => h('div', { style: 'display:flex;gap:10px;align-items:center;margin-top:6px' },
+      h('button', { type: 'button', onclick: () => use(w.id) }, 'Use this workflow'), `"${w.name}" (${w.id}) · ${w.active ? 'published' : 'not published'}`)),
+    h('div', { class: 'help' }, 'Select the published one. Delete the others in n8n.'));
+}
+
+// ---- Fields ----
+// One input for a field (or a column of a rows field). get/set read and write the value; `opts` are the loaded options.
+function input(field, get, set, { placeholder = '', opts = null, id, textStore, listId } = {}) {
+  const type = field.type || 'text';
+  if (type === 'bool') return h('input', { type: 'checkbox', id, checked: !!get(), onchange: (e) => set(e.target.checked) });
+  if (type === 'select' || (opts && !listId)) {
+    const options = (field.options || opts).map((o) => (typeof o === 'object' ? o : { value: o, label: String(o) }));
+    const cur = get();
+    if (cur !== null && cur !== undefined && cur !== '' && !options.some((o) => o.value === cur)) options.unshift({ value: cur, label: String(cur) });
+    const sel = h('select', { id, onchange: (e) => set(options[e.target.selectedIndex - 1]?.value ?? null) },
+      h('option', { value: '' }, 'Select…'), options.map((o) => h('option', { selected: o.value === cur }, field.options || o.label === String(o.value) ? o.label : `${o.label} (${o.value})`)));
+    return sel;
+  }
+  if (type === 'json') {
+    const text = textStore.get() ?? (get() === null || get() === undefined ? '' : JSON.stringify(get(), null, 2));
+    return h('textarea', { id, spellcheck: false, placeholder, value: text, oninput: (e) => { textStore.set(e.target.value); set(get()); } });
+  }
+  if (type === 'list') {
+    return h('input', { type: 'text', id, placeholder, value: (get() || []).join(', '), oninput: (e) => set(e.target.value.split(',').map((s) => s.trim()).filter(Boolean)) });
+  }
+  if (type === 'number') {
+    return h('input', { type: 'number', id, step: 'any', placeholder, value: get() ?? '', list: listId, oninput: (e) => set(e.target.value === '' ? null : Number(e.target.value)) });
+  }
+  return h('input', { type: 'text', id, placeholder, value: get() ?? '', list: listId, oninput: (e) => set(e.target.value.trim() === '' ? null : e.target.value.trim()) });
+}
+
+const empty = (v) => v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length);
+const missing = (field, v) => field.required !== false && field.type !== 'bool' && empty(v);
+
+function rowsField(p, f, field) {
+  const rows = (f.values[field.key] ||= []);
+  const sample = (Array.isArray(p.placeholders[field.key]) && p.placeholders[field.key][0]) || {};
+  const touch = () => markDirty(p.name);
+  const jsonStore = (row, col) => ({
+    get: () => f.raw.get(row)?.[col.key],
+    set: (text) => { f.raw.set(row, { ...(f.raw.get(row) || {}), [col.key]: text }); },
+  });
+  const lists = field.columns.filter((c) => f.options[field.key + '.' + c.key]).map((c) =>
+    h('datalist', { id: `dl-${p.name}-${field.key}-${c.key}` }, f.options[field.key + '.' + c.key].map((o) => h('option', { value: typeof o === 'object' ? o.value : o }))));
+  const table = h('table', {},
+    h('thead', {}, h('tr', {}, field.columns.map((c) => h('th', {}, c.label + (c.required === false ? ' (optional)' : ''), c.help && h('div', { class: 'help' }, c.help))), h('th', {}))),
+    h('tbody', {}, rows.map((row, i) => h('tr', {},
+      field.columns.map((c) => h('td', { class: f.need && missing(c, row[c.key]) && f.raw.get(row)?.[c.key] === undefined ? 'invalid' : null }, input(c, () => row[c.key], (v) => { if (v === null && c.type !== 'json') delete row[c.key]; else if (c.type !== 'json') row[c.key] = v; touch(); },
+        { placeholder: c.placeholder ?? placeholderOf(sample[c.key], ''), textStore: jsonStore(row, c), listId: f.options[field.key + '.' + c.key] ? `dl-${p.name}-${field.key}-${c.key}` : undefined }))),
+      h('td', { class: 'act' }, h('button', { type: 'button', class: 'small', title: 'Remove this row', 'aria-label': 'Remove row ' + (i + 1), onclick: () => { rows.splice(i, 1); touch(); render(); } }, '✕'))))));
+  const add = () => {
+    // a new row starts with the defaults, and with the values of the row above it for the columns marked "repeat"
+    const last = rows[rows.length - 1] || {};
+    const row = Object.fromEntries(field.columns.map((c) => [c.key, c.repeat && last[c.key] !== undefined ? last[c.key] : c.default]).filter(([, v]) => v !== undefined));
+    rows.push(row); touch(); render();
+  };
+  return h('div', {}, lists, rows.length ? table : h('div', { class: 'muted', style: 'margin-bottom:6px' }, 'No rows yet.'), h('button', { type: 'button', class: 'small', onclick: add }, '+ Add a row'));
+}
+
+// A row from a pasted link: fills a row that has room for it, or adds a new one. Returns false when it is there already.
+function mergeRow(f, key, incoming) {
+  const rows = (f.values[key] ||= []);
+  const keys = Object.keys(incoming);
+  if (rows.some((r) => keys.every((k) => r[k] === incoming[k]))) return false;
+  const fits = rows.find((r) => keys.every((k) => empty(r[k]) || typeof r[k] === 'boolean' || r[k] === incoming[k]));
+  if (fits) Object.assign(fits, incoming); else rows.push({ ...incoming });
+  return true;
+}
+async function useLink(name, link) {
+  const f = forms[name];
+  try {
+    const res = await call('POST', '/api/link', { panel: name, link });
+    Object.assign(f.values, res.values);
+    const added = !res.row || mergeRow(f, res.row.key, res.row.values);
+    f.linkMsg = { ok: true, text: added ? res.message : 'The fields are filled. The row of this link is in the list already.' };
+    f.link = '';
+    markDirty(name);
+  } catch (e) {
+    f.linkMsg = { ok: false, text: e.message };
+  }
+  render();
+}
+
+// The values to send: JSON texts are parsed here. Returns { values } or throws with the field name.
+function collect(p, f) {
+  const values = clone(f.values);
+  for (const field of p.setup.fields) {
+    if (field.type === 'json' && f.text[field.key] !== undefined) values[field.key] = parseJson(f.text[field.key], field.label);
+    if (field.type !== 'rows') continue;
+    (f.values[field.key] || []).forEach((row, i) => {
+      for (const c of field.columns.filter((c) => c.type === 'json')) {
+        const text = f.raw.get(row)?.[c.key];
+        if (text !== undefined) values[field.key][i][c.key] = parseJson(text, `${field.label}, row ${i + 1}, ${c.label}`);
+      }
+    });
+  }
+  return values;
+}
+function parseJson(text, label) {
+  if (!text.trim()) return null;
+  try { return JSON.parse(text); } catch (e) { throw new Error(`${label}: this is not valid JSON (${e.message}).`); }
+}
+function credentialToSend(f) {
+  if (!f.cred) return { mode: 'keep' };
+  if (f.cred.mode === 'existing') return f.cred.id ? { mode: 'existing', id: f.cred.id } : { mode: 'keep' };
+  const filled = Object.values(f.cred.input).some((v) => String(v || '').trim());
+  return filled ? { mode: 'new', name: f.cred.name, input: f.cred.input } : { mode: 'keep' };
+}
+
+async function savePanel(name) {
+  const p = panel(name);
+  const f = forms[name];
+  const res = await call('POST', '/api/panel', { panel: name, values: collect(p, f), credential: credentialToSend(f) });
+  f.dirty = false;
+  f.msg = { ok: true, text: res.credentialSet ? 'Saved.' : 'Saved without a credential. The panel can be turned on when it has one.' };
+  await load();
+  if (!panel(name).problems.length) f.need = false;
+}
+async function runLookup(name) {
+  const f = forms[name];
+  const p = panel(name);
+  try {
+    const res = await call('POST', '/api/lookup', { panel: name, values: collect(p, f), input: f.cred?.input || {} });
+    Object.assign(f.options, res.options);
+    for (const [k, v] of Object.entries(res.values)) if (f.values[k] === null || f.values[k] === undefined || f.values[k] === '') { f.values[k] = v; f.dirty = true; }
+    f.msg = { ok: true, text: res.message };
+  } catch (e) {
+    f.msg = { ok: false, text: e.message };
+  }
+  render();
+}
+
+function credentialBox(p, f) {
+  const c = p.credential;
+  const spec = p.setup.credential;
+  const touch = () => markDirty(p.name);
+  const choice = h('select', { id: `cred-${p.name}`, onchange: (e) => { const v = e.target.value; f.cred.mode = v === '' ? 'new' : 'existing'; if (v) f.cred.id = v; touch(); render(); } },
+    c.existing.map((x) => h('option', { value: x.id, selected: f.cred.mode === 'existing' && f.cred.id === x.id }, `Use the n8n credential "${x.name}"`)),
+    h('option', { value: '', selected: f.cred.mode === 'new' }, 'Create a new credential'));
+  const fields = f.cred.mode !== 'new' ? [] : [
+    h('p', { class: 'help', style: 'margin:0 0 10px' }, spec.help),
+    spec.fields.map((cf) => h('div', { class: 'field' }, h('label', { for: `cred-${p.name}-${cf.key}` }, cf.label),
+      cf.type === 'file'
+        ? h('input', { type: 'file', id: `cred-${p.name}-${cf.key}`, accept: '.json,application/json', onchange: async (e) => { f.cred.input[cf.key] = e.target.files[0] ? await e.target.files[0].text() : ''; touch(); } })
+        : h('input', { type: cf.secret ? 'password' : 'text', id: `cred-${p.name}-${cf.key}`, autocomplete: 'off', value: f.cred.input[cf.key] || '', oninput: (e) => { f.cred.input[cf.key] = e.target.value; touch(); } }),
+      cf.help && h('div', { class: 'help' }, cf.help),
+      cf.type === 'file' && f.cred.input[cf.key] && h('div', { class: 'help' }, 'A file is loaded. Select a file again only to change it.'))),
+    h('div', { class: 'field' }, h('label', { for: `cred-${p.name}-name` }, 'Name of the new n8n credential'),
+      h('input', { type: 'text', id: `cred-${p.name}-name`, value: f.cred.name, oninput: (e) => { f.cred.name = e.target.value; touch(); } })),
+    h('p', { class: 'help', style: 'margin:0' }, 'The token goes straight into n8n. It is not saved in a file.'),
+  ];
+  const needed = f.need && !c.current && f.cred.mode === 'new' && !Object.values(f.cred.input).some((v) => String(v || '').trim());
+  return h('div', { class: 'box' + (needed ? ' invalid' : '') }, h('div', { class: 'title' }, 'Access'),
+    needed && h('div', { class: 'need', style: 'margin:0 0 8px' }, c.existing.length ? 'Select a credential, or fill in the fields to create one.' : 'Fill in these fields to create the credential.'),
+    S.n8n.keyOk ? h('div', { class: 'field' }, h('label', { for: `cred-${p.name}` }, 'n8n credential'), choice) : h('p', { class: 'bad-text', style: 'margin:0 0 8px' }, 'n8n does not answer, so the credentials cannot be listed.'),
+    fields);
+}
+
+function panelBody(p, f) {
+  const touch = () => markDirty(p.name);
+  const fields = p.setup.fields.map((field) => {
+    const id = `f-${p.name}-${field.key}`;
+    const control = field.type === 'rows' ? rowsField(p, f, field)
+      : input(field, () => f.values[field.key], (v) => { if (field.type !== 'json') f.values[field.key] = v; touch(); },
+        { id, placeholder: placeholderOf(p.placeholders[field.key]), opts: f.options[field.key], textStore: { get: () => f.text[field.key], set: (t) => { f.text[field.key] = t; } } });
+    const need = f.need && missing(field, f.values[field.key]) && f.text[field.key] === undefined;
+    return h('div', { class: 'field' + (field.type === 'rows' || field.type === 'json' ? ' wide' : '') + (need ? ' invalid' : '') },
+      h('label', { for: field.type === 'rows' ? null : id }, field.label + (field.required === false ? ' (optional)' : '')), control,
+      need && h('div', { class: 'need' }, field.type === 'rows' ? 'Add at least one row.' : 'This field is necessary.'),
+      field.help && h('div', { class: 'help' }, field.help));
+  });
+  const link = p.setup.link;
+  const linkId = `link-${p.name}`;
+  const go = () => { if ((f.link || '').trim()) useLink(p.name, f.link); };
+  const linkBox = link && h('div', { class: 'box' }, h('div', { class: 'field wide', style: 'margin:0' },
+    h('label', { for: linkId }, link.label + ' (optional)'),
+    h('div', { class: 'link' },
+      h('input', { type: 'text', id: linkId, placeholder: link.placeholder, value: f.link || '', oninput: (e) => { f.link = e.target.value; }, onkeydown: (e) => { if (e.key === 'Enter') go(); } }),
+      h('button', { type: 'button', onclick: go }, 'Fill in')),
+    h('div', { class: 'help' }, link.help),
+    f.linkMsg && h('p', { class: 'msg ' + (f.linkMsg.ok ? 'ok-text' : 'bad-text'), role: 'status' }, f.linkMsg.text)));
+  const notice = f.need && p.problems.length > 0 && h('div', { class: 'notice', role: 'alert' },
+    h('b', {}, 'This panel cannot be on yet.'), ' Fill in what is in red, then select Save. The switch works after that.',
+    h('ul', {}, p.problems.map((x) => h('li', {}, x))));
+  const saveBtn = h('button', { type: 'button', class: 'primary', onclick: async (e) => {
+    e.target.disabled = true;
+    try { await savePanel(p.name); } catch (err) { f.need = true; f.msg = { ok: false, text: err.message }; render(); }
+  } }, 'Save');
+  return h('div', { class: 'body' },
+    notice,
+    p.setup.intro && h('p', { class: 'muted', style: 'margin:0 0 12px' }, p.setup.intro),
+    credentialBox(p, f),
+    p.setup.lookup && f.cred.mode === 'new' && h('div', { style: 'margin-bottom:14px' },
+      h('button', { type: 'button', onclick: (e) => { e.target.disabled = true; e.target.textContent = 'Loading…'; runLookup(p.name); } }, p.setup.lookup),
+      p.setup.lookupHelp && h('span', { class: 'help' }, ' ' + p.setup.lookupHelp)),
+    linkBox,
+    fields,
+    h('div', { style: 'display:flex;gap:12px;align-items:center' }, saveBtn, f.dirty && h('span', { class: 'muted' }, 'Not saved yet.')),
+    f.msg && h('p', { class: 'msg ' + (f.msg.ok ? 'ok-text' : 'bad-text'), role: 'status' }, f.msg.text));
+}
+const placeholderOf = (v, lead = 'For example: ') => (v === null || v === undefined || typeof v === 'object' || typeof v === 'boolean' ? '' : lead + v);
+
+// ---- Panels: on/off and order ----
+async function saveOrder() {
+  await call('POST', '/api/panels', { panels: order.filter((n) => panel(n).enabled) });
+}
+// Opens the settings of a panel and shows what it needs before it can be on.
+function askForSettings(name, text) {
+  const f = forms[name];
+  f.open = true;
+  f.need = true;
+  f.msg = text ? { ok: false, text } : null;
+  render();
+  const card = document.querySelector(`[data-panel="${name}"]`);
+  card?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  card?.querySelector('.invalid input, .invalid select, .invalid textarea, .invalid button')?.focus({ preventScroll: true });
+}
+async function toggle(name, on) {
+  const f = forms[name];
+  try {
+    if (on && f.dirty) await savePanel(name);
+    if (on && panel(name).problems.length) return askForSettings(name);
+    panel(name).enabled = on;
+    await saveOrder();
+    f.msg = null;
+    await load();
+  } catch (e) {
+    panel(name).enabled = !on;
+    if (on) askForSettings(name, e.message);
+    else { show(false, e.message); render(); }
+  }
+}
+async function move(name, to) {
+  const from = order.indexOf(name);
+  if (to < 0 || to >= order.length || from === to) return;
+  order.splice(to, 0, order.splice(from, 1)[0]);
+  render();
+  try { await saveOrder(); } catch (e) { show(false, e.message); }
+}
+let dragged = null;
+function renderPanels() {
+  document.getElementById('panels').replaceChildren(...order.map((name, i) => {
+    const p = panel(name);
+    const f = forms[name];
+    const ready = p.problems.length === 0;
+    const badge = f.dirty ? ['warn', 'Not saved'] : ready ? ['ok', 'Ready'] : [p.enabled ? 'bad' : 'warn', p.problems[0].length > 60 ? 'Needs settings' : p.problems[0]];
+    const card = h('section', { class: 'card', 'aria-label': p.title, 'data-panel': name,
+      ondragover: (e) => { if (dragged && dragged !== name) { e.preventDefault(); card.classList.add('over'); } },
+      ondragleave: () => card.classList.remove('over'),
+      ondrop: (e) => { e.preventDefault(); card.classList.remove('over'); if (dragged) move(dragged, i); } },
+      h('div', { class: 'head', draggable: true, ondragstart: (e) => { dragged = name; card.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; }, ondragend: () => { dragged = null; card.classList.remove('dragging'); } },
+        h('span', { class: 'grip', title: 'Drag to change the order', 'aria-hidden': 'true' }, '⠿'),
+        h('label', { class: 'switch', title: p.enabled ? 'On: the workflow fetches its data' : 'Off' },
+          h('input', { type: 'checkbox', checked: p.enabled, 'aria-label': `Show the panel ${p.title}`, onchange: (e) => toggle(name, e.target.checked) }), h('span', {})),
+        h('h3', { class: 'grow' }, p.title),
+        h('span', { class: 'badge ' + badge[0], 'data-badge': name, title: p.problems.join('\n') }, badge[1]),
+        h('button', { type: 'button', class: 'small', title: 'Move up', 'aria-label': `Move ${p.title} up`, disabled: i === 0, onclick: () => move(name, i - 1) }, '↑'),
+        h('button', { type: 'button', class: 'small', title: 'Move down', 'aria-label': `Move ${p.title} down`, disabled: i === order.length - 1, onclick: () => move(name, i + 1) }, '↓'),
+        p.setup && h('button', { type: 'button', 'aria-expanded': String(f.open), onclick: () => { f.open = !f.open; render(); } }, f.open ? 'Hide settings' : 'Settings')),
+      f.open && p.setup && panelBody(p, f));
+    return card;
+  }));
+}
+
+function render() {
+  // keep the focus and the scroll position over a new render
+  const active = document.activeElement?.id;
+  const y = scrollY;
+  renderStatus();
+  renderPanels();
+  if (active) document.getElementById(active)?.focus();
+  scrollTo(0, y);
+}
+function show(ok, text, link) {
+  const el = document.getElementById('result');
+  el.className = 'msg ' + (ok === null ? 'muted' : ok ? 'ok-text' : 'bad-text');
+  el.replaceChildren(text, link ? ' ' : '', link ? h('a', { href: link, target: '_blank', rel: 'noopener' }, 'Open your dashboard') : '');
+}
+
+document.getElementById('deploy').addEventListener('click', async (e) => {
+  const btn = e.target;
+  btn.disabled = true;
+  try {
+    for (const name of order.filter((n) => forms[n].dirty)) {
+      show(null, `Saving ${panel(name).title}…`);
+      try { await savePanel(name); } catch (err) { forms[name].open = true; forms[name].msg = { ok: false, text: err.message }; render(); throw new Error(`${panel(name).title}: ${err.message}`); }
+    }
+    show(null, 'Deploying the workflow and fetching the data. This can take a minute…');
+    const res = await call('POST', '/api/deploy');
+    show(true, `Published "${res.name}" with ${res.panels.length} panel${res.panels.length === 1 ? '' : 's'}. ${res.note}`, res.dashboard);
+    await load();
+  } catch (err) {
+    show(false, err.message);
+  }
+  btn.disabled = false;
+});
+document.getElementById('close').addEventListener('click', async () => {
+  if (Object.values(forms).some((f) => f.dirty) && !confirm('Some settings are not saved. Close the setup page?')) return;
+  await call('POST', '/api/quit').catch(() => {});
+  document.body.replaceChildren(h('main', {}, h('h1', {}, 'The setup page is stopped.'), h('p', { class: 'muted' }, 'You can close this tab. Run `npm run setup` to open it again.')));
+});
+addEventListener('beforeunload', (e) => { if (Object.values(forms).some((f) => f.dirty)) e.preventDefault(); });
+
+load().catch((e) => show(false, e.message));
+</script>
+</body>
+</html>

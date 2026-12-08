@@ -3,7 +3,28 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { playApiProblem } from '../panels/googleplay/setup.mjs';
+import { playApiProblem, credentialData, fromLink, normalize, lookup } from '../panels/googleplay/setup.mjs';
+
+test('setup page: the credential has the androidpublisher scope; a bad key file is refused', () => {
+  const data = credentialData({ keyFile: JSON.stringify({ client_email: 'sa@demo.example', private_key: 'PRIVATE' }) });
+  assert.deepEqual(data, { email: 'sa@demo.example', privateKey: 'PRIVATE', httpNode: true, scopes: 'https://www.googleapis.com/auth/androidpublisher' });
+  assert.throws(() => credentialData({ keyFile: 'not json' }), /not a JSON file/);
+  assert.throws(() => credentialData({ keyFile: '{}' }), /no client_email/);
+});
+
+test('setup page: a Play Console link fills the console link, a Play Store link the package name', () => {
+  const consoleRow = fromLink('https://play.google.com/console/u/0/developers/0000000000000000000/app/1111111111111111111/tracks');
+  assert.deepEqual(consoleRow.row, { key: 'apps', values: { console: 'https://play.google.com/console/developers/0000000000000000000/app/1111111111111111111/app-dashboard' } });
+  assert.deepEqual(fromLink('https://play.google.com/store/apps/details?id=com.example.app&hl=en').row, { key: 'apps', values: { packageName: 'com.example.app' } });
+  assert.equal(fromLink('https://example.com/console/developers/1/app/2'), null);
+  assert.equal(fromLink('https://play.google.com/store/apps/details?id=no%20package'), null);
+});
+
+test('setup page: an empty console link is left out; the check without package names makes no call', async () => {
+  assert.deepEqual(normalize({ stalledDays: 3, apps: [{ label: 'A', packageName: 'com.example.app', console: '' }] }), { stalledDays: 3, apps: [{ label: 'A', packageName: 'com.example.app' }] });
+  const res = await lookup({ values: { apps: [] }, input: { keyFile: JSON.stringify({ client_email: 'sa@demo.example', private_key: 'PRIVATE' }) } });
+  assert.match(res.message, /sa@demo\.example.*Fill in the package names/);
+});
 
 test('playApiProblem: 401 says the key is wrong', () => {
   assert.match(playApiProblem(401), /key/i);

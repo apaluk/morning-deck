@@ -5,13 +5,14 @@ flowchart TB
   subgraph apis["External APIs"]
     ado["Azure DevOps<br/><i>PRs, builds, policies</i>"]
     fcr["Firebase Crashlytics<br/><i>rates, top issues</i>"]
-    jsm["Jira Service Management<br/><i>incidents, SLAs</i>"]
+    jsm["Jira<br/><i>incidents, SLAs, sprint</i>"]
     gp["Google Play Developer API<br/><i>tracks, rollouts</i>"]
+    hc["Honeycomb MCP<br/><i>SLOs, queries</i>"]
   end
 
   subgraph collect["n8n · collect"]
     trig(["Every hour<br/>POST …/refresh"])
-    panels["Panels, one after the other<br/>PRs → Crashlytics → Incidents → Google Play"]
+    panels["Panels, one after the other<br/>PRs → Crashlytics → Incidents → Google Play → Honeycomb → Sprint"]
     store["Store nodes"]
     trig --> panels --> store
   end
@@ -22,24 +23,21 @@ flowchart TB
     state --> views
   end
 
-  subgraph serve["n8n · webhooks"]
-    page["GET /webhook/&lt;path&gt;<br/>Render page"]
+  subgraph serve["n8n · webhook"]
     action["POST …/action<br/>Prepare action → Call DevOps"]
   end
 
-  subgraph graf["Grafana (optional)"]
+  subgraph graf["Grafana"]
     init["grafana-init<br/><i>schema, views, grafana_ro</i>"]
-    dash["Morning Deck dashboard<br/><i>brief, cards, detail rows</i>"]
+    dash["Morning Deck dashboard<br/><i>brief, cards</i>"]
   end
 
   you(("You"))
 
-  ado & fcr & jsm & gp --> panels
+  ado & fcr & jsm & gp & hc --> panels
   store -- "save" --> state
-  state -- "read" --> page
   init -. "each start" .-> views
   views -- "SELECT as grafana_ro" --> dash
-  page -- "n8n page" --> you
   dash -- ":3000" --> you
   you -. "Rerun / Rebuild / Run build" .-> action
   action -. "retry or queue a build" .-> ado
@@ -49,8 +47,8 @@ flowchart TB
   classDef db fill:#e5f3ec,stroke:#1f8a5b,color:#1b1d21
   classDef gr fill:#f3e8fd,stroke:#8a4fd8,color:#1b1d21
   classDef user fill:#fbe9e7,stroke:#c8423b,color:#1b1d21
-  class ado,fcr,jsm,gp ext
-  class trig,panels,store,page,action flow
+  class ado,fcr,jsm,gp,hc ext
+  class trig,panels,store,action flow
   class state,views db
   class init,dash gr
   class you user
@@ -58,17 +56,17 @@ flowchart TB
   class apis,collect,pg,serve,graf group
 ```
 
-Solid lines show the data, dotted lines the build buttons and the Grafana start. Only the hourly run (or *Refresh*)
-calls the APIs. The n8n page and Grafana read the same data from Postgres.
+Solid lines show the data, dotted lines the build buttons and the Grafana start. Only the hourly run (or a POST to
+`…/refresh`) calls the APIs. Grafana reads the data from Postgres. n8n does not serve a page.
 
 ## Workflow
 
 - Each panel is described in `panels/<name>/panel.json`: its nodes, its first and last node and its credentials.
   `scripts/build.mjs` keeps the panels in `page.panels` and connects them in that order.
 - The panels do not depend on each other. Each ends with a *Store* node that saves its snapshot. After the last panel,
-  *Collect snapshots* (`page/collect.js`) builds the answer of the refresh webhook.
-- The HTTP and Postgres nodes continue on errors. A broken credential shows as an error on that card only. If the
-  database load fails, the page fetches the data by itself.
+  *Collect snapshots* (`workflow/collect.js`) builds the answer of the refresh webhook.
+- The HTTP and Postgres nodes continue on errors. A broken credential shows as an error of that source only, in the
+  view `grafana_errors` (the brief shows it as *No fresh data*).
 - Manual test runs in the n8n editor also write to the database.
 
 ## Storage
@@ -79,7 +77,7 @@ are created on the first run.
 
 | Table | Content |
 |---|---|
-| `panel_state` | One row per panel (`prs`, `crash`, `incidents`, `play`): the latest snapshot as `jsonb` and `generated_at`. The `crash` snapshot holds the history of the rates (see Crashlytics). |
+| `panel_state` | One row per panel (`prs`, `crash`, `incidents`, `play`, `honeycomb`, `sprint`): the latest snapshot as `jsonb` and `generated_at`. The `crash` snapshot holds the history of the rates (see Crashlytics). |
 | `play_release_log` | One row per Google Play release (`package_name`, `track`, `version_code`: the first version code), with `version_name`, `first_seen` and `baseline`. *Store Play* adds the releases of each snapshot the first time it sees them and never changes a row (see Google Play). |
 | `play_rollout_log` | The status and rollout percent of each Google Play release over time (`package_name`, `track`, `version_code`, `status`, `rollout_pct`, `since`, `baseline`). *Store Play* adds a row when a release is new or its latest row has another status or percent (see Google Play). |
 
@@ -92,7 +90,7 @@ The *Store* nodes send the snapshot as one parameter (`$1`), so the SQL text nev
 
 ## Grafana
 
-Grafana is optional: the compose profile `grafana` (`COMPOSE_PROFILES=grafana` in `.env`).
+Grafana is the `grafana` service in `docker-compose.yml`. It shows the dashboard at http://localhost:3000.
 
 - `grafana-init` runs at each start. It applies `db/schema.sql` and `db/grafana.sql`: the tables, the `grafana_*` views
   and the role `grafana_ro` (password `GRAFANA_DB_PASSWORD`). Grafana starts only after it succeeds.
@@ -108,10 +106,13 @@ Grafana is optional: the compose profile `grafana` (`COMPOSE_PROFILES=grafana` i
 - The cards are [Business Text](https://grafana.com/grafana/plugins/marcusolsson-dynamictext-panel/) panels
   (version 6.1.0, installed from its GitHub release, because some networks block the Grafana catalog). The templates,
   CSS and scripts are in `grafana/cards`. Each template becomes one line, because it goes through Markdown.
-- The layout: the brief on the left, the cards on the right, the detail tables in collapsed rows. The screen part is
-  22 grid rows high (`H` in `scripts/grafana.mjs`): the brief, and on the right the range chooser (2), the Crashlytics
-  cards (7), pull requests and incidents (5), the Google Play cards (5) and the *Release process* strip (3). A card
-  opens its panel view (`viewPanel=panel-<id>`) for more: the top crashes, or the PR table per repo.
+- The dashboard is the same for every setup: it has the cards of all panels. A panel that is off (not in
+  `page.panels`) has no data, and its cards say so.
+- The layout: the brief on the left, the cards on the right. There are no detail tables. The screen part is 33 grid
+  rows high (`H` in `scripts/grafana.mjs`): the brief, and on the right the range chooser (2), the Crashlytics cards
+  (7), pull requests and incidents (5), the Google Play cards (5), the *Release process* strip (3), the Honeycomb cards
+  (5) and the Sprint card (6). A card opens its panel view (`viewPanel=panel-<id>`) for more: the top crashes, or the
+  PR table per repo.
 - The **health banner** is the top of the brief (`brief.hbs`, helper `health`): a big icon, the verdict and a reason.
   The verdict counts all brief items, also those cut by the limit of 8 (window functions in the query, before the
   `LIMIT`): any `bad` item gives red *Needs attention*, else any `warn` item gives amber *Watch*, else green *Healthy*.
@@ -129,12 +130,18 @@ Grafana is optional: the compose profile `grafana` (`COMPOSE_PROFILES=grafana` i
   The Crashlytics graphs and the 4 numbers on each card show that range (see below).
 - The **Google Play** cards (*Release Rollout* and the *Latest Release* tile, side by side, and the *Release process*
   strip under them) are only in Grafana (see Google Play below). The brief shows the halted releases, the stalled and
-  the other production rollouts. The collapsed row *Google Play details* has the release log.
+  the other production rollouts. The release log is in the view `grafana_play_log` (no table on the dashboard).
 
 ## Setup and deploy
 
-- `scripts/setup.mjs` is the setup wizard. It uses the n8n public API to create the credentials and the workflow. Each
-  panel adds its questions in `panels/<name>/setup.mjs`.
+- `scripts/setup.mjs` starts the setup. The first steps run in the terminal, and only when they are necessary: n8n, the
+  API key and the database. Then it starts the setup page.
+- The setup page is `scripts/setup-ui.mjs` (a server on `127.0.0.1` with a random port) and `scripts/setup-ui.html`. It
+  turns panels on and off, sets their order and settings, creates the n8n credentials and deploys. Each request needs
+  the token of that run, which is in the page link. Tokens and keys go from the form into an n8n credential: they are
+  not saved in a file and are never sent back to the page.
+- The form of a panel comes from `panels/<name>/panel.json` → `setup`, with functions in `panels/<name>/setup.mjs`.
+- `npm run setup:cli` asks all questions in the terminal. It uses the default export of `panels/<name>/setup.mjs`.
 - `scripts/deploy.mjs` builds the workflow, writes it into `N8N_WORKFLOW_ID` and publishes it.
 
 ## Pull requests
@@ -223,9 +230,8 @@ paused.
 
 ## Google Play
 
-The Google Play panel (`panels/googleplay/`, page key `googleplay`) has n8n nodes but no page files and no `cardId`:
-it is shown only in Grafana. Without the compose profile `grafana`, n8n still collects and saves it, but nothing shows
-it. Data comes from the Google Play Android Developer API with the credential `credentials.googlePlay` (scope
+The Google Play panel (`panels/googleplay/`, key `googleplay` in `page.panels`) has n8n nodes and Grafana cards. Data
+comes from the Google Play Android Developer API with the credential `credentials.googlePlay` (scope
 `https://www.googleapis.com/auth/androidpublisher`). Base:
 `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/{package}/edits`.
 
@@ -305,7 +311,7 @@ The days are whole days up to `now()`. All the views are granted to `grafana_ro`
 both logs starts at the deploy of the version that added them: nothing older is known, so the first numbers are
 baselines ("at least") and the lead time needs releases that came out after the deploy.
 
-In Grafana (under Pull requests and Incidents, in the last 8 rows of the screen part):
+In Grafana (under Pull requests and Incidents, above the Honeycomb cards):
 
 Production can hold two releases at once, because Google Play rolls a release out in stages:
 
@@ -342,16 +348,63 @@ Production can hold two releases at once, because Google Play rolls a release ou
   "stalled (limit 3 d)" when stalled, red with "halted for 2 d" when halted, grey "No rollout in progress" when there is
   none. With several apps each app is one compact line with its name, and the strip scrolls when they do not fit.
 - The helpers `playApps` and `playHead` (`helpers.js`) prepare every text, so the cards never print null, NaN or undefined. The icons are inline SVG. Light and dark use the colour set of `cards.css`.
-- *Google Play details* (collapsed row): the table *Release log* (app, track, version, version code, first seen, and a
-  note for a baseline).
 - The brief: a halted release on any track is red ("Rollout halted: …", with "halted for N days" in the sub text when
   the rollout log knows it: not a baseline and at least one day). A stalled production rollout is amber ("⏳ Rollout
   stalled: <app> <version> at 20%", sub "5 days at 20% · Google Play", "At least …" for a baseline); it replaces the
   "Rolling out" item of the same release. Another rollout under 100 % on the production track is amber ("Rolling out …
   at …%"). Rollouts on other tracks are not in the brief.
 
-## Page
+## Honeycomb
 
-The page is plain HTML, CSS and JavaScript, with no build step. Each `panels/<name>/panel.js` calls
-`registerPanel({ id, render })` from `page/core.js`. Open cards are kept in the URL hash, because n8n serves the page
-in a sandbox without `localStorage`. The page sends "simple" requests (no JSON body), so there is no CORS preflight.
+The panel calls the Honeycomb MCP server (`honeycomb.mcpUrl`) with JSON-RPC over HTTP. No model is used: each request
+calls one tool with fixed arguments. The reason for MCP is the key: a Management API key with the scopes
+**Model Context Protocol** read and **Environments** read cannot change anything, but the REST API needs a Configuration
+key with **Manage SLOs**.
+
+1. *Honeycomb session* sends `initialize`. If the server answers with an `Mcp-Session-Id` header, the next requests
+   send it, after a `notifications/initialized` message.
+2. *Honeycomb calls* (`honeycomb-calls.js`) makes one request per tool call, and *Call Honeycomb* sends them:
+
+   | Tool | Use |
+   |---|---|
+   | `get_slos` | The SLOs of the environment (at most 100), filtered by `honeycomb.slos.tags`. |
+   | `run_query` | One call per entry of `honeycomb.queries`: the `spec`, with `from` set to the `window`. |
+
+3. *Honeycomb snapshot* (`honeycomb-snapshot.js`) reads the answers. An answer is JSON or an event stream. The tool
+   text is Markdown for a model, so the node reads its tables: `# SLOs` and `# Results`. This format is not a fixed
+   contract. If a table is missing, the snapshot has an error for that part.
+
+Rules (see the tests):
+
+- `honeycomb.slos.nameContains` filters the SLOs by name in the snapshot node, because the tool filters only by tag.
+- SLO order: triggered burn alerts first, then the least error budget left.
+- **Over budget**: budget left under 0 and not triggered.
+- A query keeps its rows (the breakdown values) and the `TOTAL` row. The `OTHER` row is kept only when it is not 0.
+- Counts are estimates when the dataset is sampled: Honeycomb multiplies them by the sample rate.
+
+In Grafana (views `grafana_honeycomb_slos`, `grafana_honeycomb_queries` and `grafana_honeycomb_rows`):
+
+- The card *Honeycomb · SLOs* shows the 4 worst SLOs: red with a burn alert, orange when out of budget.
+- The card *Honeycomb · queries* shows each query with its total and its top 3 groups.
+- The brief has an item for each SLO with a triggered burn alert.
+
+## Sprint
+
+`POST /rest/api/3/search/jql` with `sprint.jql` (at most 100 tickets) gives the tickets of the current sprint. The
+snapshot (`panels/sprint/sprint-snapshot.js`) keeps every ticket with its stage, platforms and story points (SP), and
+the numbers of each filter (`summary.all`, `android`, `ios`, `bff`).
+
+- **Stage** from the status. `sprint.statuses` (`open`, `progress`, `review`, `test`, `done`: lists of status names)
+  wins. Otherwise the status category decides (new → open, done → done), then the name (*review*; *test*, *accept*,
+  *QA*), and everything else is in progress.
+- **Platform** from the component names and the labels (`android`, `ios`, `bff` in the name), or the `Android - ` style
+  prefix of the summary. `sprint.platforms` (`android`, `ios`, `bff`: lists of component or label names) adds names. A
+  ticket of two platforms counts in both filters, and once in *All*.
+- **SP**: *planned* = all SP of the sprint, *done* = SP in done, *in progress* = SP in progress, in review and in test.
+  Tickets without SP count as 0 and are counted as *unestimated*.
+- The sprint name and end date come from `sprint.sprintField` (the active sprint that most tickets are in).
+- The Jira credential is the same as for the incidents.
+- **Grafana**: the views `grafana_sprint` (a row per ticket) and `grafana_sprint_summary` (a row per filter: `all`,
+  `android`, `ios`, `bff`). The *Sprint* card shows the five stages with tickets and SP, and the SP bar. Its chips set
+  the hidden variable `platform` (like the range chooser sets `range`); the table *Sprint tickets* in the collapsed row
+  *Sprint details* follows the same chip.

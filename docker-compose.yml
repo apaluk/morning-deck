@@ -1,9 +1,8 @@
-# Local n8n for Morning Deck. Bound to 127.0.0.1 on purpose: the dashboard webhooks have no login.
+# Local n8n for Morning Deck. Bound to 127.0.0.1 on purpose: the webhooks (refresh, build actions) have no login.
 # TZ (time zone of the schedule), N8N_PORT and N8N_VERSION come from .env; `npm run setup` sets TZ and N8N_PORT.
 # Postgres keeps the dashboard data. It has no published port: n8n reaches it at host `postgres` on the Docker network.
 # POSTGRES_PASSWORD comes from .env; `npm run setup` generates it.
-# Grafana (optional) is in the profile "grafana". `npm run setup` turns it on with COMPOSE_PROFILES=grafana in .env.
-# It reads Postgres as the read-only role grafana_ro (db/grafana.sql). GRAFANA_* values come from .env.
+# Grafana shows the dashboard. It reads Postgres as the read-only role grafana_ro (db/grafana.sql). GRAFANA_* values come from .env.
 # A fixed project name keeps the same containers, network (morning-deck_default) and volumes in every checkout.
 name: morning-deck
 services:
@@ -40,7 +39,6 @@ services:
   # Runs once each time Grafana starts: creates the tables, the views and the read-only role grafana_ro.
   grafana-init:
     image: postgres:16-alpine
-    profiles: [grafana]
     restart: "no"
     depends_on:
       postgres:
@@ -67,7 +65,6 @@ services:
   # from grafana/ (provisioning), so they are the same in every checkout.
   grafana:
     image: grafana/grafana:${GRAFANA_VERSION:-12.3.0}
-    profiles: [grafana]
     restart: unless-stopped
     depends_on:
       grafana-init:
