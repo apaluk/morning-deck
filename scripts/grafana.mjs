@@ -5,7 +5,7 @@
 //
 // Edit this file, not the JSON: test/grafana.test.mjs checks that the JSON is up to date.
 // Layout (one 1440 x 900 screen): the brief (what needs you now), then the rows Crashlytics, Pull requests and
-// Incidents, and Honeycomb. Collapsed rows under the screen hold the detail tables. The cards are Business Text panels: their
+// Incidents, and Honeycomb. All panels are cards (Business Text panels): their
 // templates, styles (light and dark) and helpers are in grafana/cards. The queries read only the views of
 // db/grafana.sql.
 // The range chooser (grafana/cards/range.hbs) sets the hidden variable `range`. The Crashlytics graphs show that
@@ -26,114 +26,17 @@ const ANR_MAX = 1;
 const cfMin = (alias) => `COALESCE(${alias}.crash_free_min, ${CRASH_FREE_MIN})`;
 const anrMax = (alias) => `COALESCE(${alias}.anr_max, ${ANR_MAX})`;
 const BRIEF_MAX = 8;
-// The range chooser: [value, name]. The value goes into `interval '${range}'` in SQL and into the relative time
-// (`timeFrom`) of a panel, which Grafana reads as 24h, 7d, 30d, 90d. 90 days is the limit of the Crashlytics API.
+// The range chooser: [value, name]. The value goes into `interval '${range}'` in SQL. 90 days is the limit of the
+// Crashlytics API.
 const RANGES = [['24h', 'Last 24 hours'], ['7d', 'Last 7 days'], ['30d', 'Last 30 days'], ['90d', 'Last 90 days']];
 const RANGE_DEFAULT = '7d';
 const ACTION_URL = 'http://localhost:5678/webhook/morning-deck/action';
 // Target branches that the PR table does not show
 const DEFAULT_BRANCHES = ['develop', 'main', 'master'];
 
-const steps = (...s) => ({ mode: 'absolute', steps: s.map(([color, value]) => ({ color, value })) });
-const grey = '#5c6370';
 const target = (rawSql, format = 'table', refId = 'A') => ({ refId, datasource: DS, editorMode: 'code', format, rawQuery: true, rawSql: rawSql.trim() });
-const prop = (id, value) => ({ id, value });
-const byName = (name, ...properties) => ({ matcher: { id: 'byName', options: name }, properties });
-const hidden = (...names) => names.map((n) => byName(n, prop('custom.hidden', true), prop('custom.hideFrom', { viz: true, legend: true, tooltip: true })));
-const link = (title, field) => prop('links', [{ title, url: `\${__data.fields["${field}"]}`, targetBlank: true }]);
-const width = (w) => prop('custom.width', w);
-const cell = (type, extra = {}) => prop('custom.cellOptions', { type, ...extra });
-const mapping = (values) => prop('mappings', [{
-  type: 'value',
-  options: Object.fromEntries(Object.entries(values).map(([k, [text, color]], index) => [k, { text, color, index }])),
-}]);
-
 let nextId = 1;
 const panel = (type, title, [x, y, w, h], rest) => ({ id: nextId++, type, title, gridPos: { x, y, w, h }, datasource: DS, ...rest });
-
-/** A big number. colorMode 'background' fills the tile; graph 'area' adds a sparkline. */
-function stat(title, pos, sql, { thresholds, unit = 'none', decimals, format = 'table', colorMode = 'background', graph = 'none', values = false, fields = '', description, overrides = [], links, textMode = 'auto', label } = {}) {
-  return panel('stat', title, pos, {
-    description,
-    targets: [target(sql, format)],
-    fieldConfig: {
-      defaults: { unit, decimals, color: { mode: 'thresholds' }, thresholds: thresholds ?? steps([grey, null]), ...(links ? { links } : {}), ...(label ? { displayName: label } : {}) },
-      overrides,
-    },
-    options: {
-      reduceOptions: { calcs: ['lastNotNull'], fields, values },
-      colorMode, graphMode: graph, justifyMode: 'center', textMode, wideLayout: true,
-      orientation: 'auto', showPercentChange: false, text: {},
-    },
-  });
-}
-
-function table(title, pos, sql, { overrides = [], sortBy, description } = {}) {
-  return panel('table', title, pos, {
-    description,
-    targets: [target(sql)],
-    fieldConfig: {
-      defaults: { custom: { align: 'auto', cellOptions: { type: 'auto' }, inspect: false, filterable: false }, color: { mode: 'thresholds' }, thresholds: steps([grey, null]) },
-      overrides,
-    },
-    options: { showHeader: true, cellHeight: 'sm', footer: { show: false, reducer: ['sum'], fields: '' }, ...(sortBy ? { sortBy } : {}) },
-  });
-}
-
-// No points. Straight lines: a smooth line can go above 100 % between two points.
-function timeseries(title, pos, sql, { timeFrom, unit = 'percent', decimals = 2, min, max, softMin, softMax, color, thresholds, thresholdsStyle = 'off', overrides = [], description, legendCalcs = ['lastNotNull', 'min', 'max'], legend = 'table', showLegend = true, drawStyle = 'line', fill = 18 } = {}) {
-  return panel('timeseries', title, pos, {
-    description,
-    ...(timeFrom ? { timeFrom } : {}),
-    targets: [target(sql, 'time_series')],
-    fieldConfig: {
-      defaults: {
-        unit, decimals, min, max,
-        color: color ? { mode: 'fixed', fixedColor: color } : { mode: 'palette-classic' },
-        thresholds: thresholds ?? steps(['green', null]),
-        custom: {
-          drawStyle, lineInterpolation: 'linear', lineWidth: 2, fillOpacity: fill, gradientMode: 'opacity',
-          showPoints: 'never', pointSize: 5, axisSoftMin: softMin, axisSoftMax: softMax, spanNulls: true, barAlignment: 0, axisBorderShow: false,
-          axisPlacement: 'auto', axisCenteredZero: false, scaleDistribution: { type: 'linear' },
-          stacking: { mode: 'none', group: 'A' }, thresholdsStyle: { mode: thresholdsStyle },
-          hideFrom: { viz: false, legend: false, tooltip: false },
-        },
-      },
-      overrides,
-    },
-    options: {
-      legend: { displayMode: legend, placement: 'bottom', showLegend, calcs: legendCalcs },
-      tooltip: { mode: 'multi', sort: 'desc' },
-    },
-  });
-}
-
-function bars(title, pos, sql, { overrides = [], description, horizontal = false, stacking = 'normal' } = {}) {
-  return panel('barchart', title, pos, {
-    description,
-    targets: [target(sql)],
-    fieldConfig: {
-      defaults: { decimals: 0, color: { mode: 'palette-classic' }, custom: { fillOpacity: 75, lineWidth: 0, gradientMode: 'hue', axisBorderShow: false, hideFrom: { viz: false, legend: false, tooltip: false } } },
-      overrides,
-    },
-    options: {
-      orientation: horizontal ? 'horizontal' : 'auto', stacking, showValue: 'auto', barWidth: 0.6, groupWidth: 0.7,
-      xTickLabelRotation: 0, barRadius: 0.1, fullHighlight: false,
-      legend: { displayMode: 'list', placement: 'bottom', showLegend: true, calcs: [] },
-      tooltip: { mode: 'multi', sort: 'none' },
-    },
-  });
-}
-
-const row = (title, y, collapsed, panels) => ({ id: nextId++, type: 'row', title, collapsed, gridPos: { x: 0, y, w: 24, h: 1 }, panels: collapsed ? panels : [] });
-
-// ---- Shared column styles -----------------------------------------------------------------------------------
-const BUILD = { succeeded: ['✓ OK', 'green'], failed: ['✗ Failed', 'red'], running: ['● Running', 'blue'], expired: ['⟳ Expired', 'orange'], canceled: ['Canceled', grey], partial: ['Partial', 'orange'], none: ['No build', grey] };
-const SLA = { breached: ['Breached', 'red'], 'due soon': ['Due in < 24 h', 'orange'], paused: ['⏸ Paused', grey], ok: ['On track', 'green'], none: ['No SLA', grey] };
-const SLO_STATE = { triggered: ['▲ Burn alert', 'red'], ok: ['OK', 'green'], noEvents: ['No events', grey], noAlerts: ['No alerts', grey], unknown: ['Unknown', grey] };
-const PR_STATE = { 'Ready to merge': ['Ready to merge', 'green'], 'Needs work': ['Needs work', 'red'], 'In review': ['In review', 'blue'], Draft: ['Draft', grey], 'Needs my review': ['Needs my review', 'orange'], Reviewed: ['Reviewed', 'green'] };
-const badge = (name, values, w) => byName(name, mapping(values), cell('color-background', { mode: 'basic' }), prop('custom.align', 'center'), ...(w ? [width(w)] : []));
-const ago = (name, w = 130) => byName(name, prop('unit', 'dateTimeFromNow'), width(w));
 
 // ---- Business Text cards (grafana/cards) --------------------------------------------------------------------
 const CARDS = join(ROOT, 'grafana', 'cards');
@@ -176,7 +79,7 @@ export function buildDashboard() {
   // Grid: the brief is a column on the left (x 0-5). Crashlytics, pull requests and incidents are on the right (x 6-23).
   // Grafana rows are always as wide as the grid, so the right side has panel titles, not rows.
   const L = 6;
-  const H = 19; // the height of the screen part; the collapsed rows start under it
+  const H = 19; // the height of the screen
 
   // ---- The brief: always visible, on the left --------------------------------------------------------------
   panels.push(card([0, 0, L, H], `
@@ -305,7 +208,7 @@ ORDER BY CASE i.sla_state WHEN 'breached' THEN 0 WHEN 'due soon' THEN 1 WHEN 'ok
 
   // ---- Honeycomb: SLOs and queries, side by side -------------------------------------------------------------
   // The SLO card shows the 4 worst SLOs (the snapshot sorts them); the query card shows the total and the top 3 groups
-  // (an address without its host, so the path is readable; the full value is in the tooltip and in Honeycomb details).
+  // (an address without its host, so the path is readable; the full value is in the tooltip).
   const hcEmpty = 'No Honeycomb data. Turn the panel on with <code>npm run setup</code>.';
   panels.push(card([L, y, half, 5], `
 SELECT name, url, target, compliance, environment,
@@ -325,149 +228,6 @@ SELECT q.label, q.url, q.time_window, q.total, q.error,
           FROM grafana_honeycomb_rows r WHERE r.query_rank = q.rank AND r.rank <= 3) AS top
 FROM grafana_honeycomb_queries q ORDER BY q.rank`, 'hc-queries.hbs', { title: 'Honeycomb · queries', empty: hcEmpty }));
   y += 5;
-
-  y = Math.max(y, H); // the right side can be shorter than the brief: room for more panels
-
-  // ---- Details: collapsed, under the screen ------------------------------------------------------------------
-  panels.push(row('Pull request details', y, true, [
-    table('Mine', [0, y + 1, 24, 7], `
-SELECT repo AS "Repo", title AS "Pull request", url,
-       CASE WHEN is_draft THEN 'Draft' WHEN ready THEN 'Ready to merge' WHEN problem THEN 'Needs work' ELSE 'In review' END AS "State",
-       NULLIF(concat_ws(' · ', CASE WHEN has_conflicts THEN '⚠ conflicts' END,
-                 CASE WHEN build_state = 'failed' THEN 'build: ' || COALESCE(failed_step, 'failed') END,
-                 CASE WHEN unresolved_comments > 0 THEN unresolved_comments || ' open comments' END,
-                 CASE WHEN target_branch NOT IN ('develop', 'main', 'master') THEN '→ ' || target_branch END), '') AS "Notes",
-       COALESCE(reviewers, '–') AS "Reviewers", approvals AS "Approvals", build_state AS "Build", build_url,
-       unresolved_comments AS "Open comments", last_push_at AS "Last push"
-FROM grafana_prs WHERE list = 'mine' ORDER BY last_push_at DESC NULLS LAST`, {
-      overrides: [
-        ...hidden('url', 'build_url'),
-        byName('Pull request', link('Open the pull request', 'url'), width(360)),
-        byName('Repo', width(90)),
-        badge('State', PR_STATE, 130),
-        badge('Build', BUILD, 110), byName('Build', link('Open the build', 'build_url')),
-        byName('Approvals', prop('thresholds', steps([grey, null], ['orange', 1], ['green', 2])), cell('color-text'), width(90), prop('custom.align', 'center')),
-        byName('Open comments', prop('thresholds', steps(['green', null], ['red', 1])), cell('color-text'), width(120), prop('custom.align', 'center')),
-        byName('Notes', prop('color', { mode: 'fixed', fixedColor: 'orange' }), cell('color-text')),
-        ago('Last push'),
-      ],
-    }),
-    table('To review', [0, y + 8, 24, 7], `
-SELECT repo AS "Repo", title AS "Pull request", url, author AS "Author",
-       CASE WHEN is_draft THEN 'Draft' WHEN needs_me THEN 'Needs my review' ELSE 'Reviewed' END AS "State",
-       COALESCE(reviewers, '–') AS "Reviewers", build_state AS "Build", build_url,
-       unresolved_comments AS "Open comments", created_at AS "Opened", last_push_at AS "Last push"
-FROM grafana_prs WHERE list = 'review' ORDER BY created_at NULLS LAST`, {
-      overrides: [
-        ...hidden('url', 'build_url'),
-        byName('Pull request', link('Open the pull request', 'url'), width(360)),
-        byName('Repo', width(90)), byName('Author', width(150)),
-        badge('State', PR_STATE, 140),
-        badge('Build', BUILD, 110), byName('Build', link('Open the build', 'build_url')),
-        byName('Open comments', prop('thresholds', steps([grey, null], ['orange', 1])), cell('color-text'), width(120), prop('custom.align', 'center')),
-        ago('Opened'), ago('Last push'),
-      ],
-    }),
-  ]));
-  y += 1;
-
-  const issues = (title, kind, x) => table(title, [x, y + 1, 12, 7], `
-SELECT app AS "App", title AS "Crash", url, subtitle AS "Details", users AS "Users", events AS "Crashes"
-FROM grafana_crash_issues WHERE kind = '${kind}' ORDER BY app, rank`, {
-    overrides: [
-      ...hidden('url'),
-      byName('Crash', link('Open in Crashlytics', 'url'), width(260)),
-      byName('App', width(120)),
-      byName('Users', cell('gauge', { mode: 'gradient', valueDisplayMode: 'text' }), prop('color', { mode: 'continuous-YlRd' }), width(110)),
-      byName('Crashes', cell('gauge', { mode: 'gradient', valueDisplayMode: 'text' }), prop('color', { mode: 'continuous-YlRd' }), width(110)),
-    ],
-  });
-  panels.push(row('Crash details', y, true, [
-    issues('Top crashes · latest release', 'top', 0),
-    issues('New crashes · latest release', 'new', 12),
-    // timeFrom: the x axis follows the range chooser (Grafana puts the variable into the relative time of the panel)
-    timeseries('Users and sessions', [0, y + 8, 24, 7], `
-SELECT t AS time, app || ' · users' AS metric, users AS value FROM grafana_crash_history
-WHERE scope = 'all' AND t > now() - interval '\${range}' AND granularity = ${stepOf('')}
-UNION ALL
-SELECT t, app || ' · sessions', sessions FROM grafana_crash_history
-WHERE scope = 'all' AND t > now() - interval '\${range}' AND granularity = ${stepOf('')}
-ORDER BY 1`, {
-      timeFrom: '${range}',
-      unit: 'short', decimals: 0, legendCalcs: ['lastNotNull'], description: 'All versions, in the range of the range chooser (hourly up to 7 days, else daily). Users and sessions of each point are the counts of the Crashlytics window of that step. Sessions use the right axis.',
-      overrides: [
-        { matcher: { id: 'byRegexp', options: '.*users$' }, properties: [prop('color', { mode: 'fixed', fixedColor: 'yellow' })] },
-        { matcher: { id: 'byRegexp', options: '.*sessions$' }, properties: [prop('color', { mode: 'fixed', fixedColor: 'blue' }), prop('custom.axisPlacement', 'right')] },
-      ],
-    }),
-  ]));
-  y += 1;
-
-  const incidentTable = (title, bucket, ty) => table(title, [0, ty, 24, 6], `
-SELECT key AS "Key", url, title AS "Incident", status AS "Status", priority AS "Priority",
-       sla_state AS "SLA", COALESCE(sla_remaining, '–') AS "Time left", sla_breach_at AS "Due"
-FROM grafana_incidents WHERE bucket = '${bucket}' ORDER BY sla_remaining_ms NULLS LAST`, {
-    overrides: [
-      ...hidden('url'),
-      byName('Key', link('Open in Jira', 'url'), width(100)),
-      byName('Status', width(170)), byName('Priority', width(100)),
-      badge('SLA', SLA, 140),
-      byName('Time left', width(110), prop('custom.align', 'right')),
-      ago('Due', 120),
-    ],
-  });
-  panels.push(row('Incident details', y, true, [
-    incidentTable('Mine', 'mine', y + 1),
-    incidentTable('Unassigned', 'unassigned', y + 7),
-    bars('Assigned to other people', [0, y + 13, 12, 7], 'SELECT person AS "Person", incidents AS "Incidents" FROM grafana_incident_others ORDER BY incidents DESC, person', {
-      horizontal: true, stacking: 'none', overrides: [byName('Incidents', prop('color', { mode: 'fixed', fixedColor: 'purple' }))],
-    }),
-    stat('In the queue', [12, y + 13, 12, 7], 'SELECT queue, queue_url, total FROM grafana_incident_queue', {
-      values: true, fields: 'total', colorMode: 'value', thresholds: steps(['text', null]),
-      links: [{ title: 'Open the queue', url: '${__data.fields["queue_url"]}', targetBlank: true }],
-      description: 'All open incidents of the queue. Click to open the queue in Jira.',
-    }),
-  ]));
-  y += 1;
-
-  panels.push(row('Honeycomb details', y, true, [
-    table('SLOs', [0, y + 1, 24, 8], `
-SELECT name AS "SLO", url, state AS "State", compliance AS "Compliance", target AS "Target", budget_remaining AS "Budget left",
-       burn_alerts AS "Burn alerts", period AS "Period", tags AS "Tags"
-FROM grafana_honeycomb_slos ORDER BY rank`, {
-      overrides: [
-        ...hidden('url'),
-        byName('SLO', link('Open in Honeycomb', 'url')),
-        badge('State', SLO_STATE, 150),
-        byName('Compliance', prop('unit', 'percent'), prop('decimals', 2), width(120)),
-        byName('Target', prop('unit', 'percent'), width(100)),
-        byName('Budget left', prop('unit', 'percent'), prop('decimals', 1), width(120), cell('color-text'), prop('thresholds', steps(['red', null], ['green', 0]))),
-        byName('Burn alerts', width(150)), byName('Period', width(100)), byName('Tags', width(200)),
-      ],
-    }),
-    table('Query results', [0, y + 9, 24, 8], `
-SELECT q.label AS "Query", q.url, q.time_window AS "Window", r.key AS "Group", COALESCE(r.value, q.total) AS "Count", q.error AS "Error"
-FROM grafana_honeycomb_queries q LEFT JOIN grafana_honeycomb_rows r ON r.query_rank = q.rank
-ORDER BY q.rank, r.rank`, {
-      overrides: [
-        ...hidden('url'),
-        byName('Query', link('Open in Honeycomb', 'url'), width(240)),
-        byName('Window', width(90)), byName('Count', width(110)),
-        byName('Error', prop('color', { mode: 'fixed', fixedColor: 'red' }), cell('color-text')),
-      ],
-      description: 'One row per group of each query. A query without groups has one row with its total.',
-    }),
-  ]));
-  y += 1;
-
-  panels.push(row('Data health', y, true, [
-    table('Errors of the last run', [0, y + 1, 16, 6], 'SELECT panel AS "Panel", source AS "Source", message AS "Error", generated_at AS "Run" FROM grafana_errors ORDER BY panel, source', {
-      overrides: [byName('Panel', width(130)), byName('Source', width(140)), ago('Run'), byName('Error', prop('color', { mode: 'fixed', fixedColor: 'red' }), cell('color-text'))],
-    }),
-    table('Last runs', [16, y + 1, 8, 6], 'SELECT panel AS "Panel", generated_at AS "Last run", generated_at AS "Time" FROM grafana_updates ORDER BY panel', {
-      overrides: [ago('Last run'), byName('Time', prop('unit', 'dateTimeAsLocal'))],
-    }),
-  ]));
 
   return {
     uid: 'morning-deck',

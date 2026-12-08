@@ -51,7 +51,7 @@ Tip: build the nodes in the n8n editor first, then copy them into the template.
 
 1. Add a view `grafana_<name>` to `db/grafana.sql` that turns your `jsonb` into columns. Add it to the `DROP VIEW` and
    `GRANT SELECT` lines.
-2. Add a card or a table in `scripts/grafana.mjs` (templates in `grafana/cards`), then run `npm run grafana`.
+2. Add a card in `scripts/grafana.mjs` (templates in `grafana/cards`), then run `npm run grafana`.
 3. Run `docker compose run --rm grafana-init` to update the views of a running Grafana.
 
 ## 4. Setup: panel.json and setup.mjs
