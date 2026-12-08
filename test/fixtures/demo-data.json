@@ -538,6 +538,7 @@
         "title": "Navigation stops after app update",
         "url": "#",
         "status": "In Progress",
+        "statusCategory": "indeterminate",
         "sla": {
           "remaining": "5h 10m",
           "remainingMs": 18600000,
@@ -550,6 +551,7 @@
         "title": "Wrong toll price shown for a route",
         "url": "#",
         "status": "Waiting for Reporter",
+        "statusCategory": "indeterminate",
         "sla": {
           "remaining": "30h",
           "remainingMs": 108000000,
@@ -565,6 +567,7 @@
         "title": "Login fails for some fleet accounts",
         "url": "#",
         "status": "New",
+        "statusCategory": "new",
         "sla": {
           "remaining": "-40m",
           "remainingMs": -2400000,
@@ -577,6 +580,7 @@
         "title": "Feedback on version 3.4.0",
         "url": "#",
         "status": "New",
+        "statusCategory": "new",
         "sla": {
           "remaining": "70h",
           "remainingMs": 252000000,

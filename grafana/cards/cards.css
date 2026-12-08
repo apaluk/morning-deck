@@ -154,10 +154,55 @@
 .mdk .bld.succeeded .dot { background: var(--good); } .mdk .bld.failed .dot { background: var(--bad); } .mdk .bld.running .dot { background: var(--info); }
 .mdk .bld.expired .dot, .mdk .bld.partial .dot { background: var(--warn); } .mdk .bld.failed, .mdk .bld.failed a { color: var(--bad-ink); font-weight: 600; }
 
-/* Incidents: the queue line and one row per incident */
+/* Incidents. The card: my count with a bar by status and the time limit rows on the left, the unassigned tile on
+   the right. In the panel view: the queue line and 2 lists (mine, unassigned). */
 .mdk.sla { display: flex; flex-direction: column; gap: 6px; padding: 0 6px 2px; }
-.mdk .sla-h { font-size: 12px; color: var(--muted); margin-bottom: 2px; }
-.mdk .sla-row { display: grid; grid-template-columns: 70px minmax(0, 1fr) auto; gap: 10px; align-items: center; }
+.dt-row:has(> .mdk.sla:not(.open)) { height: 100%; }
+.mdk.sla:not(.open) { container-type: inline-size; cursor: pointer; }
+.mdk .ia { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 10px; flex: 1; min-height: 0; }
+.mdk .ia-l { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.mdk a.ia-h { display: flex; align-items: baseline; gap: 8px; border-radius: 8px; min-width: 0; }
+/* The card has no Grafana title: its own title row looks like a Grafana panel title, with the Jira link on the right */
+.mdk .inc-head { display: flex; align-items: center; gap: 8px; min-width: 0; height: 24px; flex: none; }
+.mdk .inc-title { font-size: 14px; font-weight: 500; }
+.mdk a.inc-jira { margin-left: auto; flex: none; white-space: nowrap; }
+.mdk .ia-h b { font-size: 26px; font-weight: 700; line-height: 1; letter-spacing: -0.02em; } .mdk .ia-h span { font-weight: 600; }
+.mdk .seg { display: flex; height: 8px; border-radius: 4px; overflow: hidden; gap: 2px; background: var(--track); flex: none; }
+.mdk .seg i { display: block; height: 100%; }
+.mdk .s-ip { --c: var(--info); } .mdk .s-todo { --c: var(--none); } .mdk .s-wait { --c: color-mix(in srgb, var(--warn) 60%, var(--card)); }
+.mdk .seg i { background: var(--c); }
+.mdk .legend { display: flex; gap: 10px; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+.mdk .legend span::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 2px; margin-right: 4px; background: var(--c); }
+.mdk .legend b { color: var(--text); font-weight: 600; }
+.mdk a.ia-row { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: center; gap: 6px; padding: 2px 4px 2px 2px; border-radius: 8px; font-size: 12px; }
+.mdk .ia-row .k { height: 22px; border-radius: 6px; display: flex; align-items: center; justify-content: center; font-weight: 700; }
+.mdk .ia-row.bad .k { background: var(--bad-bg); color: var(--bad-ink); } .mdk .ia-row.warn .k { background: var(--warn-bg); color: var(--warn-ink); }
+.mdk a.ia-row.bad, .mdk a.ia-row.warn { color: var(--text); } .mdk a.ia-row.none { color: var(--muted); } .mdk .ia-row.none .k { background: var(--good-bg); color: var(--good-ink); }
+.mdk .ia-row .t { font-size: 11px; font-weight: 600; white-space: nowrap; }
+.mdk .ia-row.bad .t { color: var(--bad-ink); } .mdk .ia-row.warn .t { color: var(--warn-ink); }
+.mdk a.ia-r { border-radius: 12px; padding: 8px 10px; display: flex; flex-direction: column; justify-content: space-between; min-width: 0; }
+.mdk a.ia-r.warn { background: var(--warn-bg); color: var(--warn-ink); } .mdk a.ia-r.none { background: var(--good-bg); color: var(--good-ink); }
+.mdk .ia-r b { font-size: 30px; font-weight: 700; line-height: 1; letter-spacing: -0.02em; }
+.mdk .ia-r .lb { display: block; font-size: 12px; font-weight: 600; margin-top: 2px; }
+.mdk .ia-r .due { display: block; font-size: 11px; font-weight: 600; color: var(--bad-ink); }
+.mdk .ia-r .all { display: flex; justify-content: space-between; align-items: baseline; font-size: 11px; color: var(--text); padding-top: 5px;
+  border-top: 1px solid color-mix(in srgb, currentColor 25%, transparent); }
+.mdk .ia-r .all b { font-size: 13px; letter-spacing: 0; }
+.mdk a.ia-h:hover, .mdk a.ia-row:hover { color: var(--text); background: var(--track); }
+.mdk a.ia-r:hover { filter: brightness(0.96); } .mdk.dark a.ia-r:hover { filter: brightness(1.15); }
+@container (max-width: 380px) {
+  .mdk .ia { gap: 6px; } .mdk .ia-h b { font-size: 22px; } .mdk .legend { gap: 6px; }
+  .mdk a.ia-row { grid-template-columns: 20px minmax(0, 1fr) auto; gap: 5px; font-size: 11px; } .mdk .ia-row .k { height: 20px; }
+  .mdk a.ia-r { padding: 6px 8px; } .mdk .ia-r b { font-size: 24px; } .mdk .ia-r .lb { font-size: 11px; }
+}
+.mdk.sla.open { padding: 8px 16px; gap: 0; overflow-y: auto; }
+.mdk .sla .lnk { color: var(--link); }
+.mdk .inc-t { display: grid; grid-template-columns: minmax(0, 1fr) 200px 110px 150px; gap: 16px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.mdk .inc-t.head { font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); margin-top: 18px; padding: 4px 0; }
+.mdk .inc-t a { font-weight: 600; } .mdk .inc-t .key { margin-right: 6px; } .mdk .inc-t .r { text-align: right; }
+.mdk .inc-st { display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; }
+.mdk .inc-st .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--c); }
+.mdk .inc-none { padding: 8px 0; }
 .mdk .key { font-size: 12px; font-weight: 700; color: var(--link); }
 .mdk .left { font-size: 12px; font-weight: 600; text-align: right; white-space: nowrap; }
 .mdk .left.breached { color: var(--bad-ink); } .mdk .left.soon { color: var(--warn-ink); } .mdk .left.paused, .mdk .left.none { color: var(--muted); } .mdk .left.ok { color: var(--good-ink); }

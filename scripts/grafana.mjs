@@ -276,18 +276,20 @@ SELECT p.pipeline, p.url, p.project_url, p.org, p.project, p.fail_warn, p.fail_b
 FROM grafana_pipelines p
 LEFT JOIN grafana_pipeline_runs r ON r.pipeline_id = p.pipeline_id AND r.pipeline = p.pipeline AND r.finished_at > now() - interval '\${range}'
 ORDER BY r.finished_at DESC NULLS LAST, p.pipeline`, 'pipelines.hbs', { title: '${pipelines_title}', empty: 'No pipelines selected yet.', afterRender: readCard('pipeline-filter.js') }));
+  // Incidents: my count with a bar by status and the time limit rows (breached, due in less than 24 h), and a tile
+  // with the unassigned incidents and the total of all teams (grafana/cards/helpers.js, incCard). A click on the card
+  // opens the panel view with my incidents and the unassigned ones (incLists). The queue is the base of the query, so
+  // the card shows the total of all teams also when no incident is mine or unassigned (one row without a key).
   panels.push(card([incX, y, 24 - incX, 5], `
-SELECT i.key, i.title, i.url,
+SELECT i.bucket, i.key, i.title, i.url, i.status, i.status_category, i.priority,
        CASE i.sla_state WHEN 'due soon' THEN 'soon' ELSE i.sla_state END AS state,
        CASE WHEN i.sla_state = 'breached' THEN replace(COALESCE(i.sla_remaining, ''), '-', '') || ' over'
             WHEN i.sla_state = 'paused' THEN COALESCE(i.sla_remaining, '–') || ' · paused'
             WHEN i.sla_state = 'none' THEN 'no SLA' ELSE i.sla_remaining END AS time_left,
-       q.queue,
-       (SELECT count(*) FROM grafana_incidents WHERE bucket = 'unassigned') AS unassigned,
-       (SELECT count(*) FROM grafana_incidents WHERE bucket = 'mine' AND lower(status) = 'in progress') AS mine_ip,
-       q.others
-FROM grafana_incidents i CROSS JOIN grafana_incident_queue q
-ORDER BY CASE i.sla_state WHEN 'breached' THEN 0 WHEN 'due soon' THEN 1 WHEN 'ok' THEN 2 WHEN 'paused' THEN 3 ELSE 4 END, i.sla_remaining_ms NULLS LAST`, 'sla.hbs', { title: 'Incidents', empty: 'No open incidents for you, and none unassigned.' }));
+       q.queue, q.queue_url, q.total, q.others, q.truncated,
+       round(extract(epoch FROM q.generated_at) * 1000) AS updated_ms
+FROM grafana_incident_queue q LEFT JOIN grafana_incidents i ON true
+ORDER BY CASE i.sla_state WHEN 'breached' THEN 0 WHEN 'due soon' THEN 1 WHEN 'ok' THEN 2 WHEN 'paused' THEN 3 ELSE 4 END, i.sla_remaining_ms NULLS LAST`, 'sla.hbs', { emptyFile: 'sla-empty.hbs', afterRender: readCard('inc-actions.js') }));
   y += 5;
 
   // ---- Google Play: Release Rollout and the Latest Release tile, under pull requests and incidents -----------

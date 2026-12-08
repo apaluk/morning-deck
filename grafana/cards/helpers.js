@@ -160,7 +160,51 @@ hb.registerHelper('dur', (s) => {
   if (n < 3600) return Math.floor(n / 60) + ' min' + (n % 60 ? ' ' + (n % 60) + ' s' : '');
   return Math.floor(n / 3600) + ' h ' + Math.round((n % 3600) / 60) + ' min';
 });
-// At most 4 incident bars; the rest are counted
+// Incidents. One row per incident (mine or unassigned), most urgent first, or one row without a key when there is none.
+// Every row has the queue numbers: total (all teams) and others (assigned to other people).
+// The colour of a status: in progress (blue), to do (grey, the Jira status category "new"), any other state (amber).
+const incStatus = (i) => (String(i.status || '').toLowerCase() === 'in progress' ? 'ip' : i.status_category === 'new' ? 'todo' : 'wait');
+const incRows = (rows) => (rows || []).filter((r) => r.key);
+// The board card: my count and a bar by status, the link to the queue in Jira, the time limit rows (breached, due in less than 24 h), and the tile
+// with the unassigned incidents and the total of all teams.
+hb.registerHelper('incCard', (rows) => {
+  const all = incRows(rows);
+  const first = (rows || [])[0] || {};
+  const mine = all.filter((i) => i.bucket === 'mine');
+  const unassigned = all.filter((i) => i.bucket === 'unassigned');
+  const groups = [];
+  for (const i of mine) {
+    const label = String(i.status || 'No status').toLowerCase();
+    let g = groups.find((x) => x.label === label);
+    if (!g) groups.push((g = { label, n: 0, cls: incStatus(i) }));
+    g.n++;
+  }
+  const order = { ip: 0, todo: 1, wait: 2 };
+  groups.sort((a, b) => order[a.cls] - order[b.cls] || b.n - a.n);
+  const breached = mine.filter((i) => i.state === 'breached');
+  const soon = mine.filter((i) => i.state === 'soon');
+  const limit = [];
+  if (breached.length) limit.push({ n: breached.length, tone: 'bad', label: 'breached · ' + breached[0].key, time: breached[0].time_left });
+  if (soon.length) limit.push({ n: soon.length, tone: 'warn', label: 'due in < 24 h · next ' + soon[0].key, time: soon[0].time_left });
+  const unDue = unassigned.filter((i) => i.state === 'breached' || i.state === 'soon').length;
+  return {
+    mine: mine.length, groups, tip: groups.map((g) => g.n + ' ' + g.label).join(', ') || 'No incidents for you',
+    limit, calm: mine.length ? 'nothing near the time limit' : 'no incidents for you',
+    unassigned: unassigned.length, unDue, unTone: unassigned.length ? 'warn' : 'none',
+    total: Number(first.total) || 0, queueUrl: first.queue_url || '',
+  };
+});
+// The panel view: the queue line and 2 lists (mine, unassigned) with the status colour of each incident.
+hb.registerHelper('incLists', (rows) => {
+  const all = incRows(rows).map((i) => ({ ...i, cls: incStatus(i) }));
+  const first = (rows || [])[0] || {};
+  return {
+    queue: first.queue || 'Queue', queueUrl: first.queue_url || '', total: Number(first.total) || 0, others: Number(first.others) || 0,
+    updated: first.updated_ms, truncated: yes(first.truncated),
+    mine: all.filter((i) => i.bucket === 'mine'), unassigned: all.filter((i) => i.bucket === 'unassigned'),
+  };
+});
+// At most 4 rows (Honeycomb SLOs); the rest are counted
 hb.registerHelper('top4', (rows) => (rows || []).slice(0, 4));
 hb.registerHelper('moreThan4', (rows) => Math.max(0, (rows || []).length - 4));
 // The brief shows the most urgent items; `total` counts all of them

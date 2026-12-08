@@ -229,6 +229,20 @@ The brief still uses the `days` window of `config.json` (`grafana_crash_apps`) f
 The time left is `ongoingCycle.remainingTime` of the SLA field: red when breached, amber under 24 hours, grey when
 paused.
 
+The card on the board (`grafana/cards/sla.hbs`, helper `incCard`) has no Grafana title. Its own title row has
+"Incidents" on the left and a "Jira ↗" link to the queue on the right. Under it, the card shows:
+
+- my count, with a bar and a legend by status: in progress (blue), to do (grey, the Jira status category `new`) and
+  any other state (amber);
+- the time limit rows: how many of my incidents are breached and how many are due in less than 24 hours, each with the
+  first key and its time;
+- a tile with the unassigned incidents (and how many of them are at the time limit) and the total of all teams in the
+  queue.
+
+A click on the card opens the panel view (`incLists`): the queue line and 2 lists, mine and unassigned, with the
+status, the priority and the time to resolution. The query starts from `grafana_incident_queue`, so the card shows
+the total of all teams also when no incident is mine or unassigned.
+
 ## Google Play
 
 The Google Play panel (`panels/googleplay/`, key `googleplay` in `page.panels`) has n8n nodes and Grafana cards. Data
