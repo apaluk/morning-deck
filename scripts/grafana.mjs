@@ -18,6 +18,8 @@ import { ROOT } from './n8n.mjs';
 
 export const DASHBOARD_FILE = join(ROOT, 'grafana', 'dashboards', 'morning-deck.json');
 const DS = { type: 'grafana-postgresql-datasource', uid: 'morning-deck-pg' };
+// The title of the Pipelines card: "Pipelines · Android CI · iOS CI", or "Pipelines" without pipelines.
+const PIPELINES_TITLE = "SELECT 'Pipelines' || COALESCE(' · ' || string_agg(pipeline, ' · ' ORDER BY pipeline), '') AS title FROM grafana_pipelines";
 // The thresholds come from config.json (crashlytics.crashFreeMin and anrMax), through the snapshot: the columns
 // crash_free_min and anr_max of grafana_crash_apps. They color the numbers, draw the red line of the graphs and make the
 // alerts of the brief. These defaults (as config.example.json) are used only when the snapshot has no value.
@@ -219,7 +221,7 @@ SELECT p.pipeline, p.url, p.project_url, p.org, p.project, p.fail_warn, p.fail_b
        round(extract(epoch FROM r.finished_at) * 1000) AS finished_ms, round(extract(epoch FROM p.generated_at) * 1000) AS updated_ms
 FROM grafana_pipelines p
 LEFT JOIN grafana_pipeline_runs r ON r.pipeline_id = p.pipeline_id AND r.pipeline = p.pipeline AND r.finished_at > now() - interval '\${range}'
-ORDER BY r.finished_at DESC NULLS LAST, p.pipeline`, 'pipelines.hbs', { title: 'Pipelines', empty: 'No pipelines selected yet.', afterRender: readCard('pipeline-filter.js') }));
+ORDER BY r.finished_at DESC NULLS LAST, p.pipeline`, 'pipelines.hbs', { title: '${pipelines_title}', empty: 'No pipelines selected yet.', afterRender: readCard('pipeline-filter.js') }));
   panels.push(card([L + half, y, half, 5], `
 SELECT i.key, i.title, i.url,
        CASE i.sla_state WHEN 'due soon' THEN 'soon' ELSE i.sla_state END AS state,
@@ -275,6 +277,7 @@ FROM grafana_honeycomb_queries q ORDER BY q.rank`, 'hc-queries.hbs', { title: 'H
     // action_url: the n8n webhook for the build buttons (Rerun, Rebuild, Run build). The default fits N8N_URL and
     // webhookPath of .env.example and config.example.json. Change it here if your n8n has another address or path.
     // range: the Crashlytics graphs (hidden: the range chooser card sets it, and a link with var-range=7d works too)
+    // pipelines_title: the title of the Pipelines card with the names of the selected pipelines (read at each load)
     templating: {
       list: [
         { name: 'action_url', type: 'constant', hide: 2, query: ACTION_URL, current: { text: ACTION_URL, value: ACTION_URL } },
@@ -283,6 +286,10 @@ FROM grafana_honeycomb_queries q ORDER BY q.rank`, 'hc-queries.hbs', { title: 'H
           query: RANGES.map(([v, t]) => `${t} : ${v}`).join(', '),
           current: { selected: true, text: RANGES.find(([v]) => v === RANGE_DEFAULT)[1], value: RANGE_DEFAULT },
           options: RANGES.map(([v, t]) => ({ selected: v === RANGE_DEFAULT, text: t, value: v })),
+        },
+        {
+          name: 'pipelines_title', type: 'query', hide: 2, skipUrlSync: true, datasource: DS, refresh: 1, multi: false, includeAll: false,
+          query: PIPELINES_TITLE, definition: PIPELINES_TITLE, current: { text: 'Pipelines', value: 'Pipelines' }, options: [],
         },
       ],
     },

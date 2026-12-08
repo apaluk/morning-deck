@@ -32,7 +32,10 @@ function retime(app, clock, sizes) {
 
 const demo = JSON.parse(readFileSync(join(ROOT, 'test', 'fixtures', 'demo-data.json'), 'utf8'));
 const allPanels = (d) => d.panels.flatMap((p) => [p, ...(p.panels ?? [])]);
-const queries = () => allPanels(buildDashboard()).filter((p) => p.targets).map((p) => [p.title || p.fieldConfig.defaults.displayName || `panel ${p.id}`, p.targets[0].rawSql]);
+const queries = () => [
+  ...allPanels(buildDashboard()).filter((p) => p.targets).map((p) => [p.title || p.fieldConfig.defaults.displayName || `panel ${p.id}`, p.targets[0].rawSql]),
+  ...buildDashboard().templating.list.filter((v) => v.type === 'query').map((v) => [`variable ${v.name}`, v.query]),
+];
 
 test('grafana/dashboards/morning-deck.json is up to date (run `npm run grafana`)', () => {
   assert.equal(readFileSync(DASHBOARD_FILE, 'utf8'), dashboardJson());
@@ -51,7 +54,7 @@ test('the dashboard: the brief on the left, the sections on the right, no rows, 
   assert.match(top[0].options.afterRender, /context\.grafana\?\.refresh/);
   assert.equal(brief.h, Math.max(...top.map((p) => p.gridPos.y + p.gridPos.h)), 'the brief is as high as the right side');
   for (const p of top.slice(1)) assert.ok(p.gridPos.x >= brief.w, `${p.title} is right of the brief`);
-  assert.deepEqual(top.map((p) => p.title).filter(Boolean), ['Crashlytics · all versions', 'Crashlytics · latest release', 'Pull requests', 'Pipelines', 'Incidents', 'Honeycomb · SLOs', 'Honeycomb · queries']);
+  assert.deepEqual(top.map((p) => p.title).filter(Boolean), ['Crashlytics · all versions', 'Crashlytics · latest release', 'Pull requests', '${pipelines_title}', 'Incidents', 'Honeycomb · SLOs', 'Honeycomb · queries']);
   // the range chooser is the first card of the right column, as wide as the column, above the Crashlytics cards
   const chooser = top[1];
   assert.equal(chooser.title, '');
@@ -254,10 +257,12 @@ test('every dashboard query runs as grafana_ro, and grafana_ro cannot write', { 
     assert.equal(r.status, 0, `${title}: ${r.stderr}`);
     assert.notEqual(r.stdout.trim(), '', `${title} returns no rows with demo data`);
   }
+  const titleVar = buildDashboard().templating.list.find((v) => v.name === 'pipelines_title');
+  assert.equal(sql(titleVar.query, 'grafana_ro'), 'Pipelines · Android CI · iOS CI', 'the Pipelines card title has the pipeline names');
 
   // The pipelines card and the brief per range: the run of 40 days ago counts only in 90 days
   const pipelineCounts = (range) => {
-    const rows = asJsonRange(card('Pipelines'), range).filter((r) => r.run_id !== null);
+    const rows = asJsonRange(card('${pipelines_title}'), range).filter((r) => r.run_id !== null);
     return ['failed', 'succeeded', 'canceled'].map((x) => rows.filter((r) => r.result === x).length);
   };
   const briefAt = (range) => sql(rawBrief().replaceAll('${range}', range), 'grafana_ro').split('\n').map((l) => l.split('|')[1]);
