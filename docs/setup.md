@@ -19,6 +19,16 @@ Use the setup wizard: `npm run setup`. This page tells what to prepare, and how 
 
 The wizard lists the repos of the project. You select the ones to show and give each a short label.
 
+### Pipelines (Azure DevOps)
+
+- The organization and project, and the pipelines that you want to follow.
+- The Personal Access Token of the pull requests panel also works, because it only needs **Build (Read)**. The wizard
+  offers the existing credential. A new token needs the scope **Build (Read)**.
+
+The wizard lists the pipelines of the project. You select them and give each a short label. Then you set the failure
+rates that show a warning and an alert (a fraction: 0.1 is 10 %). Without a token, the wizard asks for the pipeline
+IDs: the number after `definitionId=` in the URL of the pipeline.
+
 ### Crashlytics (Firebase)
 
 - A service account key with read access to Crashlytics:
@@ -113,6 +123,8 @@ The wizard writes these values. You can also edit them by hand. Start from `conf
 | `honeycomb.mcpUrl`, `honeycomb.environment` | The MCP server of your region (`https://mcp.eu1.honeycomb.io/mcp` or `https://mcp.honeycomb.io/mcp`) and the environment slug. |
 | `honeycomb.slos` | Which SLOs to show: `tags` (all must match, for example `team:mobile`) and `nameContains` (one must be in the name). Empty lists show all SLOs. |
 | `honeycomb.queries` | Queries to run: `label`, `dataset` (slug), `window` (for example `24h`, `7d`) and `spec` (the Honeycomb query JSON; its time range is replaced by the window). |
+| `pipelines.definitions` | The pipelines to show: `label`, `org`, `project` and `definitionId` for each. |
+| `pipelines.failWarn`, `pipelines.failBad` | Failure rate for the warning and the alert, as fractions from 0 to 1 (0.1 = 10 %). |
 
 ## .env
 
@@ -136,7 +148,7 @@ The wizard writes these values. You can also edit them by hand. Start from `conf
 2. Copy `config.example.json` to `config.json` and fill it in.
 3. In n8n, create the credentials (**Overview → Credentials → Create credential**) with the names from
    `config.json → credentials`:
-   - Azure DevOps: type **Basic Auth**. User: anything. Password: the Personal Access Token.
+   - Azure DevOps: type **Basic Auth**. User: anything. Password: the Personal Access Token (the pipelines panel uses the same one).
    - Crashlytics: type **Google Service Account API**. Paste `client_email` and `private_key` from the key file, turn on
      **Set up for use in HTTP Request node**, and set the scope to `https://www.googleapis.com/auth/cloud-platform`.
    - Jira: type **Jira SW Cloud API**, with your email, the API token and the site URL.

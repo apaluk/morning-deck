@@ -41,12 +41,12 @@ test('a credential given as { name, id } binds to that n8n credential', () => {
 
 const onlyPanels = (panels) => {
   const config = { ...exampleConfig, page: { ...exampleConfig.page, panels } };
-  for (const key of ['prs', 'crashlytics', 'incidents', 'honeycomb']) if (!panels.includes(key)) delete config[key];
+  for (const key of ['prs', 'crashlytics', 'incidents', 'honeycomb', 'pipelines']) if (!panels.includes(key)) delete config[key];
   return config;
 };
 const next = (wf, name) => wf.connections[name]?.main[0].map((c) => c.node) ?? [];
 
-test('all panels: triggers → PRs → Crashlytics → Incidents → Honeycomb → Load snapshots → Collect snapshots', () => {
+test('all panels: triggers → PRs → Crashlytics → Incidents → Honeycomb → Pipelines → Load snapshots → Collect snapshots', () => {
   const wf = buildWorkflow(exampleConfig);
   assert.deepEqual(next(wf, 'Every hour'), ['Config']);
   assert.deepEqual(next(wf, 'Refresh webhook'), ['Config']);
@@ -60,7 +60,16 @@ test('all panels: triggers → PRs → Crashlytics → Incidents → Honeycomb �
   assert.deepEqual(next(wf, 'Honeycomb calls'), ['Call Honeycomb']);
   assert.deepEqual(next(wf, 'Call Honeycomb'), ['Honeycomb snapshot']);
   assert.deepEqual(next(wf, 'Honeycomb snapshot'), ['Store honeycomb']);
-  assert.deepEqual(next(wf, 'Store honeycomb'), ['Load snapshots']);
+  assert.deepEqual(next(wf, 'Store honeycomb'), ['Pipelines config']);
+  assert.deepEqual(next(wf, 'Pipelines config'), ['Get pipeline runs']);
+  assert.deepEqual(next(wf, 'Get pipeline runs'), ['Pipelines snapshot']);
+  assert.deepEqual(next(wf, 'Pipelines snapshot'), ['Pick run details']);
+  assert.deepEqual(next(wf, 'Pick run details'), ['Get run commit']);
+  assert.deepEqual(next(wf, 'Run commit'), ['Has failed run?']);
+  assert.deepEqual(wf.connections['Has failed run?'].main.map((o) => o.map((c) => `${c.node}:${c.index}`)), [['Get run timeline:0'], ['All runs:1']]);
+  assert.deepEqual(next(wf, 'Run failed step'), ['All runs']);
+  assert.deepEqual(next(wf, 'Add run details'), ['Store pipelines']);
+  assert.deepEqual(next(wf, 'Store pipelines'), ['Load snapshots']);
   assert.deepEqual(next(wf, 'Load snapshots'), ['Collect snapshots']);
 });
 
@@ -76,6 +85,7 @@ test('a panel that is not in page.panels has no nodes, credentials or config', (
   assert.ok(!names.has('Config') && !names.has('Action webhook') && !names.has('Crashlytics config') && !names.has('Honeycomb session'));
   assert.deepEqual(next(wf, 'Every hour'), ['Get incident queue']);
   assert.deepEqual(next(wf, 'Store incidents'), ['Load snapshots']);
+  assert.ok(!names.has('Pipelines config') && !names.has('Store pipelines'));
   assert.ok(!names.has('Store PRs') && !names.has('Store Crashlytics'));
   for (const [src, outs] of Object.entries(wf.connections)) {
     assert.ok(names.has(src), `connection from removed node ${src}`);
@@ -102,7 +112,10 @@ test('collect: merges the saved panel rows; newest generatedAt wins', () => {
     { panel: 'incidents', data: { generatedAt: '2026-01-02T00:00:00Z' }, generated_at: '2026-01-02T00:00:00Z' },
   ];
   const { output } = runAll('workflow/collect.js', { input });
-  assert.deepEqual(output[0], { generatedAt: '2026-01-02T00:00:00Z', repos: [1], crash: null, incidents: input[1].data, honeycomb: null });
+  assert.deepEqual(output[0], { generatedAt: '2026-01-02T00:00:00Z', repos: [1], crash: null, incidents: input[1].data, honeycomb: null, pipelines: null });
+  const withPipelines = runAll('workflow/collect.js', { input: [{ panel: 'pipelines', data: { generatedAt: '2026-01-03T00:00:00Z', runs: [] } }] });
+  assert.deepEqual(withPipelines.output[0].pipelines, { generatedAt: '2026-01-03T00:00:00Z', runs: [] });
+  assert.equal(withPipelines.output[0].generatedAt, '2026-01-03T00:00:00Z');
   const crashOnly = runAll('workflow/collect.js', { input: [{ panel: 'crash', data: { generatedAt: 't' } }] });
   assert.deepEqual(crashOnly.output[0].repos, [], 'no PR panel');
   assert.deepEqual(crashOnly.staticData, {}, 'static data is not used');
@@ -110,7 +123,7 @@ test('collect: merges the saved panel rows; newest generatedAt wins', () => {
 
 test('collect: a failed load (error item without panel) gives empty data', () => {
   const { output } = runAll('workflow/collect.js', { input: [{ error: { message: 'connection refused' } }] });
-  assert.deepEqual({ ...output[0], generatedAt: undefined }, { generatedAt: undefined, repos: [], crash: null, incidents: null, honeycomb: null });
+  assert.deepEqual({ ...output[0], generatedAt: undefined }, { generatedAt: undefined, repos: [], crash: null, incidents: null, honeycomb: null, pipelines: null });
 });
 
 test('Postgres queries: schema first, one parameter, no data in SQL text', () => {
@@ -118,7 +131,7 @@ test('Postgres queries: schema first, one parameter, no data in SQL text', () =>
   const schema = readFileSync(new URL('../db/schema.sql', import.meta.url), 'utf8').trim();
   assert.ok(!JSON.stringify(wf).includes('__SCHEMA__'));
   const pg = wf.nodes.filter((n) => n.type === 'n8n-nodes-base.postgres');
-  assert.deepEqual(pg.map((n) => n.name).sort(), ['Load snapshots', 'Store Crashlytics', 'Store PRs', 'Store honeycomb', 'Store incidents']);
+  assert.deepEqual(pg.map((n) => n.name).sort(), ['Load snapshots', 'Store Crashlytics', 'Store PRs', 'Store honeycomb', 'Store incidents', 'Store pipelines']);
   for (const n of pg) {
     const q = n.parameters.query;
     assert.ok(q.startsWith(schema), `${n.name} starts with the schema`);

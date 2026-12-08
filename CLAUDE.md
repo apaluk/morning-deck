@@ -19,6 +19,8 @@ Read `README.md` and `docs/architecture.md` first. `docs/adding-a-panel.md` expl
 - Tokens and keys go into n8n credentials only. The user creates them in the n8n UI or with `npm run setup`.
 - Do not put personal or company data (names, emails, org or project names, IDs) in committed files.
   Use `config.example.json` and `.env.example` for placeholders.
+- Each expanded card view (`viewPanel`) has the "← Back to the board" link at the top left, before the content.
+  A test in `test/grafana.test.mjs` checks this.
 - Deploy to the live n8n only when the user asks.
 - Commit and push only when the user asks.
 - Never commit sensitive data. Before each commit, run `npm test` and read the staged diff (`git diff --cached`).

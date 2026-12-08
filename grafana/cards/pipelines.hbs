@@ -1,0 +1,26 @@
+<div class="mdk pipes {{mode}}{{#if (expanded __PANEL__)}} open{{/if}}">
+{{#if (expanded __PANEL__)}}
+{{#with (pipeStats data)}}
+<div class="back-top"><a class="cc-toggle" href="{{viewUrl __PANEL__ false}}">← Back to the board</a><span class="pipes-title">{{names}}</span></div>
+<div class="pipes-top"><div class="pipes-chips" role="group" aria-label="Filter the runs"><button type="button" class="chip none pf" data-filter="all" aria-pressed="true">All {{total}}</button><button type="button" class="chip good pf" data-filter="succeeded" aria-pressed="false">Succeeded {{succeeded}}</button><button type="button" class="chip bad pf" data-filter="failed" aria-pressed="false">Failed {{failed}}</button></div><span class="muted prs-upd">{{rangeText}} · failure rate {{rate}} · updated {{agoText updated}}</span></div>
+<div class="prun head"><span>Branch</span><span>Run</span><span>Last commit</span><span class="r">Finished</span><span class="r">Duration</span></div>
+{{#each runs}}
+<div class="prun {{result}}" data-result="{{result}}"><div class="bld {{result}}"><span class="dot"></span><span class="one" title="{{branch}}">{{branch}}</span>{{#if ../manyPipelines}} <span class="chip none">{{pipeline}}</span>{{/if}}</div><div class="one"><a href="{{run_url}}" target="_blank" rel="noopener">{{number}}</a>{{#if partial}} <span class="chip warn">partial</span>{{/if}}{{#if canceled}} <span class="chip none">canceled</span>{{/if}}</div><div class="commit">{{#if commit_short}}<div class="one" title="{{commit_message}}">{{#if commit_message}}{{commit_message}}{{else}}<span class="muted">No message</span>{{/if}}</div><div class="one muted">{{#if commit_url}}<a class="sha" href="{{commit_url}}" target="_blank" rel="noopener">{{commit_short}}</a>{{else}}<span class="sha">{{commit_short}}</span>{{/if}}{{#if commit_author}} · {{commit_author}}{{/if}}</div>{{else}}<span class="muted">–</span>{{/if}}</div><div class="r muted">{{ago finished_ms}}</div><div class="r muted">{{dur duration_s}}</div>{{#if failed_step}}<div class="fail" title="{{failed_message}}"><b>✕ {{failed_step}}</b>{{#if failed_message}}<span class="one">{{failed_message}}</span>{{/if}}</div>{{/if}}</div>
+{{else}}
+<div class="muted pipes-none">No runs in this range.</div>
+{{/each}}
+<div class="cc-foot">{{#each projects}}<a class="cc-toggle" href="{{url}}" target="_blank" rel="noopener">Azure DevOps{{#if ../manyProjects}} · {{project}}{{/if}} ↗</a>{{/each}}</div>
+{{/with}}
+{{else}}
+{{#with (pipeStats data)}}
+<div class="pipe-ring">
+<a class="ring" href="{{viewUrl __PANEL__ true}}" title="The newest {{ringCount}} runs, newest at the top, clockwise. Open the runs" data-runs="{{ring}}" data-tips="{{ringTips}}" data-urls="{{ringUrls}}"><div class="ring-c"><b>{{succeeded}}/{{counted}}</b><span>passed</span></div></a>
+<div class="ring-side">
+<a class="ring-stats" href="{{viewUrl __PANEL__ true}}" title="Open the runs"><span class="big {{tone}}">{{rate}}</span> <span class="cap">failed</span></a>
+{{#if lastFail}}<div class="ring-fail" title="Last failure: {{lastFail.number}} on {{lastFail.branch}}{{#if lastFail.failed_step}}&#10;{{lastFail.failed_step}}{{/if}}{{#if lastFail.failed_message}}&#10;{{lastFail.failed_message}}{{/if}}"><span class="when">Failed {{ago lastFail.finished_ms}} ago</span><span class="why">{{lastFail.reason}}</span></div>{{else}}<div class="ring-fail"><span class="when">No failures</span></div>{{/if}}
+<div class="ring-foot">{{#each projects}}<a class="cc-toggle" href="{{url}}" target="_blank" rel="noopener" title="Azure DevOps{{#if ../manyProjects}} · {{project}}{{/if}}">DevOps{{#if ../manyProjects}} · {{project}}{{/if}} ↗</a>{{/each}}</div>
+</div>
+</div>
+{{/with}}
+{{/if}}
+</div>

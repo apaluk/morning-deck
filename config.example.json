@@ -16,7 +16,8 @@
       "prs",
       "crashlytics",
       "incidents",
-      "honeycomb"
+      "honeycomb",
+      "pipelines"
     ]
   },
   "prs": {
@@ -95,6 +96,18 @@
           ],
           "limit": 20
         }
+      }
+    ]
+  },
+  "pipelines": {
+    "failWarn": 0.1,
+    "failBad": 0.25,
+    "definitions": [
+      {
+        "label": "Android CI",
+        "org": "your-org",
+        "project": "YourProject",
+        "definitionId": 1
       }
     ]
   }

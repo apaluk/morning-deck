@@ -3,7 +3,7 @@
 ```mermaid
 flowchart TB
   subgraph apis["External APIs"]
-    ado["Azure DevOps<br/><i>PRs, builds, policies</i>"]
+    ado["Azure DevOps<br/><i>PRs, builds, pipeline runs</i>"]
     fcr["Firebase Crashlytics<br/><i>rates, top issues</i>"]
     jsm["Jira Service Management<br/><i>incidents, SLAs</i>"]
     hc["Honeycomb MCP<br/><i>SLOs, queries</i>"]
@@ -11,7 +11,7 @@ flowchart TB
 
   subgraph collect["n8n · collect"]
     trig(["Every hour<br/>POST …/refresh"])
-    panels["Panels, one after the other<br/>PRs → Crashlytics → Incidents → Honeycomb"]
+    panels["Panels, one after the other<br/>PRs → Crashlytics → Incidents → Honeycomb → Pipelines"]
     store["Store nodes"]
     trig --> panels --> store
   end
@@ -76,7 +76,7 @@ are created on the first run.
 
 | Table | Content |
 |---|---|
-| `panel_state` | One row per panel (`prs`, `crash`, `incidents`, `honeycomb`): the latest snapshot as `jsonb` and `generated_at`. The `crash` snapshot holds the history of the rates (see Crashlytics). |
+| `panel_state` | One row per panel (`prs`, `crash`, `incidents`, `honeycomb`, `pipelines`): the latest snapshot as `jsonb` and `generated_at`. The `crash` snapshot holds the history of the rates (see Crashlytics). |
 
 There is no history table. The Crashlytics API returns a time series, so each run saves it again in the snapshot.
 `db/schema.sql` drops the old table `crash_metrics` (`DROP TABLE IF EXISTS`), so a database from an earlier version
@@ -114,7 +114,8 @@ Grafana is the `grafana` service in `docker-compose.yml`. It shows the dashboard
 - The **range chooser** (`range.hbs`, `range.js`) is a card above the Crashlytics cards: a segmented control with
   24h, 7d, 30d and 90d. It sets the hidden dashboard variable `range` (`24h`, `7d`, `30d`, `90d`; the default is 7d)
   with `locationService.partial`, so the panels run again without a page reload. A link with `var-range=30d` works too.
-  The Crashlytics graphs and the 4 numbers on each card show that range (see below).
+  The Crashlytics graphs and the 4 numbers on each card show that range (see below). The Pipelines card and the
+  pipeline alerts of the brief use it too.
 
 ## Setup and deploy
 
@@ -246,3 +247,36 @@ In Grafana (views `grafana_honeycomb_slos`, `grafana_honeycomb_queries` and `gra
 - The card *Honeycomb · queries* shows each query with its total and its top 3 groups.
 - The row *Honeycomb details* has all SLOs and all query rows.
 - The brief has an item for each SLO with a triggered burn alert.
+
+## Pipelines
+
+The panel shows the runs of the pipelines that you select in `config.json` (`pipelines.definitions`, each with `label`,
+`org`, `project` and `definitionId`). It uses the credential `azureDevOps` of the pull requests panel. The token needs
+Build (Read).
+
+`GET https://dev.azure.com/{org}/{project}/_apis/build/builds?definitions=1,2&statusFilter=completed&minTime=…&queryOrder=finishTimeDescending&$top=5000&api-version=7.1`
+is one request per project. `minTime` is 90 days ago, the longest range. At 5000 runs the snapshot says `truncated`.
+The snapshot keeps `runs` (one entry per run, newest first) and `pipelines`. The views `grafana_pipeline_runs` and
+`grafana_pipelines` turn them into rows.
+
+Details of the newest runs: *Pick run details* takes the 25 newest runs and the 25 newest failed runs. For each one,
+`_apis/build/builds/{id}/changes?$top=1` gives the last commit (SHA, message, author, link). For each failed one,
+`_apis/build/builds/{id}/timeline` gives the failed step ("Job › Task") and the first error. Other runs keep the commit
+SHA and message of the build.
+
+Rules:
+
+- **Result**: `succeeded` and `partiallySucceeded` count as succeeded (a partial run has a mark). `failed` is failed.
+  `canceled` is listed but is not in the rate.
+- **Failure rate** = failed ÷ (succeeded + failed), over the runs that finished in the range of the range chooser.
+- **Thresholds**: `pipelines.failWarn` (default 0.1) and `pipelines.failBad` (default 0.25) are fractions, so 0.1 means
+  10 %. The card and the brief show percents. The rate is amber from `failWarn` and red from `failBad`.
+- **Brief**: one item for each pipeline with at least 1 failed run in the range and a rate of `failWarn` or more:
+  severity 1 (red) from `failBad`, else severity 2 (amber). The pipeline with the higher rate comes first.
+- **Card**: a ring of the newest 60 runs (one segment per run, newest at the top, then clockwise) with *passed/counted*
+  in the center, the failure rate, the last failure (age and failed step) and a link *DevOps ↗* to the pipelines of each
+  project. The card fills the panel and scales with its size (a CSS size container). A segment has a tooltip with its
+  run and opens the run in Azure DevOps. A click on the rest of the card opens the panel view: the pipeline names, the
+  chips *All*, *Succeeded* and *Failed* (buttons, handled in `pipeline-filter.js` without a reload) and one line per
+  run, newest first: branch, run, last commit, finished, duration, and for a failed run the failed step and the error.
+  The row *Pipeline details* has the same runs as a table.

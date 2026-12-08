@@ -698,5 +698,490 @@
         ]
       }
     ]
+  },
+  "pipelines": {
+    "generatedAt": "2026-11-22T10:21:21.519Z",
+    "failWarn": 0.1,
+    "failBad": 0.25,
+    "projects": [
+      {
+        "org": "example",
+        "project": "App",
+        "url": "#"
+      }
+    ],
+    "pipelines": [
+      {
+        "id": 1,
+        "label": "Android CI",
+        "name": "android-ci",
+        "url": "#",
+        "org": "example",
+        "project": "App"
+      },
+      {
+        "id": 2,
+        "label": "iOS CI",
+        "name": "ios-ci",
+        "url": "#",
+        "org": "example",
+        "project": "App"
+      }
+    ],
+    "runs": [
+      {
+        "id": 5001,
+        "pipelineId": 1,
+        "pipeline": "Android CI",
+        "number": "20261122.10",
+        "result": "succeeded",
+        "branch": "develop",
+        "by": "Alex Demo",
+        "reason": "batchedCI",
+        "startedAt": "2026-11-22T08:46:00.000Z",
+        "finishedAt": "2026-11-22T09:00:00.000Z",
+        "url": "#",
+        "org": "example",
+        "project": "App",
+        "commit": {
+          "sha": "7b61dec07e02c188790670af43e717f0f46e8913",
+          "message": "Fix crash when the route has no waypoints",
+          "author": "Alex Demo",
+          "url": "#"
+        }
+      },
+      {
+        "id": 5002,
+        "pipelineId": 1,
+        "pipeline": "Android CI",
+        "number": "20261122.9",
+        "result": "failed",
+        "branch": "develop",
+        "by": "Alex Demo",
+        "reason": "batchedCI",
+        "startedAt": "2026-11-22T06:42:00.000Z",
+        "finishedAt": "2026-11-22T07:00:00.000Z",
+        "url": "#",
+        "org": "example",
+        "project": "App",
+        "commit": {
+          "sha": "ca4fbdba6c150621237a69bdc23c4f7a27e9bc33",
+          "message": "Add offline map download",
+          "author": "Alex Demo",
+          "url": "#"
+        },
+        "failedStep": "Build › Gradle assemble",
+        "failedMessage": "Execution failed for task :app:compileReleaseKotlin. Unresolved reference: routeId"
+      },
+      {
+        "id": 5011,
+        "pipelineId": 2,
+        "pipeline": "iOS CI",
+        "number": "20261122.30",
+        "result": "succeeded",
+        "branch": "main",
+        "by": "Kim Novak",
+        "reason": "batchedCI",
+        "startedAt": "2026-11-22T06:38:00.000Z",
+        "finishedAt": "2026-11-22T07:00:00.000Z",
+        "url": "#",
+        "org": "example",
+        "project": "App",
+        "commit": {
+          "sha": "0c24fb1a52a1ffb633c7ffc3105859d42c190819",
+          "message": "Update Gradle to 8.11",
+          "author": "Kim Novak",
+          "url": "#"
+        }
+      },
+      {
+        "id": 5003,
+        "pipelineId": 1,
+        "pipeline": "Android CI",
+        "number": "20261122.8",
+        "result": "succeeded",
+        "branch": "feature/maps",
+        "by": "Sam Lee",
+        "reason": "batchedCI",
+        "startedAt": "2026-11-22T04:48:00.000Z",
+        "finishedAt": "2026-11-22T05:00:00.000Z",
+        "url": "#",
+        "org": "example",
+        "project": "App",
+        "commit": {
+          "sha": "ac826cb617b41ee99a4f00ebfe0fa922be9f5206",
+          "message": "Refactor settings screen",
+          "author": "Sam Lee",
+          "url": "#"
+        }
+      },
+      {
+        "id": 5004,
+        "pipelineId": 1,
+        "pipeline": "Android CI",
+        "number": "20261122.7",
+        "result": "partial",
+        "branch": "develop",
+        "by": "Alex Demo",
+        "reason": "batchedCI",
+        "startedAt": "2026-11-22T02:44:00.000Z",
+        "finishedAt": "2026-11-22T03:00:00.000Z",
+        "url": "#",
+        "org": "example",
+        "project": "App",
+        "commit": {
+          "sha": "3aca064ac13d759f44ddd4e9cc148d8b193e994b",
+          "message": "Bump SDK version",
+          "author": "Alex Demo",
+          "url": "#"
+        }
+      },
+      {
+        "id": 5012,
+        "pipelineId": 2,
+        "pipeline": "iOS CI",
+        "number": "20261122.29",
+        "result": "succeeded",
+        "branch": "main",
+        "by": "Kim Novak",
+        "reason": "batchedCI",
+        "startedAt": "2026-11-22T01:37:00.000Z",
+        "finishedAt": "2026-11-22T02:00:00.000Z",
+        "url": "#",
+        "org": "example",
+        "project": "App",
+        "commit": {
+          "sha": "1894044bed246387fe27024e1fca0df7bf105b1d",
+          "message": "Fix flaky login test",
+          "author": "Kim Novak",
+          "url": "#"
+        }
+      },
+      {
+        "id": 5005,
+        "pipelineId": 1,
+        "pipeline": "Android CI",
+        "number": "20261122.6",
+        "result": "failed",
+        "branch": "feature/search",
+        "by": "Kim Novak",
+        "reason": "batchedCI",
+        "startedAt": "2026-11-22T00:41:00.000Z",
+        "finishedAt": "2026-11-22T01:00:00.000Z",
+        "url": "#",
+        "org": "example",
+        "project": "App",
+        "commit": {
+          "sha": "8aba9e5bd39b60776e104141e92a6bbc712b67f6",
+          "message": "Translate new strings",
+          "author": "Kim Novak",
+          "url": "#"
+        },
+        "failedStep": "Unit tests › Run tests",
+        "failedMessage": "3 tests failed in RoutePlannerTest"
+      },
+      {
+        "id": 5006,
+        "pipelineId": 1,
+        "pipeline": "Android CI",
+        "number": "20261122.5",
+        "result": "succeeded",
+        "branch": "develop",
+        "by": "Alex Demo",
+        "reason": "batchedCI",
+        "startedAt": "2026-11-21T21:47:00.000Z",
+        "finishedAt": "2026-11-21T22:00:00.000Z",
+        "url": "#",
+        "org": "example",
+        "project": "App",
+        "commit": {
+          "sha": "5de34098fb80dc620a0633997e1a9c362d5ee468",
+          "message": "Improve route preview",
+          "author": "Alex Demo",
+          "url": "#"
+        }
+      },
+      {
+        "id": 5013,
+        "pipelineId": 2,
+        "pipeline": "iOS CI",
+        "number": "20261122.28",
+        "result": "succeeded",
+        "branch": "main",
+        "by": "Kim Novak",
+        "reason": "batchedCI",
+        "startedAt": "2026-11-21T19:36:00.000Z",
+        "finishedAt": "2026-11-21T20:00:00.000Z",
+        "url": "#",
+        "org": "example",
+        "project": "App",
+        "commit": {
+          "sha": "861cd866e9b3e0d60da7448603a2d806b4977813",
+          "message": "Fix crash when the route has no waypoints",
+          "author": "Kim Novak",
+          "url": "#"
+        }
+      },
+      {
+        "id": 5007,
+        "pipelineId": 1,
+        "pipeline": "Android CI",
+        "number": "20261122.4",
+        "result": "canceled",
+        "branch": "feature/maps",
+        "by": "Sam Lee",
+        "reason": "batchedCI",
+        "startedAt": "2026-11-21T13:58:00.000Z",
+        "finishedAt": "2026-11-21T14:00:00.000Z",
+        "url": "#",
+        "org": "example",
+        "project": "App",
+        "commit": {
+          "sha": "e30861784ef1cabed9fa83f93382d9c96013ace7",
+          "message": "Add offline map download",
+          "author": "Sam Lee",
+          "url": "#"
+        }
+      },
+      {
+        "id": 5014,
+        "pipelineId": 2,
+        "pipeline": "iOS CI",
+        "number": "20261122.27",
+        "result": "succeeded",
+        "branch": "main",
+        "by": "Kim Novak",
+        "reason": "batchedCI",
+        "startedAt": "2026-11-21T13:35:00.000Z",
+        "finishedAt": "2026-11-21T14:00:00.000Z",
+        "url": "#",
+        "org": "example",
+        "project": "App",
+        "commit": {
+          "sha": "5cea478733fd836f7011cad7ebcab19ffc029d96",
+          "message": "Update Gradle to 8.11",
+          "author": "Kim Novak",
+          "url": "#"
+        }
+      },
+      {
+        "id": 5008,
+        "pipelineId": 1,
+        "pipeline": "Android CI",
+        "number": "20261122.3",
+        "result": "succeeded",
+        "branch": "develop",
+        "by": "Alex Demo",
+        "reason": "batchedCI",
+        "startedAt": "2026-11-21T07:45:00.000Z",
+        "finishedAt": "2026-11-21T08:00:00.000Z",
+        "url": "#",
+        "org": "example",
+        "project": "App",
+        "commit": {
+          "sha": "1e86f923a706f617980bad57d7314855c28f92f2",
+          "message": "Refactor settings screen",
+          "author": "Alex Demo",
+          "url": "#"
+        }
+      },
+      {
+        "id": 5015,
+        "pipelineId": 2,
+        "pipeline": "iOS CI",
+        "number": "20261122.26",
+        "result": "succeeded",
+        "branch": "main",
+        "by": "Kim Novak",
+        "reason": "batchedCI",
+        "startedAt": "2026-11-21T07:34:00.000Z",
+        "finishedAt": "2026-11-21T08:00:00.000Z",
+        "url": "#",
+        "org": "example",
+        "project": "App",
+        "commit": {
+          "sha": "95cde89883c44b2f2d393b4b584d110292ff17ed",
+          "message": "Bump SDK version",
+          "author": "Kim Novak",
+          "url": "#"
+        }
+      },
+      {
+        "id": 5009,
+        "pipelineId": 1,
+        "pipeline": "Android CI",
+        "number": "20261122.2",
+        "result": "failed",
+        "branch": "develop",
+        "by": "Alex Demo",
+        "reason": "batchedCI",
+        "startedAt": "2026-11-21T03:39:00.000Z",
+        "finishedAt": "2026-11-21T04:00:00.000Z",
+        "url": "#",
+        "org": "example",
+        "project": "App",
+        "commit": {
+          "sha": "3ebcceec7da43d5693fddb0bcf233e5fc9bd70fe",
+          "message": "Fix flaky login test",
+          "author": "Alex Demo",
+          "url": "#"
+        },
+        "failedStep": "Build › Sign APK",
+        "failedMessage": "Keystore password was not accepted"
+      },
+      {
+        "id": 5016,
+        "pipelineId": 2,
+        "pipeline": "iOS CI",
+        "number": "20261122.25",
+        "result": "succeeded",
+        "branch": "main",
+        "by": "Kim Novak",
+        "reason": "batchedCI",
+        "startedAt": "2026-11-21T01:33:00.000Z",
+        "finishedAt": "2026-11-21T02:00:00.000Z",
+        "url": "#",
+        "org": "example",
+        "project": "App",
+        "commit": {
+          "sha": "c5f9eb3ff78f50a1061e4c9d8e3348b8b17b5eee",
+          "message": "Translate new strings",
+          "author": "Kim Novak",
+          "url": "#"
+        }
+      },
+      {
+        "id": 5010,
+        "pipelineId": 1,
+        "pipeline": "Android CI",
+        "number": "20261122.1",
+        "result": "succeeded",
+        "branch": "develop",
+        "by": "Alex Demo",
+        "reason": "batchedCI",
+        "startedAt": "2026-11-20T17:46:00.000Z",
+        "finishedAt": "2026-11-20T18:00:00.000Z",
+        "url": "#",
+        "org": "example",
+        "project": "App",
+        "commit": {
+          "sha": "2994737431c28e9a5f0b26b9bfd6a20292490921",
+          "message": "Improve route preview",
+          "author": "Alex Demo",
+          "url": "#"
+        }
+      },
+      {
+        "id": 5017,
+        "pipelineId": 2,
+        "pipeline": "iOS CI",
+        "number": "20261122.24",
+        "result": "succeeded",
+        "branch": "main",
+        "by": "Kim Novak",
+        "reason": "batchedCI",
+        "startedAt": "2026-11-20T13:32:00.000Z",
+        "finishedAt": "2026-11-20T14:00:00.000Z",
+        "url": "#",
+        "org": "example",
+        "project": "App",
+        "commit": {
+          "sha": "d3ca45c909afe56d2c4ecb58e7b4541381084dbd",
+          "message": null,
+          "author": null,
+          "url": "#"
+        }
+      },
+      {
+        "id": 5018,
+        "pipelineId": 2,
+        "pipeline": "iOS CI",
+        "number": "20261122.23",
+        "result": "succeeded",
+        "branch": "main",
+        "by": "Kim Novak",
+        "reason": "batchedCI",
+        "startedAt": "2026-11-20T07:31:00.000Z",
+        "finishedAt": "2026-11-20T08:00:00.000Z",
+        "url": "#",
+        "org": "example",
+        "project": "App",
+        "commit": {
+          "sha": "9d0ad0796b568715463fa10d7ae81c31cc407b0d",
+          "message": null,
+          "author": null,
+          "url": "#"
+        }
+      },
+      {
+        "id": 5019,
+        "pipelineId": 2,
+        "pipeline": "iOS CI",
+        "number": "20261122.22",
+        "result": "succeeded",
+        "branch": "main",
+        "by": "Kim Novak",
+        "reason": "batchedCI",
+        "startedAt": "2026-11-20T01:30:00.000Z",
+        "finishedAt": "2026-11-20T02:00:00.000Z",
+        "url": "#",
+        "org": "example",
+        "project": "App",
+        "commit": {
+          "sha": "ad1e57b13ad27a4e519a0b6e1e8afff294949679",
+          "message": null,
+          "author": null,
+          "url": "#"
+        }
+      },
+      {
+        "id": 5020,
+        "pipelineId": 2,
+        "pipeline": "iOS CI",
+        "number": "20261122.20",
+        "result": "failed",
+        "branch": "main",
+        "by": "Kim Novak",
+        "reason": "batchedCI",
+        "startedAt": "2026-11-19T21:51:00.000Z",
+        "finishedAt": "2026-11-19T22:00:00.000Z",
+        "url": "#",
+        "org": "example",
+        "project": "App",
+        "commit": {
+          "sha": "6b35a9c681e8c6d7e64d10bd2662c48c6d5c2f88",
+          "message": null,
+          "author": null,
+          "url": "#"
+        },
+        "failedStep": "Build › Gradle assemble",
+        "failedMessage": "Execution failed for task :app:compileReleaseKotlin. Unresolved reference: routeId"
+      },
+      {
+        "id": 5021,
+        "pipelineId": 1,
+        "pipeline": "Android CI",
+        "number": "20261122.1",
+        "result": "failed",
+        "branch": "develop",
+        "by": "Alex Demo",
+        "reason": "batchedCI",
+        "startedAt": "2026-10-13T09:43:00.000Z",
+        "finishedAt": "2026-10-13T10:00:00.000Z",
+        "url": "#",
+        "org": "example",
+        "project": "App",
+        "commit": {
+          "sha": "7093f621b70ae5c42a22da33ec80d366e68566f1",
+          "message": null,
+          "author": null,
+          "url": "#"
+        },
+        "failedStep": "Unit tests › Run tests",
+        "failedMessage": "3 tests failed in RoutePlannerTest"
+      }
+    ],
+    "truncated": false,
+    "errors": []
   }
 }

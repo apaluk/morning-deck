@@ -4,9 +4,9 @@
 //   npm run grafana
 //
 // Edit this file, not the JSON: test/grafana.test.mjs checks that the JSON is up to date.
-// Layout (one 1440 x 900 screen): the brief (what needs you now), then the rows Crashlytics, Pull requests and
-// Incidents, and Honeycomb. Collapsed rows under the screen hold the detail tables. The cards are Business Text panels: their
-// templates, styles (light and dark) and helpers are in grafana/cards. The queries read only the views of
+// Layout (one 1440 x 900 screen): the brief (what needs you now), then the rows Crashlytics, Pull requests with
+// Pipelines and Incidents, and Honeycomb. Collapsed rows under the screen hold the detail tables. The cards are
+// Business Text panels: their templates, styles (light and dark) and helpers are in grafana/cards. The queries read only the views of
 // db/grafana.sql.
 // The range chooser (grafana/cards/range.hbs) sets the hidden variable `range`. The Crashlytics graphs show that
 // range: hourly points up to 7 days, daily points for 30 and 90 days (see rangeSeries).
@@ -30,6 +30,8 @@ const BRIEF_MAX = 8;
 // (`timeFrom`) of a panel, which Grafana reads as 24h, 7d, 30d, 90d. 90 days is the limit of the Crashlytics API.
 const RANGES = [['24h', 'Last 24 hours'], ['7d', 'Last 7 days'], ['30d', 'Last 30 days'], ['90d', 'Last 90 days']];
 const RANGE_DEFAULT = '7d';
+// The name of the chosen range in SQL, for example 'last 7 days'
+const rangeName = `CASE '\${range}' ${RANGES.map(([v, t]) => `WHEN '${v}' THEN '${t.toLowerCase()}'`).join(' ')} END`;
 const ACTION_URL = 'http://localhost:5678/webhook/morning-deck/action';
 // Target branches that the PR table does not show
 const DEFAULT_BRANCHES = ['develop', 'main', 'master'];
@@ -186,6 +188,12 @@ WITH latest AS (
 ), review AS (
   SELECT count(*) AS n, (array_agg(title ORDER BY created_at))[1] AS oldest, min(created_at) AS since
   FROM grafana_prs WHERE list = 'review' AND needs_me AND NOT is_draft
+), pipes AS (
+  SELECT p.pipeline, p.url, p.fail_warn, p.fail_bad,
+         count(*) FILTER (WHERE r.result = 'failed') AS failed, count(*) FILTER (WHERE r.result = 'succeeded') AS ok
+  FROM grafana_pipelines p
+  LEFT JOIN grafana_pipeline_runs r ON r.pipeline_id = p.pipeline_id AND r.pipeline = p.pipeline AND r.finished_at > now() - interval '\${range}'
+  GROUP BY p.pipeline, p.pipeline_id, p.url, p.fail_warn, p.fail_bad
 ), items AS (
   SELECT 1 AS sev, '!' AS icon, key || ' breached its SLA' AS title, title || ' · ' || bucket AS sub, url, 'bad' AS tone, COALESCE(sla_remaining_ms, 0) AS ord
   FROM grafana_incidents WHERE sla_state = 'breached'
@@ -213,6 +221,12 @@ WITH latest AS (
   SELECT 2, '↯', 'ANR rate is ' || round(anr_rate, 2) || '%, above ' || anr_max || '%',
          app || COALESCE(' · release ' || regexp_replace(latest_version, '-[0-9a-f]{6,}$', '') || ' at ' || round(latest_anr_rate, 2) || '%', ''), NULL, 'warn', 0
   FROM latest WHERE anr_rate > anr_max
+  UNION ALL
+  SELECT CASE WHEN failed::numeric / (ok + failed) >= fail_bad THEN 1 ELSE 2 END, '✕',
+         pipeline || ': ' || round(failed * 100.0 / (ok + failed)) || '% of runs failed',
+         failed || ' of ' || (ok + failed) || ' runs · ' || ${rangeName}, url,
+         CASE WHEN failed::numeric / (ok + failed) >= fail_bad THEN 'bad' ELSE 'warn' END, -round(failed * 1000.0 / (ok + failed))
+  FROM pipes WHERE failed >= 1 AND failed::numeric / (ok + failed) >= fail_warn
   UNION ALL
   SELECT 3, '✓', 'Merge “' || title || '”', repo || ' · ' || approvals || ' approvals', url, 'good', 0
   FROM grafana_prs WHERE list = 'mine' AND ready
@@ -250,7 +264,6 @@ SELECT icon, title, sub, url, tone, count(*) OVER () AS total FROM items ORDER B
     ? `${shortRange} OR EXISTS (SELECT 1 FROM grafana_crash_history y WHERE y.app = a.app AND y.scope = 'release' AND y.young)` : shortRange} THEN 'hourly' ELSE 'daily' END`;
   // The card numbers: the totals of the chosen range (distinct users in the whole range, not a sum of the points)
   const totalsJoin = (scope) => `LEFT JOIN grafana_crash_totals t ON t.app = a.app AND t.scope = '${scope}' AND t.range = '\${range}'`;
-  const rangeName = `CASE '\${range}' ${RANGES.map(([v, t]) => `WHEN '${v}' THEN '${t.toLowerCase()}'`).join(' ')} END`;
   const charts = readCard('charts.js');
   // The red line of the graphs: the same thresholds as the colors
   const limits = `${cfMin('a')} AS users_limit, ${anrMax('a')} AS anr_limit`;
@@ -278,9 +291,12 @@ FROM grafana_crash_apps a ${totalsJoin('release')} WHERE a.version IS NOT NULL O
   );
   y += 7;
 
-  // ---- Pull requests and incidents, side by side ----------------------------------------------------------
+  // ---- Pull requests, pipelines and incidents, side by side ------------------------------------------------
   // The PR card shows 3 counts; a click opens the panel view with a table per repo (only repos with PRs for me).
-  panels.push(card([L, y, half, 5], `
+  // The PR card and the Pipelines card share the left half.
+  const pipeW = Math.ceil(half / 2);
+  const prW = half - pipeW;
+  panels.push(card([L, y, prW, 5], `
 SELECT repo, list, title, url, author, is_draft, has_conflicts,
        CASE WHEN target_branch = ANY (ARRAY[${DEFAULT_BRANCHES.map((b) => `'${b}'`).join(', ')}]) THEN NULL ELSE NULLIF(target_branch, '') END AS target,
        build_state, failed_step, build_url, unresolved_comments, comments, reviewer_votes, action, ready, problem,
@@ -289,6 +305,18 @@ SELECT repo, list, title, url, author, is_draft, has_conflicts,
        round(extract(epoch FROM generated_at) * 1000) AS updated_ms
 FROM grafana_prs
 ORDER BY repo, list, CASE WHEN list = 'review' THEN created_at END NULLS LAST, last_push_at DESC NULLS LAST`, 'prs.hbs', { title: 'Pull requests', empty: 'No open pull requests for you.', afterRender: readCard('pr-actions.js') }));
+  // Pipelines: right of the PR card, in the half of the PR card (pipeW of half). A ring shows the newest runs, with
+  // the failure rate of the chosen range; a click opens the panel view with the run list and the filter chips
+  // (grafana/cards/pipeline-filter.js draws the ring and runs the chips).
+  panels.push(card([L + prW, y, pipeW, 5], `
+SELECT p.pipeline, p.url, p.project_url, p.org, p.project, p.fail_warn, p.fail_bad, ${rangeName} AS range_text,
+       r.run_id, r.number, r.result, r.partial, r.branch, r.requested_by, r.duration_s, r.url AS run_url,
+       left(r.commit_sha, 7) AS commit_short, r.commit_message, r.commit_author, r.commit_url, r.failed_step, r.failed_message,
+       (SELECT count(*) FROM grafana_pipelines) > 1 AS many,
+       round(extract(epoch FROM r.finished_at) * 1000) AS finished_ms, round(extract(epoch FROM p.generated_at) * 1000) AS updated_ms
+FROM grafana_pipelines p
+LEFT JOIN grafana_pipeline_runs r ON r.pipeline_id = p.pipeline_id AND r.pipeline = p.pipeline AND r.finished_at > now() - interval '\${range}'
+ORDER BY r.finished_at DESC NULLS LAST, p.pipeline`, 'pipelines.hbs', { title: 'Pipelines', empty: 'No pipelines selected yet.', afterRender: readCard('pipeline-filter.js') }));
   panels.push(card([L + half, y, half, 5], `
 SELECT i.key, i.title, i.url,
        CASE i.sla_state WHEN 'due soon' THEN 'soon' ELSE i.sla_state END AS state,
@@ -460,6 +488,30 @@ ORDER BY q.rank, r.rank`, {
   ]));
   y += 1;
 
+  panels.push(row('Pipeline details', y, true, [
+    table('Runs', [0, y + 1, 24, 9], `
+SELECT pipeline AS "Pipeline", branch AS "Branch", number AS "Run", url AS run_url, CASE WHEN partial THEN 'partial' ELSE result END AS "Result",
+       concat_ws(' · ', COALESCE(commit_message, left(commit_sha, 7)), commit_author) AS "Last commit", commit_url,
+       concat_ws(': ', failed_step, failed_message) AS "Failed at",
+       finished_at AS "Finished", duration_s AS "Duration"
+FROM grafana_pipeline_runs WHERE finished_at > now() - interval '\${range}'
+ORDER BY finished_at DESC`, {
+      description: 'The completed runs of the selected pipelines in the range of the range chooser, newest first.',
+      overrides: [
+        ...hidden('run_url', 'commit_url'),
+        byName('Run', link('Open the run', 'run_url'), width(110)),
+        byName('Pipeline', width(130)),
+        badge('Result', BUILD, 110),
+        byName('Branch', width(200)),
+        byName('Last commit', link('Open the commit', 'commit_url')),
+        byName('Failed at', prop('color', { mode: 'fixed', fixedColor: 'red' }), cell('color-text')),
+        ago('Finished'),
+        byName('Duration', prop('unit', 's'), width(110), prop('custom.align', 'right')),
+      ],
+    }),
+  ]));
+  y += 1;
+
   panels.push(row('Data health', y, true, [
     table('Errors of the last run', [0, y + 1, 16, 6], 'SELECT panel AS "Panel", source AS "Source", message AS "Error", generated_at AS "Run" FROM grafana_errors ORDER BY panel, source', {
       overrides: [byName('Panel', width(130)), byName('Source', width(140)), ago('Run'), byName('Error', prop('color', { mode: 'fixed', fixedColor: 'red' }), cell('color-text'))],
@@ -472,7 +524,7 @@ ORDER BY q.rank, r.rank`, {
   return {
     uid: 'morning-deck',
     title: 'Morning Deck',
-    description: 'Pull requests, Crashlytics, incidents and Honeycomb from the Morning Deck database.',
+    description: 'Pull requests, Crashlytics, incidents, Honeycomb and pipelines from the Morning Deck database.',
     tags: ['morning-deck'],
     editable: false,
     graphTooltip: 1,

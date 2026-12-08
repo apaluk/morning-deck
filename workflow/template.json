@@ -554,8 +554,8 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        6240,
-        100
+        9216,
+        300
       ]
     },
     {
@@ -626,6 +626,229 @@
     },
     {
       "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "@file:panels/pipelines/pipelines-config.js"
+      },
+      "id": "2b7c1e84-5d3a-4f6b-9a10-7c3e8d5f1a21",
+      "name": "Pipelines config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://dev.azure.com/{{ $json.org }}/{{ encodeURIComponent($json.project) }}/_apis/build/builds?definitions={{ $json.ids }}&statusFilter=completed&minTime={{ $json.minTime }}&queryOrder=finishTimeDescending&$top=5000&api-version=7.1",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "options": {}
+      },
+      "id": "4d9e3a16-7f5c-4b8d-8c32-9e5a0f7b3c43",
+      "name": "Get pipeline runs",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        6480,
+        300
+      ],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpBasicAuth": "@credential:azureDevOps"
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "@file:panels/pipelines/pipelines-snapshot.js"
+      },
+      "id": "6f1b5c38-9a7e-4d0f-8e54-1b7c2a9d5e65",
+      "name": "Pipelines snapshot",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6720,
+        300
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "@file:panels/pipelines/store.sql",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify($json)] }}"
+        }
+      },
+      "id": "8a3d7e5a-1c9b-4f2a-9b76-3d9e4c1f7a87",
+      "name": "Store pipelines",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        8736,
+        300
+      ],
+      "credentials": {
+        "postgres": "@credential:postgres"
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "@file:panels/pipelines/run-details.js"
+      },
+      "id": "0d13b976-7f0b-469e-a111-51740b2ba23b",
+      "name": "Pick run details",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6944,
+        300
+      ],
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "url": "=https://dev.azure.com/{{ $json.org }}/{{ encodeURIComponent($json.project) }}/_apis/build/builds/{{ $json.id }}/changes?$top=1&api-version=7.1",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "options": {}
+      },
+      "id": "f206d62a-8762-4e49-87d9-104becd8abd4",
+      "name": "Get run commit",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        7168,
+        300
+      ],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpBasicAuth": "@credential:azureDevOps"
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "@file:panels/pipelines/run-commit.js"
+      },
+      "id": "88acaa8c-180b-4a2d-a3c3-ddae755b17fc",
+      "name": "Run commit",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        7392,
+        300
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cac8fcd0-b374-4cc0-9fcd-3e015ed310a4",
+              "leftValue": "={{ $json.failed === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "022bad73-e7ee-4c87-8fe9-76495c3e58d9",
+      "name": "Has failed run?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        7616,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://dev.azure.com/{{ $json.org }}/{{ encodeURIComponent($json.project) }}/_apis/build/builds/{{ $json.id }}/timeline?api-version=7.1",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "options": {}
+      },
+      "id": "ddacebee-01ab-40c8-a3fe-88246a59fb01",
+      "name": "Get run timeline",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        7840,
+        220
+      ],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpBasicAuth": "@credential:azureDevOps"
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "@file:panels/pipelines/run-failed-step.js"
+      },
+      "id": "6ae2fe5b-67db-4505-b0ce-3e2fba296a2d",
+      "name": "Run failed step",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        8064,
+        220
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {},
+      "id": "d43e7105-28ac-47e2-bcc5-a724de9cb558",
+      "name": "All runs",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        8288,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "@file:panels/pipelines/add-run-details.js"
+      },
+      "id": "5348b2db-2932-4b85-a009-3e9355d502dd",
+      "name": "Add run details",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        8512,
+        300
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
         "operation": "executeQuery",
         "query": "@file:workflow/load.sql",
         "options": {}
@@ -635,8 +858,8 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.5,
       "position": [
-        6000,
-        100
+        8976,
+        300
       ],
       "credentials": {
         "postgres": "@credential:postgres"
@@ -1122,6 +1345,134 @@
           }
         ]
       ]
+    },
+    "Pipelines config": {
+      "main": [
+        [
+          {
+            "node": "Get pipeline runs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get pipeline runs": {
+      "main": [
+        [
+          {
+            "node": "Pipelines snapshot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pipelines snapshot": {
+      "main": [
+        [
+          {
+            "node": "Pick run details",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick run details": {
+      "main": [
+        [
+          {
+            "node": "Get run commit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get run commit": {
+      "main": [
+        [
+          {
+            "node": "Run commit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run commit": {
+      "main": [
+        [
+          {
+            "node": "Has failed run?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has failed run?": {
+      "main": [
+        [
+          {
+            "node": "Get run timeline",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "All runs",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Get run timeline": {
+      "main": [
+        [
+          {
+            "node": "Run failed step",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run failed step": {
+      "main": [
+        [
+          {
+            "node": "All runs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "All runs": {
+      "main": [
+        [
+          {
+            "node": "Add run details",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add run details": {
+      "main": [
+        [
+          {
+            "node": "Store pipelines",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "settings": {
@@ -1196,6 +1547,25 @@
         "Store honeycomb"
       ],
       "description": "SLOs and query results through the Honeycomb MCP server (JSON-RPC, read-only key); saved in Postgres"
+    },
+    {
+      "id": "b5e2c4a7-3d1f-4a68-9c0e-5f7a1d3b9e12",
+      "name": "Pipelines",
+      "nodeNames": [
+        "Pipelines config",
+        "Get pipeline runs",
+        "Pipelines snapshot",
+        "Pick run details",
+        "Get run commit",
+        "Run commit",
+        "Has failed run?",
+        "Get run timeline",
+        "Run failed step",
+        "All runs",
+        "Add run details",
+        "Store pipelines"
+      ],
+      "description": "Completed builds of the selected Azure DevOps pipelines (last 90 days), saved in Postgres"
     }
   ]
 }
