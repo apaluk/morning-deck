@@ -1,0 +1,17 @@
+{
+  "title": "Google Play (Grafana only)",
+  "order": 4,
+  "credentials": {
+    "googlePlay": "googleApi"
+  },
+  "entry": "Play config",
+  "exit": "Store Play",
+  "nodes": [
+    "Play config",
+    "Open Play edit",
+    "Get Play tracks",
+    "Close Play edit",
+    "Play snapshot",
+    "Store Play"
+  ]
+}

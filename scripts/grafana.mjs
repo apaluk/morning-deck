@@ -5,9 +5,10 @@
 //
 // Edit this file, not the JSON: test/grafana.test.mjs checks that the JSON is up to date.
 // Layout (one 1440 x 900 screen): the brief (what needs you now), then the rows Crashlytics, Pull requests and
-// Incidents. Collapsed rows under the screen hold the detail tables. The cards are Business Text panels: their
-// templates, styles (light and dark) and helpers are in grafana/cards. The queries read only the views of
-// db/grafana.sql.
+// Incidents, and Google Play (the rollout card, the Latest Release tile and the Release process strip). The brief starts
+// with a health banner (a verdict over all its items). Collapsed rows under the screen hold the detail tables. The cards are Business Text
+// panels: their templates, styles (light and dark) and helpers are in grafana/cards. The queries read only the views
+// of db/grafana.sql.
 // The range chooser (grafana/cards/range.hbs) sets the hidden variable `range`. The Crashlytics graphs show that
 // range: hourly points up to 7 days, daily points for 30 and 90 days (see rangeSeries).
 // Crashlytics thresholds: from config.json through the snapshot (see cfMin and anrMax below).
@@ -136,7 +137,8 @@ const ago = (name, w = 130) => byName(name, prop('unit', 'dateTimeFromNow'), wid
 
 // ---- Business Text cards (grafana/cards) --------------------------------------------------------------------
 const CARDS = join(ROOT, 'grafana', 'cards');
-const readCard = (file) => readFileSync(join(CARDS, file), 'utf8');
+// LF only: with git core.autocrlf the files are CRLF on Windows, and the JSON must not depend on the platform.
+const readCard = (file) => readFileSync(join(CARDS, file), 'utf8').replace(/\r\n/g, '\n');
 // Templates go through Markdown: no indentation, no blank lines, or Markdown makes code blocks and paragraphs.
 const squash = (text) => text.split('\n').map((l) => l.trim()).filter(Boolean).join('');
 const BT = 'marcusolsson-dynamictext-panel';
@@ -166,6 +168,9 @@ const tone = (col, good) => `CASE WHEN ${col} IS NULL THEN 'none' WHEN ${good} T
 // with fewer than 7 daily points uses the hourly points in every range, so its graph is full.
 const shortRange = "interval '${range}' <= interval '7 days'";
 const stepOf = (young) => `CASE WHEN ${shortRange}${young ? ` OR ${young}` : ''} THEN 'hour' ELSE 'day' END`;
+// Whole days since a time, and '1 day' / '4 days' for a number of days
+const wholeDays = (col) => `floor(extract(epoch FROM now() - ${col}) / 86400)::int`;
+const dayCount = (n) => `${n} || CASE WHEN ${n} = 1 THEN ' day' ELSE ' days' END`;
 const daysAgo = (col) => `CASE WHEN now() - ${col} < interval '1 day' THEN 'today' WHEN now() - ${col} < interval '2 days' THEN '1 day' ELSE extract(day FROM now() - ${col})::int || ' days' END`;
 
 export function buildDashboard() {
@@ -175,9 +180,15 @@ export function buildDashboard() {
   // Grid: the brief is a column on the left (x 0-5). Crashlytics, pull requests and incidents are on the right (x 6-23).
   // Grafana rows are always as wide as the grid, so the right side has panel titles, not rows.
   const L = 6;
-  const H = 19; // the height of the screen part; the collapsed rows start under it
+  const H = 22; // the height of the screen part (the brief and the right column); the collapsed rows start under it
 
   // ---- The brief: always visible, on the left --------------------------------------------------------------
+  // The health banner on top (helper `health`) reads 3 columns that are the same on every row. They are window
+  // functions, so they see ALL items before the LIMIT: verdict ('bad' when any item is bad, else 'warn' when any is
+  // warn, else 'good'; good and info items do not count), reason (the title of the most urgent bad or warn item) and
+  // attention (how many items are bad or warn).
+  // Google Play: a halted release (red, 'halted for N days' when the rollout log knows it), a stalled production rollout
+  // (amber, from grafana_play_process; it replaces the 'Rolling out' item of the same release) and a production rollout.
   panels.push(card([0, 0, L, H], `
 WITH latest AS (
   SELECT app, crash_free_users, anr_rate, version AS latest_version, release_anr_rate AS latest_anr_rate,
@@ -210,6 +221,18 @@ WITH latest AS (
          app || COALESCE(' · release ' || regexp_replace(latest_version, '-[0-9a-f]{6,}$', '') || ' at ' || round(latest_anr_rate, 2) || '%', ''), NULL, 'warn', 0
   FROM latest WHERE anr_rate > anr_max
   UNION ALL
+  SELECT 1, '⏸', 'Rollout halted: ' || concat_ws(' ', app, track, version_name),
+         concat_ws(' · ', rollout_pct || '%', CASE WHEN NOT status_baseline AND now() - status_since >= interval '1 day' THEN 'halted for ' || ${dayCount(wholeDays('status_since'))} END, 'Google Play'), console_url, 'bad', 0
+  FROM grafana_play_releases WHERE status = 'halted'
+  UNION ALL
+  SELECT 2, '⏳', 'Rollout stalled: ' || concat_ws(' ', app, rollout_version) || COALESCE(' at ' || rollout_pct || '%', ''),
+         concat_ws(' · ', CASE WHEN rollout_baseline THEN 'At least ' ELSE '' END || ${dayCount('rollout_days')} || COALESCE(' at ' || rollout_pct || '%', ''), 'Google Play'), console_url, 'warn', 0
+  FROM grafana_play_process WHERE stalled
+  UNION ALL
+  SELECT 2, '↗', 'Rolling out ' || COALESCE(version_name || ' ', '') || 'at ' || rollout_pct || '%', concat_ws(' · ', app, 'production'), console_url, 'warn', 0
+  FROM grafana_play_releases r WHERE status = 'inProgress' AND track = 'production' AND rollout_pct < 100
+    AND NOT EXISTS (SELECT 1 FROM grafana_play_process p WHERE p.stalled AND p.package_name = r.package_name AND p.rollout_version_code = r.version_code)
+  UNION ALL
   SELECT 3, '✓', 'Merge “' || title || '”', repo || ' · ' || approvals || ' approvals', url, 'good', 0
   FROM grafana_prs WHERE list = 'mine' AND ready
   UNION ALL
@@ -221,7 +244,7 @@ WITH latest AS (
          'Nobody owns them yet', NULL, 'info', 0
   FROM grafana_incidents WHERE bucket = 'unassigned' HAVING count(*) > 0
 )
-SELECT icon, title, sub, url, tone, count(*) OVER () AS total FROM items ORDER BY sev, ord, title LIMIT ${BRIEF_MAX}`, 'brief.hbs', { emptyFile: 'brief-empty.hbs', transparent: true, afterRender: readCard('refresh.js') }));
+SELECT icon, title, sub, url, tone, count(*) OVER () AS total, CASE WHEN bool_or(tone = 'bad') OVER () THEN 'bad' WHEN bool_or(tone = 'warn') OVER () THEN 'warn' ELSE 'good' END AS verdict, CASE WHEN bool_or(tone IN ('bad', 'warn')) OVER () THEN first_value(title) OVER (ORDER BY CASE tone WHEN 'bad' THEN 0 WHEN 'warn' THEN 1 ELSE 2 END, sev, ord, title) END AS reason, count(*) FILTER (WHERE tone IN ('bad', 'warn')) OVER () AS attention FROM items ORDER BY sev, ord, title LIMIT ${BRIEF_MAX}`, 'brief.hbs', { emptyFile: 'brief-empty.hbs', transparent: true, afterRender: readCard('refresh.js') }));
 
   let y = 0;
 
@@ -298,6 +321,47 @@ SELECT i.key, i.title, i.url,
 FROM grafana_incidents i CROSS JOIN grafana_incident_queue q
 ORDER BY CASE i.sla_state WHEN 'breached' THEN 0 WHEN 'due soon' THEN 1 WHEN 'ok' THEN 2 WHEN 'paused' THEN 3 ELSE 4 END, i.sla_remaining_ms NULLS LAST`, 'sla.hbs', { title: 'Incidents', empty: 'No open incidents for you, and none unassigned.' }));
   y += 5;
+
+  // ---- Google Play: Release Rollout and the Latest Release tile, under pull requests and incidents -----------
+  // Both cards read the same query: one row per track release, with the time n8n first saw it (seen_ms, from the
+  // release log) and baseline (seen at the first run: its date is unknown). The helper playApps
+  // (grafana/cards/helpers.js) builds the stepper, the pill, the caption and the tile text of each app. The cards
+  // have no Grafana title: the titles, the icons and the console link are in the cards, as in the mock-up.
+  // Rollout card: the release in rollout on production (inProgress or halted, newer than the stable one), else the
+  // stable one. Latest Release tile: the stable production release (completed, 100%).
+  // Tracks: internal, alpha/closed, beta/open, production, then the others. The releases of one track keep the
+  // order in which the view returns them (n). SQL does not guarantee that order: it relies on the view returning
+  // the releases in snapshot (API) order in practice, which test/grafana.test.mjs pins.
+  // The errors of the Play panel are rows too (status 'error', the text in message, no track): they sort after the
+  // tracks of their app. An error of the whole panel has no app and shows under 'Google Play'.
+  const playSql = `
+SELECT app, track, version_name, version_codes, version_code, status, rollout_pct, console_url, seen_ms, baseline, message
+FROM (SELECT app, track, version_name, version_codes, version_code, status, rollout_pct, console_url,
+             round(extract(epoch FROM first_seen) * 1000) AS seen_ms, baseline, NULL AS message, 0 AS kind, row_number() OVER () AS n
+      FROM grafana_play_releases
+      UNION ALL
+      SELECT COALESCE(source, 'Google Play'), NULL, NULL, NULL, NULL, 'error', NULL, NULL, NULL, NULL, message, 1, row_number() OVER ()
+      FROM grafana_errors WHERE panel = 'Google Play') r
+ORDER BY app, CASE track WHEN 'internal' THEN 0 WHEN 'alpha' THEN 1 WHEN 'closed' THEN 1 WHEN 'beta' THEN 2 WHEN 'open' THEN 2 WHEN 'production' THEN 3 ELSE 4 END, track, kind, n`;
+  const rolloutW = 12;
+  panels.push(
+    card([L, y, rolloutW, 5], playSql, 'play-card.hbs', { emptyFile: 'play-empty.hbs' }),
+    card([L + rolloutW, y, 24 - L - rolloutW, 5], playSql, 'play-latest.hbs', { emptyFile: 'play-latest-empty.hbs' }),
+  );
+  y += 5;
+
+  // ---- Google Play: the Release process strip, under the rollout card and the tile ------------------------------
+  // One row per app from grafana_play_process (the release and rollout logs). The helper playProcess
+  // (grafana/cards/helpers.js) makes the texts of the 3 cells: lead time, days since the last production release and
+  // the rollout state (amber when stalled, red when halted, grey when there is none).
+  panels.push(card([L, y, 24 - L, 3], `
+SELECT app, console_url,
+       round(extract(epoch FROM lead_time_last) * 1000) AS lead_ms, round(extract(epoch FROM lead_time_median5) * 1000) AS median_ms, lead_time_n AS lead_n,
+       last_release_version AS release_version, round(extract(epoch FROM last_release_at) * 1000) AS release_ms,
+       last_release_baseline AS release_baseline, days_since_release AS release_days,
+       rollout_version, rollout_pct, rollout_status, rollout_days, rollout_baseline, stalled, stalled_days_limit
+FROM grafana_play_process ORDER BY app`, 'play-process.hbs', { emptyFile: 'play-process-empty.hbs' }));
+  y += 3;
 
   y = Math.max(y, H); // the right side can be shorter than the brief: room for more panels
 
@@ -403,6 +467,24 @@ FROM grafana_incidents WHERE bucket = '${bucket}' ORDER BY sla_remaining_ms NULL
   ]));
   y += 1;
 
+  // The Google Play release log: when n8n first saw each release. A release seen at the first run (baseline) was
+  // already out: its real date is unknown, so the note says so.
+  panels.push(row('Google Play details', y, true, [
+    table('Release log', [0, y + 1, 24, 8], `
+SELECT app AS "App", track AS "Track", version_name AS "Version", version_code::text AS "Version code", first_seen AS "First seen",
+       CASE WHEN baseline THEN 'Already out at the first run: the release date is unknown' ELSE '' END AS "Note"
+FROM grafana_play_log ORDER BY first_seen DESC, app, track, version_code DESC`, {
+      description: 'When n8n first saw each Google Play release (the Play API has no release date). Accurate to the hourly run.',
+      overrides: [
+        byName('App', width(160)), byName('Track', width(120)), byName('Version', width(120)),
+        byName('Version code', width(120), prop('custom.align', 'left')),
+        byName('First seen', prop('unit', 'dateTimeAsLocal'), width(190)),
+        byName('Note', prop('color', { mode: 'fixed', fixedColor: grey }), cell('color-text')),
+      ],
+    }),
+  ]));
+  y += 1;
+
   panels.push(row('Data health', y, true, [
     table('Errors of the last run', [0, y + 1, 16, 6], 'SELECT panel AS "Panel", source AS "Source", message AS "Error", generated_at AS "Run" FROM grafana_errors ORDER BY panel, source', {
       overrides: [byName('Panel', width(130)), byName('Source', width(140)), ago('Run'), byName('Error', prop('color', { mode: 'fixed', fixedColor: 'red' }), cell('color-text'))],
@@ -415,7 +497,7 @@ FROM grafana_incidents WHERE bucket = '${bucket}' ORDER BY sla_remaining_ms NULL
   return {
     uid: 'morning-deck',
     title: 'Morning Deck',
-    description: 'Pull requests, Crashlytics and incidents from the Morning Deck database.',
+    description: 'Pull requests, Crashlytics, incidents and Google Play from the Morning Deck database.',
     tags: ['morning-deck'],
     editable: false,
     graphTooltip: 1,

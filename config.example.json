@@ -8,14 +8,16 @@
     "azureDevOps": "Azure DevOps",
     "google": "Crashlytics viewer",
     "jira": "Jira",
-    "postgres": "Morning Deck DB"
+    "postgres": "Morning Deck DB",
+    "googlePlay": "Google Play viewer"
   },
   "page": {
     "title": "Morning Deck",
     "panels": [
       "prs",
       "crashlytics",
-      "incidents"
+      "incidents",
+      "googleplay"
     ],
     "staleMinutes": 10,
     "defaultBranches": [
@@ -61,5 +63,15 @@
     "serviceDesk": "SD",
     "queueId": 1,
     "slaField": "customfield_10000"
+  },
+  "googleplay": {
+    "stalledDays": 3,
+    "apps": [
+      {
+        "label": "Android PROD",
+        "packageName": "com.example.app",
+        "console": "https://play.google.com/console/developers/0000000000000000000/app/0000000000000000000/app-dashboard"
+      }
+    ]
   }
 }

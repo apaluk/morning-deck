@@ -57,6 +57,10 @@ Tip: build the nodes in the n8n editor first, then copy them into the template.
 3. `panel.js`: a render function that reads `DATA.<name>`, then `registerPanel({ id: '<cardId>', render: renderX });`.
    Helpers from `page/core.js`: `esc`, `ago`, `full`, `pct`, `n`, `setOpen`, `refresh`.
 
+Note: a panel can be shown only in Grafana, like `panels/googleplay/`. Such a panel has no `cardId` in `panel.json`
+and no page files (`card.html`, `panel.css`, `panel.js`); the build skips each missing file. Skip step 4 of section 2
+too, and add a view to `db/grafana.sql` and a card to `scripts/grafana.mjs` instead.
+
 ## 4. Setup questions: setup.mjs
 
 `scripts/setup.mjs` calls `panels/<name>/setup.mjs` when the user selects the panel:

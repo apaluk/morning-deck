@@ -33,12 +33,24 @@ const enabledPanels = (config) => {
   return panels;
 };
 
+const readOptionalFile = (p) => (existsSync(join(ROOT, p)) ? read(p) : null);
+
+/**
+ * The page files of the given panels, in panel order. A missing file is skipped, each file independently,
+ * so a panel without page files (shown only in Grafana) adds nothing to the page.
+ * `readOptional(path)` returns the file content, or null when there is no such file.
+ */
+export function pageParts(panels, readOptional = readOptionalFile) {
+  const files = (name) => panels.map((p) => readOptional(`panels/${p}/${name}`)).filter((s) => s != null);
+  return { css: files('panel.css'), cards: files('card.html'), js: files('panel.js') };
+}
+
 /** Assembles the HTML page (still containing the data placeholder) from page/ and the panels. */
 export function buildPage(config) {
-  const panels = enabledPanels(config);
-  const css = [read('page/core.css'), ...panels.map((p) => read(`panels/${p}/panel.css`))].join('\n');
-  const cards = panels.map((p) => read(`panels/${p}/card.html`)).join('');
-  const js = [read('page/core.js'), ...panels.map((p) => read(`panels/${p}/panel.js`)), read('page/boot.js')].join('\n');
+  const parts = pageParts(enabledPanels(config));
+  const css = [read('page/core.css'), ...parts.css].join('\n');
+  const cards = parts.cards.join('');
+  const js = [read('page/core.js'), ...parts.js, read('page/boot.js')].join('\n');
   const pageConfig = { staleMinutes: config.page.staleMinutes, defaultBranches: config.page.defaultBranches };
   const DEFAULT_PAGE = "/*__PAGE__*/{ staleMinutes: 10, defaultBranches: ['develop', 'main', 'master'] }";
   if (!js.includes(DEFAULT_PAGE)) throw new Error('page/core.js: PAGE placeholder not found');

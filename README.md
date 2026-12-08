@@ -6,6 +6,8 @@ A personal morning dashboard that runs on [n8n](https://n8n.io). It shows the th
   and last push. Buttons rerun a failed build, rebuild an expired build or start a build.
 - **Crashlytics** (Firebase): crash-free users and sessions, the ANR rate, and the top and new crashes.
 - **Incidents** (Jira Service Management): your tickets and the unassigned tickets of a queue, by time to resolution.
+- **Google Play** (only in Grafana): the releases and rollouts of each track, with halted and production rollouts in
+  the brief.
 
 ![Morning Deck with demo data](docs/screenshot.png)
 
@@ -51,6 +53,7 @@ To change a rule (for example, what counts as "ready to merge"), edit the source
 config.example.json    settings: repos, apps, queue, thresholds, credential names
 workflow/template.json n8n nodes, with %%config%% and @file: placeholders
 panels/<name>/         one folder per panel: panel.json, setup.mjs, Code node sources, store.sql, page card
+panels/googleplay/     a Grafana-only panel: n8n nodes and setup, no page card
 page/                  the n8n page: HTML, CSS, JavaScript, and the queries that load the data
 db/                    schema.sql (tables), grafana.sql (read-only role and views)
 grafana/               provisioning, the built dashboard and cards/ (templates, styles, scripts)
