@@ -108,10 +108,10 @@ Grafana is the `grafana` service in `docker-compose.yml`. It shows the dashboard
   CSS and scripts are in `grafana/cards`. Each template becomes one line, because it goes through Markdown.
 - The dashboard is the same for every setup: it has the cards of all panels. A panel that is off (not in
   `page.panels`) has no data, and its cards say so.
-- The layout: the brief on the left, the cards on the right. There are no detail tables. The screen part is 33 grid
-  rows high (`H` in `scripts/grafana.mjs`): the brief, and on the right the range chooser (2), the Crashlytics cards
-  (7), pull requests and incidents (5), the Google Play cards (5), the *Release process* strip (3), the Honeycomb cards
-  (5) and the Sprint card (6). A card opens its panel view (`viewPanel=panel-<id>`) for more: the top crashes, or the
+- The layout: the brief on the left, the cards on the right. There are no detail tables. The screen part is 24 grid
+  rows high (`H` in `scripts/grafana.mjs`): the brief, and on the right the range chooser (1), the Crashlytics cards
+  (7), pull requests and incidents (5), the Google Play *Release Rollout* card and the Sprint card side by side, half
+  each (6), and the Honeycomb cards (5). A card opens its panel view (`viewPanel=panel-<id>`) for more: the top crashes, or the
   PR table per repo.
 - The **health banner** is the top of the brief (`brief.hbs`, helper `health`): a big icon, the verdict and a reason.
   The verdict counts all brief items, also those cut by the limit of 8 (window functions in the query, before the
@@ -129,8 +129,8 @@ Grafana is the `grafana` service in `docker-compose.yml`. It shows the dashboard
   with `locationService.partial`, so the panels run again without a page reload. A link with `var-range=30d` works too.
   The Crashlytics graphs and the 4 numbers on each card show that range (see below). The Pipelines card and the
   pipeline alerts of the brief use it too.
-- The **Google Play** cards (*Release Rollout* and the *Latest Release* tile, side by side, and the *Release process*
-  strip under them) are only in Grafana (see Google Play below). The brief shows the halted releases, the stalled and
+- The **Google Play** card (*Release Rollout*, the left half of its line; the Sprint card is the right half) is only
+  in Grafana (see Google Play below). The brief shows the halted releases, the stalled and
   the other production rollouts. The release log is in the view `grafana_play_log` (no table on the dashboard).
 
 ## Setup and deploy
@@ -336,8 +336,8 @@ Production can hold two releases at once, because Google Play rolls a release ou
   newer (a higher version code) than the stable one. When it reaches 100%, Play marks it `completed` and it becomes the
   stable release. An older `inProgress` or `halted` release, or a newer draft, is not in rollout.
 
-- *Release Rollout – Google Play* (`play-card.hbs`, 12 columns: [6, 14, 12, 5]): the Play logo, the title and a *View in
-  Play Console* link (when there is one link) in the card, no Grafana title. One band per app (the app name only when
+- *Release Rollout – Google Play* (`play-card.hbs`, 9 columns: [6, 13, 9, 6]): the Play logo, the title and a *Play Console ↗*
+  link (when there is one link) in the card, no Grafana title. One band per app (the app name only when
   there are more apps; then the bands are compact, and the card scrolls when they do not fit). On the left, the release
   in rollout when there is one, else the stable release. When production has neither (a new app, or only a draft), the
   newest release of any track that is not a draft (then the newest draft), and the caption says where, for example
@@ -348,20 +348,6 @@ Production can hold two releases at once, because Google Play rolls a release ou
   Production (`production`). Each step shows the newest release of its tracks: a dot (green completed, amber in
   progress, red halted, grey draft, a ring when empty) on a line, and its rollout under it (100%, the fraction, "Draft",
   or "–" when the track has no release). The errors of an app are red lines in its band.
-- *Latest Release* (`play-latest.hbs`, 6 columns: [18, 14, 6, 5]): a rocket, the title, the stable release of each app
-  ("2.8.1 (100%)", with the app name when there are more apps), the time ("2h ago", or "Tracked since 8 Dec" for a
-  baseline) and the *View in Play Console* link. Without a stable release, the newest release of any track (not a draft
-  when there is another one), with its rollout, for example "3.0.0 (100%)" or "1.0.0 (5%)". An app without releases is
-  left out; with no release at all the tile says "No release yet.". So during a staged rollout the tile shows what most
-  users have (2.8.1) and the Release Rollout card what is going out (2.9.0 at 20%).
-- Both cards read the same query (one row per track release, plus the error rows).
-- *Release process* (`play-process.hbs`, the strip under both cards: [6, 19, 18, 3]): the Play logo and the title on the
-  left, then three cells per app (helper `playProcess`). *Lead time*: the last release ("2.4 d"; "< 1 h" under an
-  hour, because the runs are hourly) and "median of last 5: 3.5 d" ("median – (1 release)" for a single release, "–"
-  and "No release measured yet" without one). *Since last production release*: "12 days" and "2.8.1 · released 26 Nov",
-  or "at least 12 days" and "tracked since 26 Nov" for a baseline. *Rollout*: "2.9.0 at 20%" and "for 4 d"; amber with
-  "stalled (limit 3 d)" when stalled, red with "halted for 2 d" when halted, grey "No rollout in progress" when there is
-  none. With several apps each app is one compact line with its name, and the strip scrolls when they do not fit.
 - The helpers `playApps` and `playHead` (`helpers.js`) prepare every text, so the cards never print null, NaN or undefined. The icons are inline SVG. Light and dark use the colour set of `cards.css`.
 - The brief: a halted release on any track is red ("Rollout halted: …", with "halted for N days" in the sub text when
   the rollout log knows it: not a baseline and at least one day). A stalled production rollout is amber ("⏳ Rollout
@@ -439,7 +425,7 @@ Rules:
 
 `POST /rest/api/3/search/jql` with `sprint.jql` (at most 100 tickets) gives the tickets of the current sprint. The
 snapshot (`panels/sprint/sprint-snapshot.js`) keeps every ticket with its stage, platforms and story points (SP), and
-the numbers of each filter (`summary.all`, `android`, `ios`, `bff`).
+the numbers of each filter (`summary.all`, `android`, `ios`, `bff`, `mine`).
 
 - **Stage** from the status. `sprint.statuses` (`open`, `progress`, `review`, `test`, `done`: lists of status names)
   wins. Otherwise the status category decides (new → open, done → done), then the name (*review*; *test*, *accept*,
@@ -450,8 +436,10 @@ the numbers of each filter (`summary.all`, `android`, `ios`, `bff`).
 - **SP**: *planned* = all SP of the sprint, *done* = SP in done, *in progress* = SP in progress, in review and in test.
   Tickets without SP count as 0 and are counted as *unestimated*.
 - The sprint name and end date come from `sprint.sprintField` (the active sprint that most tickets are in).
+- **Mine**: the tickets assigned to the owner of the Jira credential, on all platforms. The node *Get sprint user*
+  (`GET /rest/api/3/myself`) gives the account ID. When it fails, *Mine* is empty and the card shows the error.
 - The Jira credential is the same as for the incidents.
 - **Grafana**: the views `grafana_sprint` (a row per ticket) and `grafana_sprint_summary` (a row per filter: `all`,
-  `android`, `ios`, `bff`). The *Sprint* card shows the five stages with tickets and SP, and the SP bar. Its chips set
+  `android`, `ios`, `bff`, `mine`). The *Sprint* card shows the five stages with tickets and SP, and the SP bar. Its chips (All, Android, iOS, BFF, Mine) set
   the hidden variable `platform` (like the range chooser sets `range`); the table *Sprint tickets* in the collapsed row
   *Sprint details* follows the same chip.

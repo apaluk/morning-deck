@@ -1,4 +1,4 @@
-// Business Text afterRender of the sprint card: the platform chips (All, Android, iOS, BFF) set the dashboard
+// Business Text afterRender of the sprint card: the filter chips (All, Android, iOS, BFF, Mine) set the dashboard
 // variable `platform`. The card reads the current value from its query (data-current), so it is right after a
 // reload or a shared link. Same method as the range chooser (range.js): locationService.partial changes the
 // variable without a page reload; without it the URL changes and the page reloads.

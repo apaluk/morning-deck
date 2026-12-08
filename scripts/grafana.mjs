@@ -5,7 +5,7 @@
 //
 // Edit this file, not the JSON: test/grafana.test.mjs checks that the JSON is up to date.
 // Layout (one 1440 x 900 screen): the brief (what needs you now), then the rows Crashlytics, Pull requests with
-// Pipelines and Incidents, Google Play (the rollout card, the Latest Release tile and the Release process strip),
+// Pipelines and Incidents, Google Play (the rollout card) and Sprint side by side,
 // Honeycomb and Sprint. The brief starts with a health banner (a verdict over all its items). All panels are cards
 // (Business Text panels): their templates, styles (light and dark) and helpers are in grafana/cards. The queries read
 // only the views of db/grafana.sql.
@@ -35,13 +35,12 @@ const RANGES = [['24h', 'Last 24 hours'], ['7d', 'Last 7 days'], ['30d', 'Last 3
 const RANGE_DEFAULT = '7d';
 // The name of the chosen range in SQL, for example 'last 7 days'
 const rangeName = `CASE '\${range}' ${RANGES.map(([v, t]) => `WHEN '${v}' THEN '${t.toLowerCase()}'`).join(' ')} END`;
-// The Sprint card: the panel title, the filter chips, 5 stage tiles, the bar and 2 lines of numbers need 6 rows without a scrollbar.
-const SPRINT_H = 6;
-// The Google Play cards (Release Rollout and the Latest Release tile) and the Release process strip under them.
-const PLAY_H = 5;
-const PLAY_PROCESS_H = 3;
-// The platform filter of the sprint card: [value, name]. The chips (grafana/cards/sprint.hbs) set the hidden variable `platform`.
-const PLATFORMS = [['all', 'All'], ['android', 'Android'], ['ios', 'iOS'], ['bff', 'BFF']];
+// The Google Play Release Rollout card and the Sprint card share one line, half each. The Sprint card (the panel
+// title, the filter chips, 5 stage tiles, the bar and 2 lines of numbers) needs 6 rows without a scrollbar.
+const PLAY_SPRINT_H = 6;
+// The filter of the sprint card: [value, name]. The chips (grafana/cards/sprint.hbs) set the hidden variable `platform`.
+// 'mine': the tickets assigned to the owner of the Jira credential, on all platforms.
+const PLATFORMS = [['all', 'All'], ['android', 'Android'], ['ios', 'iOS'], ['bff', 'BFF'], ['mine', 'Mine']];
 const PLATFORM_DEFAULT = 'all';
 const ACTION_URL = 'http://localhost:5678/webhook/morning-deck/action';
 // Target branches that the PR table does not show
@@ -97,8 +96,8 @@ export function buildDashboard() {
   // Grafana rows are always as wide as the grid, so the right side has panel titles, not rows.
   const L = 6;
   // The height of the screen (the brief and the right column): the chooser 1, Crashlytics 7, pull requests and
-  // incidents 5, the Google Play cards and the Release process strip, Honeycomb 5 and the Sprint card.
-  const H = 1 + 7 + 5 + PLAY_H + PLAY_PROCESS_H + 5 + SPRINT_H;
+  // incidents 5, Google Play and Sprint 6, Honeycomb 5.
+  const H = 1 + 7 + 5 + PLAY_SPRINT_H + 5;
 
   // ---- The brief: always visible, on the left --------------------------------------------------------------
   // The health banner on top (helper `health`) reads 3 columns that are the same on every row. They are window
@@ -292,13 +291,13 @@ FROM grafana_incident_queue q LEFT JOIN grafana_incidents i ON true
 ORDER BY CASE i.sla_state WHEN 'breached' THEN 0 WHEN 'due soon' THEN 1 WHEN 'ok' THEN 2 WHEN 'paused' THEN 3 ELSE 4 END, i.sla_remaining_ms NULLS LAST`, 'sla.hbs', { emptyFile: 'sla-empty.hbs', afterRender: readCard('inc-actions.js') }));
   y += 5;
 
-  // ---- Google Play: Release Rollout and the Latest Release tile, under pull requests and incidents -----------
-  // Both cards read the same query: one row per track release, with the time n8n first saw it (seen_ms, from the
+  // ---- Google Play: Release Rollout (left half) and Sprint (right half), under pull requests and incidents -----
+  // The rollout card reads one query: one row per track release, with the time n8n first saw it (seen_ms, from the
   // release log) and baseline (seen at the first run: its date is unknown). The helper playApps
-  // (grafana/cards/helpers.js) builds the stepper, the pill, the caption and the tile text of each app. The cards
-  // have no Grafana title: the titles, the icons and the console link are in the cards, as in the mock-up.
-  // Rollout card: the release in rollout on production (inProgress or halted, newer than the stable one), else the
-  // stable one. Latest Release tile: the stable production release (completed, 100%).
+  // (grafana/cards/helpers.js) builds the stepper, the pill and the caption of each app. The card has no Grafana
+  // title: the title, the icon and the console link are in the card, as in the mock-up.
+  // The card shows the release in rollout on production (inProgress or halted, newer than the stable one), else the
+  // stable one.
   // Tracks: internal, alpha/closed, beta/open, production, then the others. The releases of one track keep the
   // order in which the view returns them (n). SQL does not guarantee that order: it relies on the view returning
   // the releases in snapshot (API) order in practice, which test/grafana.test.mjs pins.
@@ -313,25 +312,23 @@ FROM (SELECT app, track, version_name, version_codes, version_code, status, roll
       SELECT COALESCE(source, 'Google Play'), NULL, NULL, NULL, NULL, 'error', NULL, NULL, NULL, NULL, message, 1, row_number() OVER ()
       FROM grafana_errors WHERE panel = 'Google Play') r
 ORDER BY app, CASE track WHEN 'internal' THEN 0 WHEN 'alpha' THEN 1 WHEN 'closed' THEN 1 WHEN 'beta' THEN 2 WHEN 'open' THEN 2 WHEN 'production' THEN 3 ELSE 4 END, track, kind, n`;
-  const rolloutW = 12;
-  panels.push(
-    card([L, y, rolloutW, PLAY_H], playSql, 'play-card.hbs', { emptyFile: 'play-empty.hbs' }),
-    card([L + rolloutW, y, 24 - L - rolloutW, PLAY_H], playSql, 'play-latest.hbs', { emptyFile: 'play-latest-empty.hbs' }),
-  );
-  y += PLAY_H;
+  panels.push(card([L, y, half, PLAY_SPRINT_H], playSql, 'play-card.hbs', { emptyFile: 'play-empty.hbs' }));
 
-  // ---- Google Play: the Release process strip, under the rollout card and the tile ------------------------------
-  // One row per app from grafana_play_process (the release and rollout logs). The helper playProcess
-  // (grafana/cards/helpers.js) makes the texts of the 3 cells: lead time, days since the last production release and
-  // the rollout state (amber when stalled, red when halted, grey when there is none).
-  panels.push(card([L, y, 24 - L, PLAY_PROCESS_H], `
-SELECT app, console_url,
-       round(extract(epoch FROM lead_time_last) * 1000) AS lead_ms, round(extract(epoch FROM lead_time_median5) * 1000) AS median_ms, lead_time_n AS lead_n,
-       last_release_version AS release_version, round(extract(epoch FROM last_release_at) * 1000) AS release_ms,
-       last_release_baseline AS release_baseline, days_since_release AS release_days,
-       rollout_version, rollout_pct, rollout_status, rollout_days, rollout_baseline, stalled, stalled_days_limit
-FROM grafana_play_process ORDER BY app`, 'play-process.hbs', { emptyFile: 'play-process-empty.hbs' }));
-  y += PLAY_PROCESS_H;
+  // ---- Sprint: the tickets of the current sprint by stage, and the story points. The chips set the variable `platform`
+  // (a platform, or 'mine').
+  panels.push(card([L + half, y, half, PLAY_SPRINT_H], `
+SELECT s.platform, s.tickets, s.unestimated, s.sprint, s.sprint_url,
+       s.sp_planned, s.sp_done, s.sp_in_progress, s.sp_open,
+       s.open_tickets, s.open_sp, s.progress_tickets, s.progress_sp, s.review_tickets, s.review_sp, s.test_tickets, s.test_sp, s.done_tickets, s.done_sp,
+       CASE WHEN s.end_at IS NULL THEN NULL ELSE to_char(s.end_at AT TIME ZONE 'UTC', 'FMDD Mon') END AS end_text,
+       CASE WHEN s.end_at IS NULL THEN NULL ELSE GREATEST(0, ceil(extract(epoch FROM s.end_at - now()) / 86400))::int END AS days_left,
+       CASE WHEN s.sp_planned > 0 THEN round(100 * s.sp_done / s.sp_planned) END AS done_pct,
+       CASE WHEN s.sp_planned > 0 THEN round(100 * s.sp_in_progress / s.sp_planned) END AS progress_pct,
+       CASE WHEN s.truncated THEN 'yes' END AS truncated,
+       ${PLATFORMS.map(([v]) => `(SELECT tickets FROM grafana_sprint_summary WHERE platform = '${v}') AS ${v}_tickets`).join(', ')},
+       round(extract(epoch FROM s.generated_at) * 1000) AS updated_ms
+FROM grafana_sprint_summary s WHERE s.platform = '\${platform}'`, 'sprint.hbs', { title: 'Sprint', empty: 'No sprint data yet.', afterRender: readCard('sprint.js') }));
+  y += PLAY_SPRINT_H;
 
   // ---- Honeycomb: SLOs and queries, side by side -------------------------------------------------------------
   // The SLO card shows the 4 worst SLOs (the snapshot sorts them); the query card shows the total and the top 3 groups
@@ -355,21 +352,6 @@ SELECT q.label, q.url, q.time_window, q.total, q.error,
           FROM grafana_honeycomb_rows r WHERE r.query_rank = q.rank AND r.rank <= 3) AS top
 FROM grafana_honeycomb_queries q ORDER BY q.rank`, 'hc-queries.hbs', { title: 'Honeycomb · queries', empty: hcEmpty }));
   y += 5;
-
-  // ---- Sprint: the tickets of the current sprint by stage, and the story points. The chips set the variable `platform`.
-  panels.push(card([L, y, 24 - L, SPRINT_H], `
-SELECT s.platform, s.tickets, s.unestimated, s.sprint, s.sprint_url,
-       s.sp_planned, s.sp_done, s.sp_in_progress, s.sp_open,
-       s.open_tickets, s.open_sp, s.progress_tickets, s.progress_sp, s.review_tickets, s.review_sp, s.test_tickets, s.test_sp, s.done_tickets, s.done_sp,
-       CASE WHEN s.end_at IS NULL THEN NULL ELSE to_char(s.end_at AT TIME ZONE 'UTC', 'FMDD Mon') END AS end_text,
-       CASE WHEN s.end_at IS NULL THEN NULL ELSE GREATEST(0, ceil(extract(epoch FROM s.end_at - now()) / 86400))::int END AS days_left,
-       CASE WHEN s.sp_planned > 0 THEN round(100 * s.sp_done / s.sp_planned) END AS done_pct,
-       CASE WHEN s.sp_planned > 0 THEN round(100 * s.sp_in_progress / s.sp_planned) END AS progress_pct,
-       CASE WHEN s.truncated THEN 'yes' END AS truncated,
-       ${PLATFORMS.map(([v]) => `(SELECT tickets FROM grafana_sprint_summary WHERE platform = '${v}') AS ${v}_tickets`).join(', ')},
-       round(extract(epoch FROM s.generated_at) * 1000) AS updated_ms
-FROM grafana_sprint_summary s WHERE s.platform = '\${platform}'`, 'sprint.hbs', { title: 'Sprint', empty: 'No sprint data yet.', afterRender: readCard('sprint.js') }));
-  y += SPRINT_H;
 
   return {
     uid: 'morning-deck',
