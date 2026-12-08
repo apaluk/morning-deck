@@ -9,7 +9,7 @@
 {{else}}
 <div class="muted pipes-none">No runs in this range.</div>
 {{/each}}
-<div class="cc-foot">{{#each projects}}<a class="cc-toggle" href="{{url}}" target="_blank" rel="noopener">Azure DevOps{{#if ../manyProjects}} · {{project}}{{/if}} ↗</a>{{/each}}</div>
+<div class="cc-foot">{{#each links}}<a class="cc-toggle" href="{{url}}" target="_blank" rel="noopener">Azure DevOps{{#if ../manyLinks}} · {{name}}{{/if}} ↗</a>{{/each}}</div>
 {{/with}}
 {{else}}
 {{#with (pipeStats data)}}
@@ -18,7 +18,7 @@
 <div class="ring-side">
 <a class="ring-stats" href="{{viewUrl __PANEL__ true}}" title="Open the runs"><span class="big {{tone}}">{{rate}}</span> <span class="cap">failed</span></a>
 {{#if lastFail}}<div class="ring-fail" title="Last failure: {{lastFail.number}} on {{lastFail.branch}}{{#if lastFail.failed_step}}&#10;{{lastFail.failed_step}}{{/if}}{{#if lastFail.failed_message}}&#10;{{lastFail.failed_message}}{{/if}}"><span class="when">Failed {{ago lastFail.finished_ms}} ago</span><span class="why">{{lastFail.reason}}</span></div>{{else}}<div class="ring-fail"><span class="when">No failures</span></div>{{/if}}
-<div class="ring-foot">{{#each projects}}<a class="cc-toggle" href="{{url}}" target="_blank" rel="noopener" title="Azure DevOps{{#if ../manyProjects}} · {{project}}{{/if}}">DevOps{{#if ../manyProjects}} · {{project}}{{/if}} ↗</a>{{/each}}</div>
+<div class="ring-foot">{{#each links}}<a class="cc-toggle" href="{{url}}" target="_blank" rel="noopener" title="Azure DevOps · {{name}}">DevOps{{#if ../manyLinks}} · {{name}}{{/if}} ↗</a>{{/each}}</div>
 </div>
 </div>
 {{/with}}

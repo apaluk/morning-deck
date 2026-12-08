@@ -1155,7 +1155,7 @@
       {
         "org": "example",
         "project": "App",
-        "url": "#"
+        "url": "https://dev.azure.com/example/App/_build"
       }
     ],
     "pipelines": [
@@ -1163,7 +1163,7 @@
         "id": 1,
         "label": "Android CI",
         "name": "android-ci",
-        "url": "#",
+        "url": "https://dev.azure.com/example/App/_build?definitionId=1",
         "org": "example",
         "project": "App"
       },
@@ -1171,7 +1171,7 @@
         "id": 2,
         "label": "iOS CI",
         "name": "ios-ci",
-        "url": "#",
+        "url": "https://dev.azure.com/example/App/_build?definitionId=2",
         "org": "example",
         "project": "App"
       }

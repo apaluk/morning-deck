@@ -57,7 +57,7 @@ const ago = (ms) => {
 hb.registerHelper('ago', ago);
 hb.registerHelper('agoText', (ms) => (ago(ms) === 'now' ? 'just now' : ago(ms) === '–' ? '–' : ago(ms) + ' ago'));
 // Pipelines: the counts of the runs in the range (one row per run, or one row without a run for a pipeline with none),
-// the rate with its tone, the project links and the run rows for the list. Canceled runs are listed, not counted.
+// the rate with its tone, the pipeline links and the run rows for the list. Canceled runs are listed, not counted.
 const shortReason = (r) => {
   const step = String(r.failed_step || '').split('›').pop().trim();
   return step || String(r.failed_message || '').trim() || 'No reason found';
@@ -76,10 +76,14 @@ hb.registerHelper('pipeStats', (rows) => {
   const first = all[0] || {};
   const warn = Number(first.fail_warn ?? 0.1);
   const bad = Number(first.fail_bad ?? 0.25);
-  const projects = [];
-  for (const r of all) if (r.project_url && !projects.some((p) => p.url === r.project_url)) projects.push({ url: r.project_url, project: r.project });
+  // the DevOps links: the page of each pipeline (its runs), else the pipelines of its project
+  const links = [];
+  for (const r of all) {
+    const url = r.url || r.project_url;
+    if (url && !links.some((l) => l.name === r.pipeline)) links.push({ url, name: r.pipeline });
+  }
   return {
-    total: runs.length, succeeded, failed, runs, projects, manyProjects: projects.length > 1,
+    total: runs.length, succeeded, failed, runs, links, manyLinks: links.length > 1,
     names: [...new Set(all.map((r) => r.pipeline).filter(Boolean))].join(' · '),
     manyPipelines: new Set(all.map((r) => r.pipeline)).size > 1,
     rate: fraction === null ? '–' : Math.round(fraction * 100) + '%',

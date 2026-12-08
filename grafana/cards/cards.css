@@ -46,7 +46,9 @@
 .mdk .hl-why { font-size: 12px; color: var(--muted); margin-top: 1px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 
 /* Range chooser: a segmented control (24h, 7d, 30d, 90d) with a pill that slides to the choice (range.js) */
-.mdk.rng { display: flex; align-items: center; gap: 16px; padding: 0 6px; }
+/* The range card is 1 grid row (28 px inside) high: no padding around the bar, so it fits without a scrollbar */
+.dt-row:has(> .mdk.rng) { padding: 0; overflow: hidden; }
+.mdk.rng { display: flex; align-items: center; gap: 16px; height: 100%; padding: 0 6px; }
 .mdk .rng-track { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); flex: none; width: 224px; padding: 3px;
   border-radius: 13px; background: var(--none-bg); border: 1px solid var(--line); }
 .mdk .rng-pill { position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc((100% - 6px) / 4); border-radius: 10px; background: var(--card);
@@ -54,7 +56,7 @@
 .mdk.rng.dark .rng-pill { box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 2px 8px rgba(0, 0, 0, 0.35); }
 .mdk.rng.ready .rng-pill { transition: transform 180ms cubic-bezier(0.3, 0.7, 0.3, 1); }
 .mdk .rng-seg { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
-  padding: 4px 0; border-radius: 10px; color: var(--muted); cursor: pointer; user-select: none; outline: none; transition: color 120ms; }
+  padding: 3px 0; border-radius: 10px; color: var(--muted); cursor: pointer; user-select: none; outline: none; transition: color 120ms; }
 .mdk .rng-seg b { font-size: 11.5px; font-weight: 700; line-height: 1.15; }
 .mdk .rng-seg:hover, .mdk .rng-seg[aria-checked="true"] { color: var(--text); }
 .mdk .rng-seg:focus-visible { box-shadow: 0 0 0 2px var(--link); }

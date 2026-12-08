@@ -96,11 +96,11 @@ test('the dashboard: the brief on the left, the sections on the right, no rows, 
   const playY = sla.gridPos.y + sla.gridPos.h;
   assert.deepEqual(rolloutCard(d).gridPos, { x: brief.w, y: playY, w: 12, h: 5 });
   assert.deepEqual(latestCard(d).gridPos, { x: brief.w + 12, y: playY, w: 24 - brief.w - 12, h: 5 });
-  assert.deepEqual(rolloutCard(d).gridPos, { x: 6, y: 14, w: 12, h: 5 });
-  assert.deepEqual(latestCard(d).gridPos, { x: 18, y: 14, w: 6, h: 5 });
+  assert.deepEqual(rolloutCard(d).gridPos, { x: 6, y: 13, w: 12, h: 5 });
+  assert.deepEqual(latestCard(d).gridPos, { x: 18, y: 13, w: 6, h: 5 });
   // the Release process strip: under the rollout card and the tile, as wide as the right column, 3 rows high
   assert.deepEqual(processCard(d).gridPos, { x: brief.w, y: playY + 5, w: 24 - brief.w, h: 3 });
-  assert.deepEqual(processCard(d).gridPos, { x: 6, y: 19, w: 18, h: 3 });
+  assert.deepEqual(processCard(d).gridPos, { x: 6, y: 18, w: 18, h: 3 });
   assert.equal(top.length, 13, 'the brief, the chooser, 2 crash cards, pull requests, pipelines, incidents, the 2 Play cards, the strip, 2 Honeycomb cards and the sprint');
   for (const c of [rolloutCard(d), latestCard(d), processCard(d)]) assert.ok(c.gridPos.y + c.gridPos.h <= brief.h, 'the Play cards are in the screen part');
   // Honeycomb: the SLOs and the queries share the line under the Release process strip
@@ -111,7 +111,7 @@ test('the dashboard: the brief on the left, the sections on the right, no rows, 
   // the sprint card is under them, as wide as the right side, and ends with the screen part
   assert.deepEqual([sprint.gridPos.x, sprint.gridPos.y, sprint.gridPos.w], [brief.w, slos.gridPos.y + slos.gridPos.h, 24 - brief.w]);
   assert.equal(sprint.gridPos.y + sprint.gridPos.h, brief.h, 'the sprint card ends at the bottom of the screen part');
-  assert.equal(brief.h, 33, 'the screen part: 2 + 7 + 5 + 5 (Play) + 3 (strip) + 5 (Honeycomb) + 6 (Sprint)');
+  assert.equal(brief.h, 32, 'the screen part: 1 + 7 + 5 + 5 (Play) + 3 (strip) + 5 (Honeycomb) + 6 (Sprint)');
   assert.equal(sprint.targets[0].rawSql.includes("platform = '${platform}'"), true, 'the card follows the variable');
   assert.match(sprint.options.afterRender, /'var-platform'/);
   assert.deepEqual([...sprint.options.content.matchAll(/data-value="(\w+)"/g)].map((m) => m[1]), ['all', 'android', 'ios', 'bff'], 'the chips are the variable values');
@@ -603,6 +603,14 @@ test('every dashboard query runs as grafana_ro, and grafana_ro cannot write', { 
   assert.equal(counts("select concat_ws('|', duration_s, requested_by, branch) from grafana_pipeline_runs where run_id = 5001"), '840|Alex Demo|develop');
   assert.equal(counts("select string_agg(pipeline || ':' || fail_warn || ':' || fail_bad, ',' order by pipeline) from grafana_pipelines"), 'Android CI:0.1:0.25,iOS CI:0.1:0.25');
   assert.equal(counts("select count(*) from grafana_updates where panel = 'Pipelines'"), '1');
+  // the DevOps links of the card: the page of each pipeline, not the list of all pipelines of the project
+  const pipesCard = allPanels(buildDashboard()).find((p) => p.title === '${pipelines_title}');
+  const pipeRows = JSON.parse(sql(`select json_agg(row_to_json(q)) from (${pipesCard.targets[0].rawSql.replaceAll('${range}', '7d')}) q`, 'grafana_ro'));
+  const { links, manyLinks } = cardHelpers(pipesCard.options.helpers).pipeStats(pipeRows);
+  assert.deepEqual(links.map((l) => l.name), ['Android CI', 'iOS CI']);
+  assert.deepEqual(links.map((l) => l.url), ['Android CI', 'iOS CI'].map((n) => pipeRows.find((r) => r.pipeline === n).url), 'the url of the pipeline');
+  for (const l of links) assert.match(l.url, /\/_build\?definitionId=\d+$/, 'the page of the pipeline, not the list of the project');
+  assert.equal(manyLinks, true, 'with 2 pipelines each link has its name');
 
 
   assert.equal(counts("select string_agg(panel, ',' order by panel) from grafana_updates"), 'Crashlytics,Google Play,Honeycomb,Incidents,Pipelines,Pull requests,Sprint');

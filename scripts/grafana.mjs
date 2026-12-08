@@ -96,9 +96,9 @@ export function buildDashboard() {
   // Grid: the brief is a column on the left (x 0-5). Crashlytics, pull requests and incidents are on the right (x 6-23).
   // Grafana rows are always as wide as the grid, so the right side has panel titles, not rows.
   const L = 6;
-  // The height of the screen (the brief and the right column): the chooser 2, Crashlytics 7, pull requests and
+  // The height of the screen (the brief and the right column): the chooser 1, Crashlytics 7, pull requests and
   // incidents 5, the Google Play cards and the Release process strip, Honeycomb 5 and the Sprint card.
-  const H = 2 + 7 + 5 + PLAY_H + PLAY_PROCESS_H + 5 + SPRINT_H;
+  const H = 1 + 7 + 5 + PLAY_H + PLAY_PROCESS_H + 5 + SPRINT_H;
 
   // ---- The brief: always visible, on the left --------------------------------------------------------------
   // The health banner on top (helper `health`) reads 3 columns that are the same on every row. They are window
@@ -183,8 +183,9 @@ SELECT icon, title, sub, url, tone, count(*) OVER () AS total, CASE WHEN bool_or
 
   // ---- The range chooser: a segmented control above the Crashlytics cards -----------------------------------
   // It reads the current value of the hidden variable `range` and sets it again on a click (grafana/cards/range.js).
-  panels.push(card([L, y, 24 - L, 2], "SELECT '${range}' AS range", 'range.hbs', { transparent: true, afterRender: readCard('range.js') }));
-  y += 2;
+  // 1 grid row (28 px inside): the bar is 27 px high, and the card has no padding (cards.css).
+  panels.push(card([L, y, 24 - L, 1], "SELECT '${range}' AS range", 'range.hbs', { transparent: true, afterRender: readCard('range.js') }));
+  y += 1;
 
   // ---- Crashlytics: all versions and the latest release, side by side ---------------------------------------
   // Each card has 4 numbers and 2 small graphs (grafana/cards/charts.js draws them; Grafana graphs zoom and cannot
