@@ -318,6 +318,69 @@ test('the dashboard: without Grafana the page still works and says why', async (
   assert.equal(sync.restart, true);
 });
 
+test('the morning message: the signature of the webhook address goes only to n8n', async () => {
+  const n8n = fakeN8n();
+  const { call, read, configFile } = setup({ config: base, n8n });
+  const before = await call('GET /api/state');
+  assert.deepEqual(before.message, { enabled: false, time: '08:00', skipDates: [], hasWebhook: false, syncFirst: false, skipSyncMinutes: 0 });
+  const webhook = 'https://prod-01.example.com:443/workflows/abc/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=S3cr3t-Sig_Value';
+  await assert.rejects(call('POST /api/message', { enabled: true, time: '08:00', skipDates: [] }), /paste the address of your Teams workflow first/);
+  await assert.rejects(call('POST /api/message', { enabled: true, time: '08:00', webhook: 'not an address' }), /not a web address/);
+  await assert.rejects(call('POST /api/message', { enabled: true, time: '08:00', webhook: 'https://prod-01.example.com/invoke?api-version=1' }), /copy the whole address/);
+  await assert.rejects(call('POST /api/message', { enabled: true, time: '8', webhook }), /type a time like 08:00/);
+  await assert.rejects(call('POST /api/message', { enabled: true, time: '08:00', skipDates: ['24.12.2026'], webhook }), /"24\.12\.2026" is not a date like 2026-12-24/);
+  assert.deepEqual(n8n.created, [], 'nothing is saved before the values are right');
+
+  const res = await call('POST /api/message', { enabled: true, time: '07:30', skipDates: ['2026-12-24', ' 2026-05-01 ', '2026-12-24'], webhook });
+  assert.deepEqual(res.message, { enabled: true, time: '07:30', skipDates: ['2026-05-01', '2026-12-24'], hasWebhook: true, syncFirst: false, skipSyncMinutes: 0 });
+  assert.deepEqual(n8n.created, [{ name: 'Teams webhook', type: 'httpQueryAuth', data: { name: 'sig', value: 'S3cr3t-Sig_Value' } }]);
+  assert.equal(read().message.webhookUrl, 'https://prod-01.example.com/workflows/abc/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0');
+  assert.equal(read().message.dashboardUrl, 'http://localhost:3000');
+  assert.deepEqual(read().credentials.teams, { id: 'c1', name: 'Teams webhook' });
+  assert.ok(!readFileSync(configFile, 'utf8').includes('S3cr3t'), 'the signature is not in config.json');
+  assert.ok(!JSON.stringify(await call('GET /api/state')).includes('S3cr3t'), 'and not in the page');
+  assert.ok(!JSON.stringify(await call('GET /api/state')).includes('prod-01'), 'the page does not get the address');
+  // a later save without an address keeps the webhook
+  await call('POST /api/message', { enabled: false, time: '09:00', skipDates: [] });
+  assert.equal(n8n.created.length, 1);
+  assert.deepEqual((await call('GET /api/state')).message, { enabled: false, time: '09:00', skipDates: [], hasWebhook: true, syncFirst: false, skipSyncMinutes: 0 });
+  // the sync before the message, and the age of the data that makes it unnecessary
+  await assert.rejects(call('POST /api/message', { enabled: true, time: '09:00', syncFirst: true, skipSyncMinutes: 'soon' }), /whole number of minutes/);
+  const synced = await call('POST /api/message', { enabled: true, time: '09:00', skipDates: [], syncFirst: true, skipSyncMinutes: 30 });
+  assert.deepEqual([synced.message.syncFirst, synced.message.skipSyncMinutes], [true, 30]);
+  assert.deepEqual([read().message.syncFirst, read().message.skipSyncMinutes], [true, 30]);
+});
+
+test('the sync of the data: a period for all panels, a cron expression, or manual only', async () => {
+  const { call, read } = setup({ config: base, n8n: fakeN8n() });
+  assert.equal((await call('GET /api/state')).schedule, base.n8n.schedule);
+  await assert.rejects(call('POST /api/schedule', { schedule: 'every day' }), /cron expression of 5 parts/);
+  await assert.rejects(call('POST /api/schedule', { schedule: '* * * *' }), /cron expression of 5 parts/);
+  assert.equal((await call('POST /api/schedule', { schedule: ' */15 *  * * * ' })).schedule, '*/15 * * * *');
+  assert.equal(read().n8n.schedule, '*/15 * * * *');
+  assert.equal(read().n8n.webhookPath, base.n8n.webhookPath, 'the other n8n settings stay');
+  await call('POST /api/schedule', { schedule: 'manual' });
+  assert.equal((await call('GET /api/state')).schedule, 'manual');
+});
+
+test('the morning message: deploy adds its nodes, and "Send a test message" calls the message webhook', async () => {
+  const seen = [];
+  let status = 404;
+  const n8n = fakeN8n();
+  const { call } = setup({ config: base, n8n, fetchImpl: async (url, init) => { seen.push(`${init?.method ?? 'GET'} ${url}`); return String(url).endsWith('/message') ? { ok: status < 400, status, text: async () => '' } : { ok: true, status: 200 }; } });
+  await assert.rejects(call('POST /api/message/send'), /Turn the morning message on/);
+  await call('POST /api/message', { enabled: true, time: '08:00', webhook: 'https://prod-01.example.com/invoke?api-version=1&sig=abc' });
+  await assert.rejects(call('POST /api/message/send'), (e) => e.status === 409 && /Select Save and deploy, then send again/.test(e.message));
+  await call('POST /api/deploy');
+  const names = n8n.workflows.w1.nodes.map((n) => n.name);
+  assert.ok(['Message time', 'Message webhook', 'Message items', 'Build message', 'Send to Teams'].every((n) => names.includes(n)));
+  status = 200;
+  assert.deepEqual(await call('POST /api/message/send'), { ok: true });
+  assert.ok(seen.includes(`POST http://n8n.test/webhook/${exampleConfig.n8n.webhookPath}/message`));
+  status = 500;
+  await assert.rejects(call('POST /api/message/send'), /The message was not sent \(HTTP 500\)/);
+});
+
 test('a pasted link fills fields and rows; a link for another service is refused with an example', async () => {
   const { call, read } = setup({ config: base });
   assert.deepEqual(await call('POST /api/link', { panel: 'incidents', link: ' https://demo.atlassian.net/jira/servicedesk/projects/SD/queues/custom/42/SD-7 ' }),

@@ -22,7 +22,9 @@ test('webhook paths, schedule and credentials come from the config', () => {
   assert.deepEqual(paths, [`${p}/action`, `${p}/refresh`]);
   assert.equal(wf.nodes.find((n) => n.type === 'n8n-nodes-base.scheduleTrigger').parameters.rule.interval[0].expression, exampleConfig.n8n.schedule);
   const creds = new Set(wf.nodes.flatMap((n) => Object.values(n.credentials ?? {}).map((c) => c.name)));
-  assert.deepEqual([...creds].sort(), Object.values(exampleConfig.credentials).sort(), 'includes the postgres credential');
+  // the morning message is off in the example, so its credential (teams) is not in the workflow
+  const { teams, ...used } = exampleConfig.credentials;
+  assert.deepEqual([...creds].sort(), Object.values(used).sort(), 'includes the postgres credential');
   for (const n of wf.nodes) for (const c of Object.values(n.credentials ?? {})) assert.equal(c.id, undefined, 'no credential ids');
 });
 
@@ -227,5 +229,95 @@ test('deploy sends the node groups by node ID', async () => {
     assert.equal(g.nodeNames, undefined);
     assert.ok(g.description.length <= 155, `${g.name}: n8n allows 155 characters in a description`);
     assert.ok(g.nodeIds.length > 0 && g.nodeIds.every((id) => ids.has(id)), g.name);
+  }
+});
+
+test('the morning message: its nodes are in the workflow only when it is on', async () => {
+  const { MESSAGE_NODES, messageCron } = await import('../scripts/build.mjs');
+  const off = buildWorkflow(exampleConfig);
+  assert.ok(!off.nodes.some((n) => MESSAGE_NODES.includes(n.name)));
+  assert.ok(!off.nodeGroups.some((g) => g.name === 'Morning message to Teams'));
+  assert.ok(!MESSAGE_NODES.some((n) => n in off.connections));
+
+  const config = { ...exampleConfig, credentials: { ...exampleConfig.credentials, teams: { name: 'Teams webhook', id: 't1' } }, message: { ...exampleConfig.message, enabled: true, time: '07:45' } };
+  const on = buildWorkflow(config);
+  const node = (name) => on.nodes.find((n) => n.name === name);
+  assert.deepEqual(MESSAGE_NODES.filter((n) => !node(n)), []);
+  assert.equal(node('Message time').parameters.rule.interval[0].expression, '45 7 * * 1-5', 'Monday to Friday at the time of the config');
+  assert.equal(node('Message webhook').parameters.path, `${exampleConfig.n8n.webhookPath}/message`);
+  // the same query as the brief of the dashboard, without Grafana variables
+  const sql = node('Message items').parameters.query;
+  assert.match(sql, /^WITH latest AS \(/);
+  assert.match(sql, /FROM items ORDER BY sev, ord, title LIMIT \d+$/);
+  assert.ok(!sql.includes('${'), 'no Grafana variable is left');
+  assert.match(sql, /interval '7d'/);
+  // the address without its secret part is in the node; the secret is the n8n credential
+  assert.equal(node('Send to Teams').parameters.url, exampleConfig.message.webhookUrl);
+  assert.deepEqual(node('Send to Teams').credentials, { httpQueryAuth: { id: 't1', name: 'Teams webhook' } });
+  assert.deepEqual(on.connections['Message time'].main[0][0].node, 'Message items');
+  assert.deepEqual(on.connections['Message webhook'].main[0][0].node, 'Message items');
+  // the fetch of the panels is the same with and without the message
+  assert.deepEqual(on.connections['Every hour'], off.connections['Every hour']);
+  assert.throws(() => buildWorkflow({ ...config, message: { ...config.message, time: '8 o clock' } }), /message\.time must be a time like 08:00/);
+  assert.throws(() => buildWorkflow({ ...config, credentials: exampleConfig.credentials && { ...exampleConfig.credentials, teams: undefined } }), /credentials\.teams/);
+  assert.equal(messageCron('23:05'), '5 23 * * 1-5');
+});
+
+test('no node group has a trigger node: n8n refuses such a workflow', () => {
+  const config = { ...exampleConfig, credentials: { ...exampleConfig.credentials, teams: { name: 'Teams webhook', id: 't1' } }, message: { ...exampleConfig.message, enabled: true } };
+  const wf = buildWorkflow(config);
+  const triggers = new Set(wf.nodes.filter((n) => /trigger|webhook$/i.test(n.type)).map((n) => n.name));
+  assert.ok(triggers.has('Message time') && triggers.has('Message webhook'));
+  for (const g of wf.nodeGroups) for (const n of g.nodeNames) assert.ok(!triggers.has(n), `group "${g.name}" has the trigger ${n}`);
+});
+
+test('sync before the message: the message triggers ask for the age of the data, fetch, and then send', async () => {
+  const { SYNC_NODES } = await import('../scripts/build.mjs');
+  const base = { ...exampleConfig, credentials: { ...exampleConfig.credentials, teams: { name: 'Teams webhook', id: 't1' } } };
+  const plain = buildWorkflow({ ...base, message: { ...exampleConfig.message, enabled: true } });
+  assert.ok(!plain.nodes.some((n) => SYNC_NODES.includes(n.name)));
+  assert.ok(!('Collect snapshots' in plain.connections), 'Collect snapshots stays the last node');
+  // the switch does nothing when the message is off
+  assert.ok(!buildWorkflow({ ...base, message: { ...exampleConfig.message, enabled: false, syncFirst: true } }).nodes.some((n) => SYNC_NODES.includes(n.name)));
+
+  const wf = buildWorkflow({ ...base, message: { ...exampleConfig.message, enabled: true, syncFirst: true, skipSyncMinutes: 30 } });
+  const out = (name) => wf.connections[name].main.map((l) => l.map((c) => c.node));
+  assert.deepEqual(SYNC_NODES.filter((n) => !wf.nodes.some((x) => x.name === n)), []);
+  assert.deepEqual(out('Message time'), [['Message freshness']]);
+  assert.deepEqual(out('Message webhook'), [['Message freshness']]);
+  assert.match(wf.nodes.find((n) => n.name === 'Message freshness').parameters.query, /interval '30 minutes'/);
+  // old data: the fetch starts at the first panel, as for the schedule. Fresh data: the message at once.
+  assert.deepEqual(out('Sync first?'), [out('Every hour')[0], ['Message items']]);
+  // after the fetch: a run of the schedule or the Refresh webhook ends here (first output), a message run goes on
+  assert.deepEqual(out('Collect snapshots'), [['Fetch only?']]);
+  assert.deepEqual(out('Fetch only?'), [[], ['Message items']]);
+  // 0 or nothing: always fetch
+  assert.match(buildWorkflow({ ...base, message: { ...exampleConfig.message, enabled: true, syncFirst: true } }).nodes.find((n) => n.name === 'Message freshness').parameters.query, /interval '0 minutes'/);
+  assert.throws(() => buildWorkflow({ ...base, message: { ...exampleConfig.message, enabled: true, syncFirst: true, skipSyncMinutes: 'soon' } }), /skipSyncMinutes/);
+});
+
+test('n8n.schedule "manual": no schedule trigger, the Refresh webhook still starts the fetch', () => {
+  const wf = buildWorkflow({ ...exampleConfig, n8n: { ...exampleConfig.n8n, schedule: 'manual' } });
+  assert.ok(!wf.nodes.some((n) => n.name === 'Every hour'));
+  assert.ok(!('Every hour' in wf.connections));
+  assert.equal(wf.connections['Refresh webhook'].main[0][0].node, buildWorkflow(exampleConfig).connections['Every hour'].main[0][0].node);
+});
+
+test('each node group has one entry and one exit: n8n refuses other groups', () => {
+  const teams = { ...exampleConfig.credentials, teams: { name: 'Teams webhook', id: 't1' } };
+  const variants = [exampleConfig,
+    { ...exampleConfig, credentials: teams, message: { ...exampleConfig.message, enabled: true } },
+    { ...exampleConfig, credentials: teams, message: { ...exampleConfig.message, enabled: true, syncFirst: true } },
+    { ...exampleConfig, n8n: { ...exampleConfig.n8n, schedule: 'manual' } }];
+  for (const config of variants) {
+    const wf = buildWorkflow(config);
+    const edges = Object.entries(wf.connections).flatMap(([src, outs]) => outs.main.flat().map((c) => [src, c.node]));
+    for (const g of wf.nodeGroups) {
+      const inside = new Set(g.nodeNames);
+      const entries = new Set(edges.filter(([a, b]) => !inside.has(a) && inside.has(b)).map(([, b]) => b));
+      const exits = new Set(edges.filter(([a, b]) => inside.has(a) && !inside.has(b)).map(([a]) => a));
+      assert.ok(entries.size <= 1, `group "${g.name}" has the entries ${[...entries].join(', ')}`);
+      assert.ok(exits.size <= 1, `group "${g.name}" has the exits ${[...exits].join(', ')}`);
+    }
   }
 });

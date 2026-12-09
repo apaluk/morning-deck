@@ -109,26 +109,12 @@ const wholeDays = (col) => `floor(extract(epoch FROM now() - ${col}) / 86400)::i
 const dayCount = (n) => `${n} || CASE WHEN ${n} = 1 THEN ' day' ELSE ' days' END`;
 const daysAgo = (col) => `CASE WHEN now() - ${col} < interval '1 day' THEN 'today' WHEN now() - ${col} < interval '2 days' THEN '1 day' ELSE extract(day FROM now() - ${col})::int || ' days' END`;
 
-// enabled: the panels that are on (config.page.panels). Without it, all panels (the reference board in git).
-export function buildDashboard({ enabled } = {}) {
-  nextId = 1;
-  const panels = [];
-
-  // Grid: the brief is a column on the left (x 0-5). Crashlytics, pull requests and incidents are on the right (x 6-23).
-  // Grafana rows are always as wide as the grid, so the right side has panel titles, not rows.
-  const L = 6;
-  // The height of the screen (the brief and the right column): the chooser 1, Crashlytics 7, pull requests and
-  // incidents 5, Google Play and Sprint 6, Honeycomb 5.
-  const H = 1 + 7 + 5 + PLAY_SPRINT_H + 5;
-
-  // ---- The brief: always visible, on the left --------------------------------------------------------------
-  // The health banner on top (helper `health`) reads 3 columns that are the same on every row. They are window
-  // functions, so they see ALL items before the LIMIT: verdict ('bad' when any item is bad, else 'warn' when any is
-  // warn, else 'good'; good and info items do not count), reason (the title of the most urgent bad or warn item) and
-  // attention (how many items are bad or warn).
-  // Google Play: a halted release (red, 'halted for N days' when the rollout log knows it), a stalled production rollout
-  // (amber, from grafana_play_process; it replaces the 'Rolling out' item of the same release) and a production rollout.
-  panels.push(card('brief', [0, 0, L, H], `
+/**
+ * The query of the brief: what needs you now, most urgent first. The brief card of the dashboard runs it, and the
+ * morning message of the n8n workflow runs the same query (messageSql), so the two always say the same.
+ * It has the Grafana variable ${range} (the window of the pipeline runs).
+ */
+export const briefSql = () => `
 WITH latest AS (
   SELECT app, crash_free_users, anr_rate, version AS latest_version, release_anr_rate AS latest_anr_rate,
          ${cfMin('a')} AS cf_min, ${anrMax('a')} AS anr_max FROM grafana_crash_apps a
@@ -216,7 +202,30 @@ WITH latest AS (
          'Nobody owns them yet', NULL, 'info', 0
   FROM grafana_incidents WHERE bucket = 'unassigned' HAVING count(*) > 0
 )
-SELECT icon, title, sub, url, tone, count(*) OVER () AS total, CASE WHEN bool_or(tone = 'bad') OVER () THEN 'bad' WHEN bool_or(tone = 'warn') OVER () THEN 'warn' ELSE 'good' END AS verdict FROM items ORDER BY sev, ord, title LIMIT ${BRIEF_MAX}`, 'brief.hbs', { emptyFile: 'brief-empty.hbs', transparent: true, afterRender: readCard('refresh.js') }));
+SELECT icon, title, sub, url, tone, count(*) OVER () AS total, CASE WHEN bool_or(tone = 'bad') OVER () THEN 'bad' WHEN bool_or(tone = 'warn') OVER () THEN 'warn' ELSE 'good' END AS verdict FROM items ORDER BY sev, ord, title LIMIT ${BRIEF_MAX}`;
+/** The brief query for n8n: without Grafana variables. The range is the default of the range chooser. */
+export const messageSql = () => briefSql().trim().replaceAll('${range}', RANGE_DEFAULT);
+
+// enabled: the panels that are on (config.page.panels). Without it, all panels (the reference board in git).
+export function buildDashboard({ enabled } = {}) {
+  nextId = 1;
+  const panels = [];
+
+  // Grid: the brief is a column on the left (x 0-5). Crashlytics, pull requests and incidents are on the right (x 6-23).
+  // Grafana rows are always as wide as the grid, so the right side has panel titles, not rows.
+  const L = 6;
+  // The height of the screen (the brief and the right column): the chooser 1, Crashlytics 7, pull requests and
+  // incidents 5, Google Play and Sprint 6, Honeycomb 5.
+  const H = 1 + 7 + 5 + PLAY_SPRINT_H + 5;
+
+  // ---- The brief: always visible, on the left --------------------------------------------------------------
+  // The health banner on top (helper `health`) reads 3 columns that are the same on every row. They are window
+  // functions, so they see ALL items before the LIMIT: verdict ('bad' when any item is bad, else 'warn' when any is
+  // warn, else 'good'; good and info items do not count), reason (the title of the most urgent bad or warn item) and
+  // attention (how many items are bad or warn).
+  // Google Play: a halted release (red, 'halted for N days' when the rollout log knows it), a stalled production rollout
+  // (amber, from grafana_play_process; it replaces the 'Rolling out' item of the same release) and a production rollout.
+  panels.push(card('brief', [0, 0, L, H], briefSql(), 'brief.hbs', { emptyFile: 'brief-empty.hbs', transparent: true, afterRender: readCard('refresh.js') }));
 
   let y = 0;
 

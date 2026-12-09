@@ -10,7 +10,8 @@
     "jira": "Jira",
     "honeycomb": "Honeycomb MCP",
     "postgres": "Morning Deck DB",
-    "googlePlay": "Google Play viewer"
+    "googlePlay": "Google Play viewer",
+    "teams": "Teams webhook"
   },
   "page": {
     "panels": [
@@ -22,6 +23,17 @@
       "sprint",
       "pipelines"
     ]
+  },
+  "message": {
+    "enabled": false,
+    "time": "08:00",
+    "syncFirst": false,
+    "skipSyncMinutes": 0,
+    "skipDates": [
+      "2026-12-24"
+    ],
+    "webhookUrl": "https://example.invalid/workflows/your-workflow/triggers/manual/paths/invoke?api-version=1",
+    "dashboardUrl": "http://localhost:3000"
   },
   "prs": {
     "me": "you@example.com",

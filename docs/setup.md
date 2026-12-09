@@ -125,6 +125,42 @@ sprint field and the components. n8n does not show a saved token, so type it aga
 `npm run setup:cli` does not need the token for an existing n8n credential: n8n makes the call. The stages and the
 platforms are found from the status and component names (see [architecture](architecture.md#sprint)).
 
+### Morning message (Microsoft Teams)
+
+Optional. n8n sends the list of the brief to a Teams chat, Monday to Friday at the time you choose.
+
+1. In Teams, open the chat that gets the message: a normal group chat or a chat with one other person. A meeting
+   chat and the chat with yourself do not work (see Troubleshooting).
+2. Select **⋯** (More options) at the top right of the chat → **Workflows**.
+3. Select the template **Send webhook alerts to a chat**, give it a name, select **Next**, then **Add workflow**.
+4. Teams shows an address (`https://…/triggers/manual/paths/invoke?…&sig=…`). Copy it.
+5. On the setup page, open **Morning message**, paste the address, set the time, turn the switch on, and select
+   **Save**. Then select **Save and deploy**.
+
+The address is a secret: each person who has it can write to the chat. The setup page puts its signature (`sig`) into
+an n8n credential (`credentials.teams`, type *Query Auth*) and only the rest of the address into `config.json`.
+
+When there is no message:
+
+- Saturday and Sunday (the schedule is Monday to Friday).
+- The dates in **Days without a message**: public holidays and your days off. Morning Deck cannot read your
+  out-of-office status from Teams or Outlook; that needs a Microsoft Graph app with the consent of an administrator.
+- A quiet day: no item of the brief is red or amber.
+
+**Send a test message** on the setup page sends the message at once, also on a day off and on a quiet day, with a line
+that says it is a test. Use it to try your webhook. It needs a deployed workflow with the message on.
+
+**Sync the data before the message**: n8n fetches the data of all panels first, so the message is up to date. With
+**Skip the sync when the data is younger than** (15 or 30 minutes, 1 or 2 hours, or your own number of minutes) there is
+no second fetch when the scheduled one ran just before.
+
+### Sync of the data
+
+**Sync of the data** on the setup page sets how often n8n fetches the data of all panels: every 15 or 30 minutes, every
+hour, every 2 hours, **Manual only**, or **Custom** (a cron expression, for example `*/20 7-18 * * 1-5`). With
+**Manual only** n8n does not fetch by itself: the data comes with the Refresh button of the dashboard and with the sync
+before the morning message. The change is live after **Save and deploy**.
+
 ## The setup
 
 ```bash
@@ -179,7 +215,7 @@ The wizard writes these values. You can also edit them by hand. Start from `conf
 |---|---|
 | `n8n.workflowName` | Name of the workflow in n8n. |
 | `n8n.webhookPath` | Webhook URLs: `<n8n URL>/webhook/<webhookPath>/refresh` and `…/action`. |
-| `n8n.schedule` | Cron expression for the automatic fetch. The default is every hour. |
+| `n8n.schedule` | Cron expression for the automatic fetch of all panels, or `manual` for no automatic fetch. The default is every hour. |
 | `credentials.*` | The n8n credentials (also `postgres`, the database): a name, or `{ "name": …, "id": … }`. The ID is in the credential URL in n8n. |
 | `page.panels` | The panels to fetch, in order. A panel that is not in this list has no nodes in the workflow. |
 | `prs.me` | Your Azure DevOps login (`uniqueName`, usually your email). It decides which PRs are "mine". |
@@ -193,6 +229,11 @@ The wizard writes these values. You can also edit them by hand. Start from `conf
 | `honeycomb.queries` | Queries to run: `label`, `dataset` (slug), `window` (for example `24h`, `7d`) and `spec` (the Honeycomb query JSON; its time range is replaced by the window). |
 | `pipelines.definitions` | The pipelines to show: `label`, `org`, `project` and `definitionId` for each. |
 | `pipelines.failWarn`, `pipelines.failBad` | Failure rate for the warning and the alert, as fractions from 0 to 1 (0.1 = 10 %). |
+| `message.enabled`, `message.time` | The morning message to Teams: on or off, and the time (`HH:MM`, in the time zone of n8n). It is sent Monday to Friday. |
+| `message.syncFirst`, `message.skipSyncMinutes` | Fetch the data of all panels before the message. With `skipSyncMinutes` above 0 there is no fetch when the newest data is younger than that number of minutes. |
+| `message.skipDates` | Dates without a message (`YYYY-MM-DD`): public holidays and days off. |
+| `message.webhookUrl` | The address of the Teams workflow **without** its `sig` value. The signature is in the n8n credential `credentials.teams`. |
+| `message.dashboardUrl` | The link of the button "Open the dashboard" in the message. |
 | `sprint.*` | Jira site, the project key and components, the `jql` of the sprint tickets (the only one used; the setup writes it from the project and the components, or from `customJql`), the story points and sprint field IDs, and optional `statuses` and `platforms` to map your status and component names. |
 
 Note: when `page.panels` is missing, all panels are on, also `googleplay`. Then the build needs
@@ -251,6 +292,9 @@ Warning: the deploy replaces all nodes. Changes that you made in the n8n editor 
 | Grafana does not start, and `docker compose logs grafana-init` says `password authentication failed for user "morning_deck"` | `POSTGRES_PASSWORD` in `.env` is not the password of the database. Postgres takes the password only when it creates its data, and all checkouts share that data (the Docker volume `morning-deck_pg_data`). This happens after a setup in a second folder, which generated a new password. Use the `.env` of the first folder. If it is lost, set the password of the database to the one in `.env`: `set -a; . ./.env; set +a; docker compose exec postgres psql -U morning_deck -d morning_deck -c "ALTER USER morning_deck PASSWORD '$POSTGRES_PASSWORD'"`. Then put the same password in the Postgres credential in n8n. |
 | The deploy fails with HTTP 409 "There is a conflict with one of the webhooks" | Another published workflow in n8n uses the same webhook address (`n8n.webhookPath`). This happens when `N8N_WORKFLOW_ID` in `.env` is empty or wrong, so the deploy created a second workflow. On the setup page, select **Use this workflow** for the published one, and delete the other in n8n. |
 | The refresh webhook returns 404 "webhook is not registered" | The workflow is not published. |
+| **Send a test message** says "Select Save and deploy, then send again" | The workflow in n8n does not have the message nodes yet: the message was off at the last deploy. |
+| **Send a test message** says "The message was not sent" | n8n could not post to Teams. Open the last execution of the workflow in n8n and look at the node *Send to Teams*. Usually the address is old (the Teams workflow was deleted or turned off): paste the new address on the setup page. |
+| No message, and the run of the Teams workflow (make.powerautomate.com → My flows → run history) says "Call made for a thread which is not a ChatThread" | The workflow was made in a meeting chat or in the chat with yourself. Teams cannot post there. Make the workflow in a normal group chat. Or edit the flow: in the action **Post card in a chat or channel**, set **Post in** to **Chat with Flow bot** and **Recipient** to yourself; then the message comes to you only. |
 | The brief shows "No fresh data" | The last run had an error. The item shows the source and the message. Usually a credential is wrong or has too few rights. |
 | The PR card shows "404" or "203" for a repo | Wrong Azure DevOps token, or the token has no access to that repo. |
 | Grafana or the refresh has no data, and the Postgres nodes show errors | The `postgres` credential is wrong, or the container does not run. Run `docker compose ps`, and check the credential in n8n. |

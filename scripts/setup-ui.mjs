@@ -16,7 +16,7 @@ import { readFileSync, writeFileSync, existsSync, copyFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
-import { buildWorkflow, PANELS } from './build.mjs';
+import { buildWorkflow, messageCron, MANUAL, MESSAGE_NODES, PANELS } from './build.mjs';
 import { ROOT, ENV_FILE, n8nApi, readDotEnv, writeDotEnv, listCredentials, createCredential, deployWorkflow } from './n8n.mjs';
 import { basicGet } from './http.mjs';
 import { openUrl } from './preflight.mjs';
@@ -159,6 +159,9 @@ export function createSetupApp({
     return {
       mode,
       sync: await syncGrafana(),
+      message: messageState(config, all),
+      // how often n8n fetches the data: a cron expression, or 'manual'
+      schedule: (config ?? example).n8n.schedule,
       n8n: { url: s.url, ok: n8nOk, keyOk: !!all, workflow, others, dashboard: s.dashboard },
       // the Grafana login: the password itself comes only on a click (POST /api/grafana-password)
       grafana: { url: s.dashboard, user: 'admin', hasPassword: !!s.grafanaPassword },
@@ -214,14 +217,14 @@ export function createSetupApp({
     if (!found?.n8n || !found.page) throw fail(400, 'This workflow has no Morning Deck settings in it.');
     const config = readConfig() ?? {};
     const added = [];
-    for (const key of ['n8n', 'page', ...Object.keys(panels)]) {
+    for (const key of ['n8n', 'page', 'message', ...Object.keys(panels)]) {
       if (config[key] !== undefined || found[key] === undefined) continue;
       config[key] = found[key];
       if (panels[key]) added.push(panels[key].title);
     }
     config.credentials ??= {};
     const credentialOf = (names, type) => nodes.find((n) => (!names || names.includes(n.name)) && n.credentials?.[type]?.id)?.credentials[type];
-    const want = [['postgres', 'postgres', null], ...Object.values(panels).flatMap((p) => Object.entries(p.credentials ?? {}).map(([key, type]) => [key, type, p.nodes]))];
+    const want = [['postgres', 'postgres', null], ['teams', 'httpQueryAuth', MESSAGE_NODES], ...Object.values(panels).flatMap((p) => Object.entries(p.credentials ?? {}).map(([key, type]) => [key, type, p.nodes]))];
     for (const [key, type, names] of want) {
       const c = credentialOf(names, type);
       if (c && !config.credentials[key]) config.credentials[key] = { name: c.name, id: c.id };
@@ -383,6 +386,81 @@ export function createSetupApp({
     return { user: 'admin', password };
   }
 
+  // ---- The morning message to Microsoft Teams (workflow/message.js) ----
+  const DATE = /^\d{4}-\d{2}-\d{2}$/;
+  /** What the page shows: never the webhook address, only if there is one. */
+  function messageState(config, all) {
+    const m = config?.message ?? {};
+    const ref = config?.credentials?.teams;
+    const credential = !!ref && (!all || all.some((c) => (typeof ref === 'string' ? c.name === ref : c.id === ref.id)));
+    return { enabled: !!m.enabled, time: m.time || '08:00', skipDates: m.skipDates ?? [], hasWebhook: credential && !!m.webhookUrl, syncFirst: !!m.syncFirst, skipSyncMinutes: Number(m.skipSyncMinutes) || 0 };
+  }
+  /**
+   * Saves the message settings. `webhook` is the address that the Teams workflow shows, typed now or empty to keep the
+   * saved one. Its signature (the query value `sig`) is the secret: it goes into an n8n credential. The rest of the
+   * address goes into config.json.
+   */
+  async function saveMessage({ enabled, time, skipDates, webhook, syncFirst, skipSyncMinutes }) {
+    const config = startConfig();
+    config.credentials ??= {};
+    const dates = [...new Set((Array.isArray(skipDates) ? skipDates : []).map((d) => String(d).trim()).filter(Boolean))].sort();
+    const wrong = dates.find((d) => !DATE.test(d) || Number.isNaN(Date.parse(d)));
+    if (wrong) throw fail(400, `Days without a message: "${wrong}" is not a date like 2026-12-24.`);
+    try { messageCron(time); } catch { throw fail(400, 'Time: type a time like 08:00.'); }
+    // 0: always fetch before the message. More: no fetch when the newest data is younger than this.
+    const minutes = Number(skipSyncMinutes ?? 0);
+    if (!Number.isInteger(minutes) || minutes < 0 || minutes > 1440) throw fail(400, 'Skip the sync: type a whole number of minutes from 1 to 1440.');
+    const next = { ...config.message, enabled: !!enabled, time, skipDates: dates, dashboardUrl: settings().dashboard, syncFirst: !!syncFirst, skipSyncMinutes: minutes };
+    const typed = String(webhook ?? '').trim();
+    if (typed) {
+      let url;
+      try { url = new URL(typed); } catch { throw fail(400, 'Webhook address: this is not a web address. Copy the address that the Teams workflow shows after you save it.'); }
+      const sig = url.searchParams.get('sig');
+      if (url.protocol !== 'https:' || !sig) throw fail(400, 'Webhook address: copy the whole address from the Teams workflow. It starts with https:// and ends with a long "sig=…" part.');
+      url.searchParams.delete('sig');
+      config.credentials.teams = await createCredential(api(), { name: 'Teams webhook', type: 'httpQueryAuth', data: { name: 'sig', value: sig } })
+        .catch((e) => { throw fail(502, `n8n did not save the webhook: ${e.message}`); });
+      next.webhookUrl = url.toString();
+    }
+    if (next.enabled && !(next.webhookUrl && config.credentials.teams)) throw fail(400, 'Webhook address: paste the address of your Teams workflow first.');
+    config.message = next;
+    writeConfig(config);
+    return { ok: true, message: messageState(config, null) };
+  }
+  /**
+   * Saves how often n8n fetches the data of all panels: a cron expression of 5 parts, or 'manual' (no schedule: only
+   * the Refresh button of the dashboard, and the sync before the morning message).
+   */
+  async function saveSchedule({ schedule }) {
+    const value = String(schedule ?? '').trim().replace(/\s+/g, ' ');
+    const parts = value.split(' ');
+    if (value !== MANUAL && !(parts.length === 5 && parts.every((x) => /^[\d*/,\-]+$/.test(x)))) {
+      throw fail(400, 'Custom: type a cron expression of 5 parts (minute, hour, day, month, day of the week), for example "*/20 7-18 * * 1-5".');
+    }
+    const config = startConfig();
+    config.n8n = { ...config.n8n, schedule: value };
+    writeConfig(config);
+    return { ok: true, schedule: value };
+  }
+  /** "Send a test message": runs the message part of the deployed workflow one time (the webhook <path>/message). */
+  async function sendMessage() {
+    const s = settings();
+    const config = readConfig();
+    if (!config?.message?.enabled) throw fail(400, 'Turn the morning message on and select Save and deploy first.');
+    let res;
+    try {
+      res = await fetchImpl(`${s.inner}/webhook/${config.n8n.webhookPath}/message`, { method: 'POST', signal: AbortSignal.timeout(180000) });
+    } catch (e) {
+      throw fail(502, `n8n does not answer: ${e.message}`);
+    }
+    if (res.status === 404) throw fail(409, 'The workflow in n8n does not have the morning message yet. Select Save and deploy, then send again.');
+    if (!res.ok) {
+      const text = await res.text().catch(() => '');
+      throw fail(502, `The message was not sent (HTTP ${res.status}). ${/sig|signature|401|403|Unauthorized/i.test(text) ? 'Teams did not accept the webhook address: paste it again.' : 'Open the workflow in n8n and look at the last execution.'}`);
+    }
+    return { ok: true };
+  }
+
   const routes = {
     'GET /api/state': state,
     'POST /api/apikey': saveApiKey,
@@ -394,6 +472,9 @@ export function createSetupApp({
     'POST /api/lookup': lookup,
     'POST /api/grafana-password': grafanaPassword,
     'POST /api/deploy': deploy,
+    'POST /api/message': saveMessage,
+    'POST /api/schedule': saveSchedule,
+    'POST /api/message/send': sendMessage,
   };
 
   /** The request handler of the server. `onQuit` is called by the Close button of the page. */

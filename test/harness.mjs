@@ -22,7 +22,7 @@ export function runAll(file, { input = [], nodes = {}, config = exampleConfig, n
   const $ = (name) => {
     if (!(name in nodes)) throw new Error(`node "${name}" not provided`);
     const items = wrap(nodes[name]);
-    return { all: () => items, first: () => items[0], itemMatching: (i) => items[i] };
+    return { all: () => items, first: () => items[0], itemMatching: (i) => items[i], isExecuted: true };
   };
   const inputItems = wrap(input);
   const out = run(file, config, {

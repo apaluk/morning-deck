@@ -37,7 +37,7 @@ button:hover { border-color: var(--muted); }
 button:disabled { opacity: .5; cursor: default; }
 button.primary { background: var(--blue); border-color: var(--blue); color: var(--on-blue); font-weight: 600; }
 button.small { padding: 1px 7px; font-size: 12px; }
-input[type=text], input[type=number], input[type=password], select, textarea {
+input[type=text], input[type=number], input[type=password], input[type=time], select, textarea {
   font: inherit; width: 100%; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--line-strong); background: var(--bg); color: var(--text);
 }
 textarea { font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; min-height: 90px; resize: vertical; }
@@ -78,6 +78,9 @@ a { color: var(--blue); }
   <header><h1>Morning Deck setup</h1><button type="button" id="close" title="Stop the setup page">Close</button></header>
   <h2>This computer</h2>
   <section class="card" id="status"></section>
+  <h2>Data and message</h2>
+  <section class="card" id="schedule"></section>
+  <section class="card" id="message" style="margin-top:10px"></section>
   <h2>Panels</h2>
   <p class="muted" style="margin:0 0 10px">Turn a panel on to fetch its data for the dashboard. Changes go live with <b>Save and deploy</b>.</p>
   <section id="panels"></section>
@@ -181,6 +184,111 @@ function grafanaLogin() {
 }
 
 // Which config.json this run uses. Without one, the settings can come back from the workflow of an earlier deploy.
+// ---- How often n8n fetches the data, and the morning message to Microsoft Teams ----
+// The same choices for the two time settings. Custom: a cron expression for the fetch, minutes for the age of the data.
+const TIMES = [[15, '15 minutes'], [30, '30 minutes'], [60, '1 hour'], [120, '2 hours']];
+const CRON = { 15: '*/15 * * * *', 30: '*/30 * * * *', 60: '0 * * * *', 120: '0 */2 * * *' };
+const schedForm = { dirty: false, open: false, note: null };
+const scheduleValue = () => (schedForm.choice === 'custom' ? schedForm.custom.trim() : schedForm.choice === 'manual' ? 'manual' : CRON[schedForm.choice]);
+async function saveScheduleForm() {
+  const res = await call('POST', '/api/schedule', { schedule: scheduleValue() });
+  S.schedule = res.schedule; schedForm.dirty = false;
+}
+function renderSchedule() {
+  const f = schedForm;
+  if (!f.dirty) {
+    const preset = Object.keys(CRON).find((k) => CRON[k] === S.schedule);
+    Object.assign(f, { choice: preset ?? (S.schedule === 'manual' ? 'manual' : 'custom'), custom: preset || S.schedule === 'manual' ? '' : S.schedule });
+  }
+  const label = f.choice === 'manual' ? 'Manual only' : f.choice === 'custom' ? 'Custom' : 'Every ' + TIMES.find(([m]) => String(m) === String(f.choice))[1].replace(/^1 /, '');
+  const say = (ok, text) => { f.note = { ok, text }; renderSchedule(); };
+  const save = async () => { try { await saveScheduleForm(); say(true, 'Saved. Select Save and deploy to make it live.'); } catch (e) { say(false, e.message); } };
+  document.getElementById('schedule').replaceChildren(...[
+    h('div', { class: 'head row' },
+      h('h3', { class: 'grow' }, 'Sync of the data'),
+      h('span', { class: 'badge ' + (f.dirty ? 'warn' : '') }, f.dirty ? 'Not saved' : label),
+      h('button', { type: 'button', 'aria-expanded': String(f.open), onclick: () => { f.open = !f.open; renderSchedule(); } }, f.open ? 'Hide settings' : 'Settings')),
+    f.open && h('div', { class: 'body' },
+      h('div', { class: 'field' }, h('label', { for: 'sched-choice' }, 'Fetch the data of all panels'),
+        h('select', { id: 'sched-choice', style: 'max-width:240px', onchange: (e) => { f.choice = e.target.value; f.dirty = true; f.note = null; renderSchedule(); } },
+          TIMES.map(([m, text]) => h('option', { value: String(m), selected: String(f.choice) === String(m) }, 'Every ' + text.replace(/^1 /, ''))),
+          h('option', { value: 'manual', selected: f.choice === 'manual' }, 'Manual only'),
+          h('option', { value: 'custom', selected: f.choice === 'custom' }, 'Custom')),
+        h('div', { class: 'help' }, f.choice === 'manual'
+          ? 'n8n does not fetch by itself. The data comes with the Refresh button of the dashboard, and with the sync before the morning message.'
+          : 'The Refresh button of the dashboard always fetches at once.')),
+      f.choice === 'custom' && h('div', { class: 'field' }, h('label', { for: 'sched-custom' }, 'Cron expression'),
+        h('input', { id: 'sched-custom', type: 'text', value: f.custom, style: 'max-width:240px', placeholder: '*/20 7-18 * * 1-5', oninput: (e) => { f.custom = e.target.value; f.dirty = true; } }),
+        h('div', { class: 'help' }, 'Five parts: minute, hour, day, month, day of the week. The example is every 20 minutes from 7:00 to 18:59, Monday to Friday. In the time zone of n8n (TZ in .env).')),
+      h('div', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap' },
+        h('button', { type: 'button', onclick: save }, 'Save'),
+        f.note && h('span', { class: f.note.ok ? 'ok-text' : 'bad-text' }, f.note.text)))].filter(Boolean));
+}
+
+const msgForm = { dirty: false, open: false, note: null };
+const skipMinutes = () => (!msgForm.skipOn ? 0 : msgForm.skipChoice === 'custom' ? Number(msgForm.skipCustom) : Number(msgForm.skipChoice));
+async function saveMessageForm() {
+  const f = msgForm;
+  const minutes = skipMinutes();
+  if (f.syncFirst && f.skipOn && !(Number.isInteger(minutes) && minutes > 0)) throw new Error('Skip the sync: type a whole number of minutes.');
+  const res = await call('POST', '/api/message', { enabled: f.enabled, time: f.time, skipDates: f.skipDates.split(/[\s,]+/).filter(Boolean), webhook: f.webhook, syncFirst: f.syncFirst, skipSyncMinutes: f.syncFirst ? minutes : 0 });
+  S.message = res.message; f.dirty = false;
+}
+const anyDirty = () => msgForm.dirty || schedForm.dirty || Object.values(forms).some((f) => f.dirty);
+function renderMessage() {
+  const m = S.message;
+  const f = msgForm;
+  if (!f.dirty) {
+    const preset = TIMES.some(([t]) => t === m.skipSyncMinutes);
+    Object.assign(f, { enabled: m.enabled, time: m.time, skipDates: m.skipDates.join('\n'), webhook: '', syncFirst: m.syncFirst,
+      skipOn: m.skipSyncMinutes > 0, skipChoice: m.skipSyncMinutes > 0 && !preset ? 'custom' : String(preset ? m.skipSyncMinutes : 30), skipCustom: m.skipSyncMinutes > 0 && !preset ? String(m.skipSyncMinutes) : '' });
+  }
+  const touch = () => { f.dirty = true; };
+  const say = (ok, text) => { f.note = { ok, text }; renderMessage(); };
+  const save = async () => {
+    try { await saveMessageForm(); say(true, 'Saved. Select Save and deploy to make it live.'); } catch (e) { say(false, e.message); }
+  };
+  const send = async (e) => {
+    e.target.disabled = true;
+    f.note = { ok: null, text: m.syncFirst ? 'Fetching the data and sending. This can take a minute…' : 'Sending…' }; renderMessage();
+    try { await call('POST', '/api/message/send'); say(true, 'Sent. Look in your Teams chat.'); } catch (err) { say(false, err.message); }
+  };
+  const field = (label, help, input) => h('div', { class: 'field', style: 'margin-bottom:12px' }, h('label', {}, label), input, h('div', { class: 'help' }, help));
+  const check = (id, checked, text, onchange) => h('label', { style: 'display:flex;gap:8px;align-items:center;font-weight:600' }, h('input', { id, type: 'checkbox', checked, onchange }), text);
+  document.getElementById('message').replaceChildren(...[
+    h('div', { class: 'head row' },
+      h('label', { class: 'switch', title: f.enabled ? 'On' : 'Off' },
+        h('input', { type: 'checkbox', checked: f.enabled, 'aria-label': 'Send the morning message', onchange: (e) => { f.enabled = e.target.checked; if (f.enabled) f.open = true; touch(); renderMessage(); } }), h('span', {})),
+      h('h3', { class: 'grow' }, 'Morning message to Microsoft Teams'),
+      h('span', { class: 'badge ' + (f.dirty ? 'warn' : m.enabled ? 'ok' : '') }, f.dirty ? 'Not saved' : m.enabled ? `On · ${m.time}` : 'Off'),
+      h('button', { type: 'button', 'aria-expanded': String(f.open), onclick: () => { f.open = !f.open; renderMessage(); } }, f.open ? 'Hide settings' : 'Settings')),
+    f.open && h('div', { class: 'body' },
+      h('p', { class: 'help', style: 'margin:0 0 12px' }, 'Monday to Friday at the time below, Teams gets the same list as the brief of the dashboard: what needs you, most urgent first. There is no message on a quiet day (nothing red or amber).'),
+      field('Webhook address of your Teams workflow', m.hasWebhook
+        ? 'A webhook is saved. Leave this empty to keep it, or paste a new address to replace it.'
+        : 'In Teams: open a group chat → ⋯ → Workflows → "Send webhook alerts to a chat" → Save. Copy the address that Teams then shows, and paste it here. It goes into n8n, not into a file.',
+        h('input', { id: 'msg-webhook', type: 'password', autocomplete: 'off', value: f.webhook, placeholder: m.hasWebhook ? 'Saved' : 'https://…/triggers/manual/paths/invoke?…&sig=…', oninput: (e) => { f.webhook = e.target.value; touch(); } })),
+      field('Time', 'In the time zone of n8n (TZ in .env).',
+        h('input', { id: 'msg-time', type: 'time', value: f.time, style: 'max-width:140px', oninput: (e) => { f.time = e.target.value; touch(); } })),
+      h('div', { class: 'field', style: 'margin-bottom:12px' },
+        check('msg-sync', f.syncFirst, 'Sync the data before the message', (e) => { f.syncFirst = e.target.checked; touch(); renderMessage(); }),
+        h('div', { class: 'help' }, 'n8n fetches the data of all panels first, so the message is up to date. The message comes about a minute later.'),
+        f.syncFirst && h('div', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px' },
+          check('msg-skip-on', f.skipOn, 'Skip the sync when the data is younger than', (e) => { f.skipOn = e.target.checked; touch(); renderMessage(); }),
+          h('select', { id: 'msg-skip-choice', 'aria-label': 'Age of the data', disabled: !f.skipOn, style: 'width:auto', onchange: (e) => { f.skipChoice = e.target.value; touch(); renderMessage(); } },
+            TIMES.map(([t, text]) => h('option', { value: String(t), selected: f.skipChoice === String(t) }, text)),
+            h('option', { value: 'custom', selected: f.skipChoice === 'custom' }, 'Custom')),
+          f.skipChoice === 'custom' && h('input', { id: 'msg-skip-custom', type: 'number', min: '1', max: '1440', 'aria-label': 'Minutes', disabled: !f.skipOn, value: f.skipCustom, style: 'width:90px', placeholder: '45', oninput: (e) => { f.skipCustom = e.target.value; touch(); } }),
+          f.skipChoice === 'custom' && h('span', { class: 'muted' }, 'minutes'))),
+      field('Days without a message (optional)', 'One date on each line, for example 2026-12-24: public holidays and your days off. Saturday and Sunday never have a message.',
+        h('textarea', { id: 'msg-skip', rows: 3, style: 'max-width:240px', placeholder: '2026-12-24', oninput: (e) => { f.skipDates = e.target.value; touch(); } }, f.skipDates)),
+      h('div', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap' },
+        h('button', { type: 'button', onclick: save }, 'Save'),
+        // Sends at once, also on a day off and on a quiet day, so that people can try their webhook
+        h('button', { type: 'button', disabled: !m.enabled || f.dirty, title: !m.enabled || f.dirty ? 'Save, then Save and deploy, first' : 'Sends the message now, one time, with a line that says it is a test', onclick: send }, 'Send a test message'),
+        f.note && h('span', { class: f.note.ok === null ? 'muted' : f.note.ok ? 'ok-text' : 'bad-text' }, f.note.text)))].filter(Boolean));
+}
+
 function settingsRow(row) {
   const c = S.config;
   const sources = S.n8n.workflow ? [S.n8n.workflow] : S.n8n.others;
@@ -189,6 +297,7 @@ function settingsRow(row) {
     try {
       const res = await call('POST', '/api/import', { id: w.id });
       for (const f of Object.values(forms)) f.dirty = false;
+      msgForm.dirty = false; schedForm.dirty = false;
       await load();
       show(true, res.panels.length ? `Read the settings of ${res.panels.join(', ')} from the workflow "${w.name}".` : `The workflow "${w.name}" has no settings that are missing here.`);
     } catch (e) { show(false, e.message); }
@@ -466,6 +575,8 @@ function render() {
   const active = document.activeElement?.id;
   const y = scrollY;
   renderStatus();
+  renderSchedule();
+  renderMessage();
   renderPanels();
   if (active) document.getElementById(active)?.focus();
   scrollTo(0, y);
@@ -484,6 +595,14 @@ document.getElementById('deploy').addEventListener('click', async (e) => {
       show(null, `Saving ${panel(name).title}…`);
       try { await savePanel(name); } catch (err) { forms[name].open = true; forms[name].msg = { ok: false, text: err.message }; render(); throw new Error(`${panel(name).title}: ${err.message}`); }
     }
+    if (schedForm.dirty) {
+      show(null, 'Saving the sync of the data…');
+      try { await saveScheduleForm(); schedForm.note = null; renderSchedule(); } catch (err) { schedForm.open = true; schedForm.note = { ok: false, text: err.message }; renderSchedule(); throw new Error(`Sync of the data: ${err.message}`); }
+    }
+    if (msgForm.dirty) {
+      show(null, 'Saving the morning message…');
+      try { await saveMessageForm(); msgForm.note = null; renderMessage(); } catch (err) { msgForm.open = true; msgForm.note = { ok: false, text: err.message }; renderMessage(); throw new Error(`Morning message: ${err.message}`); }
+    }
     show(null, 'Deploying the workflow and fetching the data. This can take a minute…');
     const res = await call('POST', '/api/deploy');
     show(true, `Published "${res.name}" with ${res.panels.length} panel${res.panels.length === 1 ? '' : 's'}. ${res.note}`, res.dashboard);
@@ -494,11 +613,11 @@ document.getElementById('deploy').addEventListener('click', async (e) => {
   btn.disabled = false;
 });
 document.getElementById('close').addEventListener('click', async () => {
-  if (Object.values(forms).some((f) => f.dirty) && !confirm('Some settings are not saved. Close the setup page?')) return;
+  if (anyDirty() && !confirm('Some settings are not saved. Close the setup page?')) return;
   await call('POST', '/api/quit').catch(() => {});
   document.body.replaceChildren(h('main', {}, h('h1', {}, 'The setup page is stopped.'), h('p', { class: 'muted' }, 'You can close this tab. Run `npm run setup` to open it again.')));
 });
-addEventListener('beforeunload', (e) => { if (Object.values(forms).some((f) => f.dirty)) e.preventDefault(); });
+addEventListener('beforeunload', (e) => { if (anyDirty()) e.preventDefault(); });
 
 load().then(() => { if (S.mode === 'open') document.getElementById('close').remove(); }).catch((e) => show(false, e.message));
 </script>
