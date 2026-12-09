@@ -19,8 +19,8 @@ import { ROOT } from './n8n.mjs';
 
 export const DASHBOARD_FILE = join(ROOT, 'grafana', 'dashboards', 'morning-deck.json');
 const DS = { type: 'grafana-postgresql-datasource', uid: 'morning-deck-pg' };
-// The title of the Pipelines card: "Pipelines · Android CI · iOS CI", or "Pipelines" without pipelines.
-const PIPELINES_TITLE = "SELECT 'Pipelines' || COALESCE(' · ' || string_agg(pipeline, ' · ' ORDER BY pipeline), '') AS title FROM grafana_pipelines";
+// The title of the Pipelines card: "Pipelines · Android CI · iOS CI" (helper pipeStats, names), or "Pipelines".
+const PIPELINES_TITLE = 'Pipelines{{#if names}} · {{names}}{{/if}}';
 // The thresholds come from config.json (crashlytics.crashFreeMin and anrMax), through the snapshot: the columns
 // crash_free_min and anr_max of grafana_crash_apps. They color the numbers, draw the red line of the graphs and make the
 // alerts of the brief. These defaults (as config.example.json) are used only when the snapshot has no value.
@@ -60,11 +60,15 @@ const readCard = (file) => readFileSync(join(CARDS, file), 'utf8').replace(/\r\n
 const squash = (text) => text.split('\n').map((l) => l.trim()).filter(Boolean).join('');
 const BT = 'marcusolsson-dynamictext-panel';
 
-// A template can use __PANEL__: the id of its own panel (for the link that opens the panel view).
+// The cards have no Grafana title. Each card has its own title bar (class ttl-bar, the same on every card): the title
+// on the left and the links on the right. A template can use __PANEL__: the id of its own panel (for the link that
+// opens the panel view), and __TITLE__: the title (it can have Handlebars, for example a version). The empty card
+// (no rows) shows emptyTitle, a title without Handlebars.
 // key: for the layout of the user (scripts/grafana-sync.mjs). Do not change the key of a card: the place that a user
 // gave it is saved under that key.
-function card(key, pos, sql, file, { title = '', empty = 'Nothing here.', emptyFile, transparent = false, afterRender = '' } = {}) {
-  const p = panel(BT, title, pos, {
+const titleBar = (title) => (title ? `<div class="ttl-bar"><span class="ttl one">${title}</span></div>` : '');
+function card(key, pos, sql, file, { title = '', emptyTitle = title, empty = 'Nothing here.', emptyFile, transparent = false, afterRender = '' } = {}) {
+  const p = panel(BT, '', pos, {
     mdk: { key },
     transparent,
     targets: [target(sql)],
@@ -72,14 +76,15 @@ function card(key, pos, sql, file, { title = '', empty = 'Nothing here.', emptyF
     options: {
       renderMode: 'allRows',
       content: squash(readCard(file)),
-      defaultContent: emptyFile ? squash(readCard(emptyFile)) : `<div class="mdk {{mode}} muted" style="padding:8px">${empty}</div>`,
+      defaultContent: emptyFile ? squash(readCard(emptyFile)) : `<div class="mdk blank {{mode}}">${titleBar(emptyTitle)}<div class="muted">${empty}</div></div>`,
       helpers: readCard('helpers.js'),
       styles: readCard('cards.css'),
       afterRender, externalStyles: [], contentPartials: [], editors: [],
       editor: { format: 'auto', language: 'html' }, wrap: false, status: '',
     },
   });
-  p.options.content = p.options.content.replaceAll('__PANEL__', String(p.id));
+  p.options.content = p.options.content.replaceAll('__PANEL__', String(p.id)).replaceAll('__TITLE__', title);
+  p.options.defaultContent = p.options.defaultContent.replaceAll('__TITLE__', emptyTitle);
   return p;
 }
 
@@ -244,7 +249,7 @@ SELECT a.app, (SELECT count(*) FROM grafana_crash_apps) > 1 AS many,
        ${tone('t.anr_rate', `t.anr_rate <= ${anrMax('a')}`)} AS anr_tone,
        ${rangeSeries('all', 'crash_free_users')} AS users_series, ${rangeSeries('all', 'anr_rate')} AS anr_series, ${limits}, ${rangeText('all')} AS range_text,
        ${consoleLink(false)}
-FROM grafana_crash_apps a ${totalsJoin('all')} ORDER BY a.app`, 'crash-card.hbs', { title: 'Crashlytics · all versions', empty: 'No Crashlytics data yet.', afterRender: charts }),
+FROM grafana_crash_apps a ${totalsJoin('all')} ORDER BY a.app`, 'crash-card.hbs', { title: 'Crashlytics · All versions', empty: 'No Crashlytics data yet.', afterRender: charts }),
     card('crash-release', [L + half, y, half, 7], `
 SELECT a.app, (SELECT count(*) FROM grafana_crash_apps) > 1 AS many,
        regexp_replace(a.version, '-[0-9a-f]{6,}$', '') AS version,
@@ -254,7 +259,7 @@ SELECT a.app, (SELECT count(*) FROM grafana_crash_apps) > 1 AS many,
        ${tone('t.anr_rate', `t.anr_rate <= ${anrMax('a')}`)} AS anr_tone,
        ${rangeSeries('release', 'crash_free_users')} AS users_series, ${rangeSeries('release', 'anr_rate')} AS anr_series, ${limits}, ${rangeText('release')} AS range_text,
        ${consoleLink(true)}
-FROM grafana_crash_apps a ${totalsJoin('release')} WHERE a.version IS NOT NULL ORDER BY a.app`, 'crash-card.hbs', { title: 'Crashlytics · latest release', empty: 'No release data yet.', afterRender: charts }),
+FROM grafana_crash_apps a ${totalsJoin('release')} WHERE a.version IS NOT NULL ORDER BY a.app`, 'crash-card.hbs', { title: 'Crashlytics · Release {{version}}', emptyTitle: 'Crashlytics · Latest release', empty: 'No release data yet.', afterRender: charts }),
   );
   y += 7;
 
@@ -286,7 +291,7 @@ SELECT p.pipeline, p.url, p.project_url, p.org, p.project, p.fail_warn, p.fail_b
        round(extract(epoch FROM r.finished_at) * 1000) AS finished_ms, round(extract(epoch FROM p.generated_at) * 1000) AS updated_ms
 FROM grafana_pipelines p
 LEFT JOIN grafana_pipeline_runs r ON r.pipeline_id = p.pipeline_id AND r.pipeline = p.pipeline AND r.finished_at > now() - interval '\${range}'
-ORDER BY r.finished_at DESC NULLS LAST, p.pipeline`, 'pipelines.hbs', { title: '${pipelines_title}', empty: 'No pipelines selected yet.', afterRender: readCard('pipeline-filter.js') }));
+ORDER BY r.finished_at DESC NULLS LAST, p.pipeline`, 'pipelines.hbs', { title: PIPELINES_TITLE, emptyTitle: 'Pipelines', empty: 'No pipelines selected yet.', afterRender: readCard('pipeline-filter.js') }));
   // Incidents: my count with a bar by status and the time limit rows (breached, due in less than 24 h), and a tile
   // with the unassigned incidents and the total of all teams (grafana/cards/helpers.js, incCard). A click on the card
   // opens the panel view with my incidents and the unassigned ones (incLists). The queue is the base of the query, so
@@ -300,14 +305,14 @@ SELECT i.bucket, i.key, i.title, i.url, i.status, i.status_category, i.priority,
        q.queue, q.queue_url, q.total, q.others, q.truncated,
        round(extract(epoch FROM q.generated_at) * 1000) AS updated_ms
 FROM grafana_incident_queue q LEFT JOIN grafana_incidents i ON true
-ORDER BY CASE i.sla_state WHEN 'breached' THEN 0 WHEN 'due soon' THEN 1 WHEN 'ok' THEN 2 WHEN 'paused' THEN 3 ELSE 4 END, i.sla_remaining_ms NULLS LAST`, 'sla.hbs', { emptyFile: 'sla-empty.hbs', afterRender: readCard('inc-actions.js') }));
+ORDER BY CASE i.sla_state WHEN 'breached' THEN 0 WHEN 'due soon' THEN 1 WHEN 'ok' THEN 2 WHEN 'paused' THEN 3 ELSE 4 END, i.sla_remaining_ms NULLS LAST`, 'sla.hbs', { title: 'Incidents', emptyFile: 'sla-empty.hbs', afterRender: readCard('inc-actions.js') }));
   y += 5;
 
   // ---- Google Play: Release Rollout (left half) and Sprint (right half), under pull requests and incidents -----
   // The rollout card reads one query: one row per track release, with the time n8n first saw it (seen_ms, from the
   // release log) and baseline (seen at the first run: its date is unknown). The helper playApps
   // (grafana/cards/helpers.js) builds the stepper, the pill and the caption of each app. The card has no Grafana
-  // title: the title, the icon and the console link are in the card, as in the mock-up.
+  // title: the title bar has the Play icon, the title and the console link.
   // The card shows the release in rollout on production (inProgress or halted, newer than the stable one), else the
   // stable one.
   // Tracks: internal, alpha/closed, beta/open, production, then the others. The releases of one track keep the
@@ -324,7 +329,7 @@ FROM (SELECT app, track, version_name, version_codes, version_code, status, roll
       SELECT COALESCE(source, 'Google Play'), NULL, NULL, NULL, NULL, 'error', NULL, NULL, NULL, NULL, message, 1, row_number() OVER ()
       FROM grafana_errors WHERE panel = 'Google Play') r
 ORDER BY app, CASE track WHEN 'internal' THEN 0 WHEN 'alpha' THEN 1 WHEN 'closed' THEN 1 WHEN 'beta' THEN 2 WHEN 'open' THEN 2 WHEN 'production' THEN 3 ELSE 4 END, track, kind, n`;
-  panels.push(card('play', [L, y, half, PLAY_SPRINT_H], playSql, 'play-card.hbs', { emptyFile: 'play-empty.hbs' }));
+  panels.push(card('play', [L, y, half, PLAY_SPRINT_H], playSql, 'play-card.hbs', { title: 'Release Rollout – Google Play', emptyFile: 'play-empty.hbs' }));
 
   // ---- Sprint: the tickets of the current sprint by stage, and the story points. The chips set the variable `platform`
   // (a platform, or 'mine').
@@ -339,7 +344,7 @@ SELECT s.platform, s.tickets, s.unestimated, s.sprint, s.sprint_url,
        CASE WHEN s.truncated THEN 'yes' END AS truncated,
        ${PLATFORMS.map(([v]) => `(SELECT tickets FROM grafana_sprint_summary WHERE platform = '${v}') AS ${v}_tickets`).join(', ')},
        round(extract(epoch FROM s.generated_at) * 1000) AS updated_ms
-FROM grafana_sprint_summary s WHERE s.platform = '\${platform}'`, 'sprint.hbs', { title: 'Sprint', empty: 'No sprint data yet.', afterRender: readCard('sprint.js') }));
+FROM grafana_sprint_summary s WHERE s.platform = '\${platform}'`, 'sprint.hbs', { title: 'Sprint · {{sprint}}', emptyTitle: 'Sprint', empty: 'No sprint data yet.', afterRender: readCard('sprint.js') }));
   y += PLAY_SPRINT_H;
 
   // ---- Honeycomb: SLOs and queries, side by side -------------------------------------------------------------
@@ -385,7 +390,6 @@ FROM grafana_honeycomb_queries q ORDER BY q.rank`, 'hc-queries.hbs', { title: 'H
     // webhookPath of .env.example and config.example.json. Change it here if your n8n has another address or path.
     // setup_url: the Setup button of the brief (grafana/cards/refresh.js)
     // range: the Crashlytics graphs (hidden: the range chooser card sets it, and a link with var-range=7d works too)
-    // pipelines_title: the title of the Pipelines card with the names of the selected pipelines (read at each load)
     // platform: the filter of the sprint card (hidden: the chips of the card set it, var-platform=ios works too)
     templating: {
       list: [
@@ -402,10 +406,6 @@ FROM grafana_honeycomb_queries q ORDER BY q.rank`, 'hc-queries.hbs', { title: 'H
           query: RANGES.map(([v, t]) => `${t} : ${v}`).join(', '),
           current: { selected: true, text: RANGES.find(([v]) => v === RANGE_DEFAULT)[1], value: RANGE_DEFAULT },
           options: RANGES.map(([v, t]) => ({ selected: v === RANGE_DEFAULT, text: t, value: v })),
-        },
-        {
-          name: 'pipelines_title', type: 'query', hide: 2, skipUrlSync: true, datasource: DS, refresh: 1, multi: false, includeAll: false,
-          query: PIPELINES_TITLE, definition: PIPELINES_TITLE, current: { text: 'Pipelines', value: 'Pipelines' }, options: [],
         },
       ],
     },

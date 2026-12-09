@@ -1,6 +1,8 @@
 <div class="mdk prs {{mode}}{{#if (expanded __PANEL__)}} open{{/if}}">
 {{#if (expanded __PANEL__)}}
-<div class="prs-top"><a class="cc-toggle" href="{{viewUrl __PANEL__ false}}">← Back to the board</a>{{#each (prKinds data)}}<span class="chip flt flt-{{key}} {{tone}}" title="Show only these PRs"><b class="fn">{{n}}</b> {{label}}</span>{{/each}}<span class="flt-clear" title="Show all PRs">✕ Clear</span><span class="muted prs-upd">updated {{agoText (prUpdated data)}}</span></div>
+<div class="back-top"><a class="cc-toggle" href="{{viewUrl __PANEL__ false}}">← Back to the board</a></div>
+<div class="ttl-bar"><span class="ttl one">__TITLE__</span></div>
+<div class="prs-top">{{#each (prKinds data)}}<span class="chip flt flt-{{key}} {{tone}}" title="Show only these PRs"><b class="fn">{{n}}</b> {{label}}</span>{{/each}}<span class="flt-clear" title="Show all PRs">✕ Clear</span><span class="muted prs-upd">updated {{agoText (prUpdated data)}}</span></div>
 {{#each (prRepos data)}}
 <div class="repo">
 <div class="repo-h">{{repo}}</div>
@@ -19,6 +21,7 @@
 </div>
 {{/each}}
 {{else}}
+<div class="ttl-bar"><span class="ttl one">__TITLE__</span></div>
 {{#with (prCard data)}}
 <div class="pr-b">
 <div class="pb-l">

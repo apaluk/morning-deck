@@ -114,8 +114,12 @@ Grafana is the `grafana` service in `docker-compose.yml`. It shows the dashboard
 - The layout: the brief on the left, the cards on the right. There are no detail tables. The screen part is 24 grid
   rows high (`H` in `scripts/grafana.mjs`): the brief, and on the right the range chooser (1), the Crashlytics cards
   (7), pull requests and incidents (5), the Google Play *Release Rollout* card and the Sprint card side by side, half
-  each (6), and the Honeycomb cards (5). A card opens its panel view (`viewPanel=panel-<id>`) for more: the top crashes, or the
-  PR table per repo.
+  each (6), and the Honeycomb cards (5). A card opens its panel view (`viewPanel=panel-<id>`) for more: the PR table
+  per repo, the runs of the pipelines or the incident lists.
+- The cards have no Grafana title. Each card has its own **title bar** (`ttl-bar` in `cards.css`, the `title` option
+  of `card()` in `scripts/grafana.mjs`): the title on the left (16 px, bold) and the links to other tools on the right
+  (*Crashlytics ↗*, *DevOps ↗*, *Jira ↗*, *Play Console ↗*). It looks the same on every card. The links are in
+  the title bar only, not in the card. The brief and the range chooser have no title bar.
 - The **health banner** is the top of the brief (`brief.hbs`, helper `health`): a big icon, the verdict and a reason.
   The verdict counts all brief items, also those cut by the limit of 8 (window functions in the query, before the
   `LIMIT`): any `bad` item gives red *Needs attention*, else any `warn` item gives amber *Watch*, else green *Healthy*.
@@ -267,8 +271,8 @@ The brief still uses the `days` window of `config.json` (`grafana_crash_apps`) f
 The time left is `ongoingCycle.remainingTime` of the SLA field: red when breached, amber under 24 hours, grey when
 paused.
 
-The card on the board (`grafana/cards/sla.hbs`, helper `incCard`) has no Grafana title. Its own title row has
-"Incidents" on the left and a "Jira ↗" link to the queue on the right. Under it, the card shows:
+The card on the board (`grafana/cards/sla.hbs`, helper `incCard`) has the title bar of every card: "Incidents" on the
+left and a "Jira ↗" link to the queue on the right. Under it, the card shows:
 
 - my count, with a bar and a legend by status: in progress (blue), to do (grey, the Jira status category `new`) and
   any other state (amber);
@@ -374,8 +378,8 @@ Production can hold two releases at once, because Google Play rolls a release ou
   newer (a higher version code) than the stable one. When it reaches 100%, Play marks it `completed` and it becomes the
   stable release. An older `inProgress` or `halted` release, or a newer draft, is not in rollout.
 
-- *Release Rollout – Google Play* (`play-card.hbs`, 9 columns: [6, 13, 9, 6]): the Play logo, the title and a *Play Console ↗*
-  link (when there is one link) in the card, no Grafana title. One band per app (the app name only when
+- *Release Rollout – Google Play* (`play-card.hbs`, 9 columns: [6, 13, 9, 6]): the title bar has the Play logo, the title and a
+  *Play Console ↗* link (when there is one link). One band per app (the app name only when
   there are more apps; then the bands are compact, and the card scrolls when they do not fit). On the left, the release
   in rollout when there is one, else the stable release. When production has neither (a new app, or only a draft), the
   newest release of any track that is not a draft (then the newest draft), and the caption says where, for example
@@ -453,8 +457,9 @@ Rules:
 - **Brief**: one item for each pipeline with at least 1 failed run in the range and a rate of `failWarn` or more:
   severity 1 (red) from `failBad`, else severity 2 (amber). The pipeline with the higher rate comes first.
 - **Card**: a ring of the newest 60 runs (one segment per run, newest at the top, then clockwise) with *passed/counted*
-  in the center, the failure rate, the last failure (age and failed step) and a link *DevOps ↗* to the pipelines of each
-  project. The card fills the panel and scales with its size (a CSS size container). A segment has a tooltip with its
+  in the center, the failure rate and the last failure (age and failed step). The title bar has the pipeline names and
+  a link *DevOps ↗* to the page of each pipeline. The ring fills the space under the title bar and scales with it (a
+  CSS size container). A segment has a tooltip with its
   run and opens the run in Azure DevOps. A click on the rest of the card opens the panel view: the pipeline names, the
   chips *All*, *Succeeded* and *Failed* (buttons, handled in `pipeline-filter.js` without a reload) and one line per
   run, newest first: branch, run, last commit, finished, duration, and for a failed run the failed step and the error.

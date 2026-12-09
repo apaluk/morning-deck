@@ -1,8 +1,9 @@
 <div class="mdk cc {{mode}}{{#if (expanded __PANEL__)}} open{{/if}}">
 {{#if (expanded __PANEL__)}}<div class="back-top"><a class="cc-toggle" href="{{viewUrl __PANEL__ false}}">← Back to the board</a></div>{{/if}}
+<div class="ttl-bar">{{#with (first data)}}<span class="ttl one">__TITLE__</span>{{/with}}{{#each data}}{{#if link}}<a class="ttl-link" href="{{link}}" target="_blank" rel="noopener">{{#if many}}{{app}} · {{/if}}Crashlytics ↗</a>{{/if}}{{/each}}</div>
 {{#each data}}
 <div class="cc-app">
-<div class="lbl">{{#if version}}Release {{version}}{{else}}All versions{{/if}}{{#if many}} · {{app}}{{/if}}</div>
+{{#if many}}<div class="lbl">{{app}}{{#if version}} · Release {{version}}{{/if}}</div>{{/if}}
 <div class="cc-grid">
 <div><div class="big {{users_tone}}">{{pct users}}</div><div class="cap">crash-free users</div></div>
 <div><div class="mid {{sessions_tone}}">{{pct sessions}}</div><div class="cap">crash-free sessions</div></div>
@@ -15,5 +16,4 @@
 </div>
 </div>
 {{/each}}
-<div class="cc-foot">{{#each data}}{{#if link}}<a class="cc-toggle" href="{{link}}" target="_blank" rel="noopener">{{#if many}}{{app}} in {{/if}}Crashlytics ↗</a>{{/if}}{{/each}}</div>
 </div>

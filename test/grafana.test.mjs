@@ -34,7 +34,13 @@ const demo = JSON.parse(readFileSync(join(ROOT, 'test', 'fixtures', 'demo-data.j
 const allPanels = (d) => d.panels.flatMap((p) => [p, ...(p.panels ?? [])]);
 // The Google Play cards have no Grafana title: their title is the first text of the card
 const rolloutCard = (d = buildDashboard()) => allPanels(d).find((p) => p.options?.content?.startsWith('<div class="mdk play '));
-const cardName = (p) => p.title || p.options?.content?.match(/class="(?:pl-title|inc-title)[^"]*">([^<{]+)</)?.[1] || '';
+// The cards have no Grafana title: the title is in the title bar of the card (class ttl). It can have Handlebars.
+const cardName = (p) => p.options?.content?.match(/<span class="ttl one">([^<]+)</)?.[1] || '';
+const byName = (name, d = buildDashboard()) => allPanels(d).find((p) => cardName(p) === name);
+const CRASH_ALL = 'Crashlytics · All versions';
+const CRASH_RELEASE = 'Crashlytics · Release {{version}}';
+const PIPES = 'Pipelines{{#if names}} · {{names}}{{/if}}';
+const SPRINT = 'Sprint · {{sprint}}';
 const queries = () => [
   ...allPanels(buildDashboard()).filter((p) => p.targets).map((p) => [cardName(p) || p.fieldConfig.defaults.displayName || `panel ${p.id}`, p.targets[0].rawSql]),
   ...buildDashboard().templating.list.filter((v) => v.type === 'query').map((v) => [`variable ${v.name}`, v.query]),
@@ -75,28 +81,36 @@ test('the dashboard: the brief on the left, the sections on the right, no rows, 
   assert.match(compose, /\n  setup:\n[\s\S]*?"127\.0\.0\.1:\$\{SETUP_PORT:-5680\}:\$\{SETUP_PORT:-5680\}"/, 'the setup page is published on this computer only');
   assert.match(top[0].options.afterRender, /context\.grafana\?\.refresh/);
   assert.equal(brief.h, Math.max(...top.map((p) => p.gridPos.y + p.gridPos.h)), 'the brief is as high as the right side');
-  for (const p of top.slice(1)) assert.ok(p.gridPos.x >= brief.w, `${p.title} is right of the brief`);
+  for (const p of top.slice(1)) assert.ok(p.gridPos.x >= brief.w, `${cardName(p)} is right of the brief`);
+  // no card has a Grafana title; every card except the brief and the range chooser has the title bar
+  assert.ok(top.every((p) => p.title === ''), 'no Grafana titles');
+  for (const p of top.slice(2)) {
+    assert.match(p.options.content, /<div class="ttl-bar">/, `${cardName(p)}: the title bar`);
+    assert.match(p.options.defaultContent, /<div class="ttl-bar">(<svg[^]*?<\/svg>)?<span class="ttl one">[^<{]+<\/span>/, `${cardName(p)}: the empty card has the title bar`);
+    // the links are in the title bar, not in the card
+    assert.doesNotMatch(p.options.content, /class="(cc-foot|ring-foot|inc-head|pl-top|cc-head)"|Open in Jira/, cardName(p));
+  }
   // the Play card has no Grafana title: its title is in the card (with the Play logo), as in the mock-up
-  assert.deepEqual(top.map(cardName).filter(Boolean), ['Crashlytics · all versions', 'Crashlytics · latest release', 'Pull requests', '${pipelines_title}', 'Incidents',
-    'Release Rollout – Google Play', 'Sprint', 'Honeycomb · SLOs', 'Honeycomb · queries']);
+  assert.deepEqual(top.map(cardName).filter(Boolean), [CRASH_ALL, CRASH_RELEASE, 'Pull requests', PIPES, 'Incidents',
+    'Release Rollout – Google Play', SPRINT, 'Honeycomb · SLOs', 'Honeycomb · queries']);
   // the range chooser is the first card of the right column, as wide as the column, above the Crashlytics cards
   const chooser = top[1];
   assert.equal(chooser.title, '');
   assert.deepEqual([chooser.gridPos.x, chooser.gridPos.y, chooser.gridPos.w], [brief.w, 0, 24 - brief.w]);
   // the 2 crash cards share one line, half each, under the chooser; they draw their graphs and link to the Firebase console
-  const crash = top.filter((p) => p.title.startsWith('Crashlytics'));
+  const crash = top.filter((p) => cardName(p).startsWith('Crashlytics'));
   const crashY = chooser.gridPos.y + chooser.gridPos.h;
   assert.deepEqual(crash.map((c) => [c.gridPos.x, c.gridPos.y, c.gridPos.w]), [[brief.w, crashY, (24 - brief.w) / 2], [brief.w + (24 - brief.w) / 2, crashY, (24 - brief.w) / 2]]);
   for (const c of crash) {
-    assert.ok(c.options.content.includes('href="{{link}}"') && !c.options.content.includes(`{{viewUrl ${c.id} true}}`), c.title);
-    assert.ok(!/Top crashes|Numbers:/.test(c.options.content), c.title);
-    assert.match(c.targets[0].rawSql, /AS link/, c.title);
-    assert.match(c.options.afterRender, /querySelectorAll\('\.mdk \.chart'\)/, c.title);
-    assert.match(c.targets[0].rawSql, /AS users_series,[\s\S]*AS anr_series/, c.title);
+    assert.ok(c.options.content.includes('<a class="ttl-link" href="{{link}}"') && !c.options.content.includes(`{{viewUrl ${c.id} true}}`), cardName(c));
+    assert.ok(!/Top crashes|Numbers:/.test(c.options.content), cardName(c));
+    assert.match(c.targets[0].rawSql, /AS link/, cardName(c));
+    assert.match(c.options.afterRender, /querySelectorAll\('\.mdk \.chart'\)/, cardName(c));
+    assert.match(c.targets[0].rawSql, /AS users_series,[\s\S]*AS anr_series/, cardName(c));
     // one threshold from config.json (through the snapshot) for the colors and the red line
-    assert.match(c.targets[0].rawSql, /COALESCE\(a\.crash_free_min, 90\) AS users_limit, COALESCE\(a\.anr_max, 1\) AS anr_limit/, c.title);
-    assert.match(c.targets[0].rawSql, /t\.crash_free_users > COALESCE\(a\.crash_free_min, 90\)/, c.title);
-    assert.match(c.targets[0].rawSql, /t\.anr_rate <= COALESCE\(a\.anr_max, 1\)/, c.title);
+    assert.match(c.targets[0].rawSql, /COALESCE\(a\.crash_free_min, 90\) AS users_limit, COALESCE\(a\.anr_max, 1\) AS anr_limit/, cardName(c));
+    assert.match(c.targets[0].rawSql, /t\.crash_free_users > COALESCE\(a\.crash_free_min, 90\)/, cardName(c));
+    assert.match(c.targets[0].rawSql, /t\.anr_rate <= COALESCE\(a\.anr_max, 1\)/, cardName(c));
   }
   assert.ok(!top.some((p) => p.type === 'timeseries'), 'no Grafana graphs on the screen part: they zoom');
   // pull requests, pipelines and incidents share the next line; the PR card opens its own panel view with the tables
@@ -152,7 +166,7 @@ test('the dashboard: the brief on the left, the sections on the right, no rows, 
 });
 
 // The helpers of the PR card
-const prHelpers = () => cardHelpers(allPanels(buildDashboard()).find((p) => p.title === 'Pull requests').options.helpers);
+const prHelpers = () => cardHelpers(byName('Pull requests').options.helpers);
 
 test('the PR card: my PRs, their problems and my reviews; 6 filter chips; the filter classes of each row', () => {
   const h = prHelpers();
@@ -174,7 +188,7 @@ test('the PR card: my PRs, their problems and my reviews; 6 filter chips; the fi
   assert.equal(h.prTags(rows[0]), ' f-mine f-comments f-author f-build');
   assert.equal(h.prTags(rows[2]), ' f-mine');
   assert.equal(h.prTags(rows[3]), ' f-review');
-  const prs = allPanels(buildDashboard()).find((p) => p.title === 'Pull requests');
+  const prs = byName('Pull requests');
   assert.match(prs.options.content, /\{\{#with \(prCard data\)\}\}/);
   assert.match(prs.options.content, /<a class="pt pt-\{\{key\}\} pb-row \{\{tone\}\}" href="\{\{viewUrl \d+ true\}\}"/);
   assert.match(prs.options.afterRender, /querySelectorAll\('\.mdk \.pr-b \.pt'\)/);
@@ -210,7 +224,7 @@ test('the PR card counts: open comments, not PRs; the oldest review request; cal
   assert.deepEqual([calm.repos, calm.review, calm.oldest], ['', 0, null]);
 });
 
-const incPanel = () => allPanels(buildDashboard()).find((p) => cardName(p) === 'Incidents');
+const incPanel = () => byName('Incidents');
 test('the Incidents card: my count, a bar by status, the time limit rows, the unassigned tile; a click opens the panel view', () => {
   const inc = incPanel();
   assert.match(inc.options.content, /\{\{#with \(incCard data\)\}\}/);
@@ -219,11 +233,9 @@ test('the Incidents card: my count, a bar by status, the time limit rows, the un
   // a click anywhere else on the card opens the panel view
   assert.match(inc.options.afterRender, /querySelector\('\.mdk\.sla:not\(\.open\)'\)[\s\S]*open\.click\(\)/);
   assert.match(inc.targets[0].rawSql, /FROM grafana_incident_queue q LEFT JOIN grafana_incidents i ON true/, 'the total also without incidents');
-  // no Grafana title: the card's own title row has the Jira link on the right, which opens the queue in a new tab
-  assert.equal(inc.title, '');
-  assert.match(inc.options.content, /<div class="inc-head"><span class="inc-title one">Incidents<\/span>\{\{#if queueUrl\}\}<a class="cc-toggle inc-jira" href="\{\{queueUrl\}\}" target="_blank" rel="noopener"/);
-  assert.match(inc.options.defaultContent, /class="inc-title one">Incidents</, 'the empty card has the title too');
-  assert.match(inc.options.content, /<a class="cc-toggle" href="\{\{queueUrl\}\}" target="_blank" rel="noopener">Open in Jira ↗<\/a>/);
+  // the title bar has the Jira link on the right, which opens the queue in a new tab (on the board and in the panel view)
+  assert.equal(inc.options.content.split('<div class="ttl-bar"><span class="ttl one">Incidents</span>{{#if queueUrl}}<a class="ttl-link" href="{{queueUrl}}" target="_blank" rel="noopener"').length, 3);
+  assert.match(inc.options.defaultContent, /class="ttl one">Incidents</, 'the empty card has the title too');
 
   const h = cardHelpers(inc.options.helpers);
   const q = { total: 41, others: 35, queue: 'Q', queue_url: '#', updated_ms: 1 };
@@ -296,9 +308,9 @@ test('every expanded card view has the back link at the top, before the content'
   for (const c of cards) {
     const html = c.options.content;
     const back = html.search(/\{\{viewUrl \d+ false\}\}/);
-    assert.ok(back > 0, `${c.title}: no back link`);
+    assert.ok(back > 0, `${cardName(c)}: no back link`);
     const content = html.indexOf('{{#each', html.search(/\(expanded \d+\)/));
-    assert.ok(content === -1 || back < content, `${c.title}: the back link is not at the top`);
+    assert.ok(content === -1 || back < content, `${cardName(c)}: the back link is not at the top`);
   }
 });
 
@@ -338,15 +350,15 @@ test('the Google Play card: the query, the track order, the empty card and the t
   assert.match(c.options.content, /\{\{#each errors\}\}[^]*class="play-err"[^]*\{\{this\}\}[^]*\{\{\/each\}\}/);
   assert.match(c.options.styles, /\.play-err/);
   assert.match(q, /ORDER BY app, CASE track WHEN 'internal' THEN 0 WHEN 'alpha' THEN 1 WHEN 'closed' THEN 1 WHEN 'beta' THEN 2 WHEN 'open' THEN 2 WHEN 'production' THEN 3 ELSE 4 END/);
-  // no Grafana title: the title, the Play logo (inline SVG) and the console link are in the card, also when empty
+  // no Grafana title: the title bar has the Play logo (inline SVG), the title and the console link, also when empty
   assert.equal(c.title, '');
   for (const t of [c.options.content, c.options.defaultContent]) {
     assert.match(t, /^<div class="mdk play \{\{mode\}\}">/);
     assert.match(t, /<svg class="pl-logo"[^>]*>(<path fill="#[0-9a-f]{6}"[^>]*\/>){4}<\/svg>/, 'the Play logo: 4 coloured parts');
-    assert.match(t, /<span class="pl-title one">Release Rollout – Google Play<\/span>/);
+    assert.match(t, /<div class="ttl-bar"><svg class="pl-logo"[^]*<\/svg>\n?<span class="ttl one">Release Rollout – Google Play<\/span>/);
   }
   assert.match(c.options.defaultContent, /No Google Play data yet\./);
-  assert.match(c.options.content, /\{\{#with \(playHead data\)\}\}[^]*\{\{#if url\}\}<a class="pl-link" href="\{\{url\}\}"[^>]*>Play Console ↗<\/a>\{\{\/if\}\}/);
+  assert.match(c.options.content, /\{\{#with \(playHead data\)\}\}[^]*\{\{#if url\}\}<a class="ttl-link" href="\{\{url\}\}"[^>]*>Play Console ↗<\/a>\{\{\/if\}\}/);
   assert.match(c.options.content, /\{\{#each \(playApps data\)\}\}/);
   // the band: version, pill, caption on the left; the 4 steps on the right
   assert.match(c.options.content, /class="pl-ver one" title="\{\{codes\}\}">\{\{version\}\}<[^]*class="pl-pill \{\{tone\}\}">\{\{pill\}\}<[^]*class="pl-cap one">\{\{caption\}\}</);
@@ -605,7 +617,7 @@ test('every dashboard query runs as grafana_ro, and grafana_ro cannot write', { 
   assert.equal(counts("select string_agg(pipeline || ':' || fail_warn || ':' || fail_bad, ',' order by pipeline) from grafana_pipelines"), 'Android CI:0.1:0.25,iOS CI:0.1:0.25');
   assert.equal(counts("select count(*) from grafana_updates where panel = 'Pipelines'"), '1');
   // the DevOps links of the card: the page of each pipeline, not the list of all pipelines of the project
-  const pipesCard = allPanels(buildDashboard()).find((p) => p.title === '${pipelines_title}');
+  const pipesCard = byName(PIPES);
   const pipeRows = JSON.parse(sql(`select json_agg(row_to_json(q)) from (${pipesCard.targets[0].rawSql.replaceAll('${range}', '7d')}) q`, 'grafana_ro'));
   const { links, manyLinks } = cardHelpers(pipesCard.options.helpers).pipeStats(pipeRows);
   assert.deepEqual(links.map((l) => l.name), ['Android CI', 'iOS CI']);
@@ -626,7 +638,7 @@ test('every dashboard query runs as grafana_ro, and grafana_ro cannot write', { 
   assert.equal(counts("select string_agg(stage || ':' || n, ',' order by o) from (select stage, min(stage_order) o, count(*) n from grafana_sprint group by stage) q"), 'open:4,progress:3,review:4,test:1,done:3');
   assert.equal(counts("select count(*) from grafana_sprint where is_android and is_ios"), '1', 'a ticket of 2 platforms is in both filters');
   assert.equal(counts("select string_agg(platform || ':' || tickets || '/' || sp_planned || '/' || sp_done, ',' order by platform) from grafana_sprint_summary"), 'all:15/41/5,android:6/18/2,bff:3/8/2,ios:6/16/1,mine:3/8/0');
-  const sprintCard = (platform) => JSON.parse(counts(`select row_to_json(q) from (${buildDashboard().panels.find((p) => p.title === 'Sprint').targets[0].rawSql.replaceAll('${platform}', platform)}) q`));
+  const sprintCard = (platform) => JSON.parse(counts(`select row_to_json(q) from (${byName(SPRINT).targets[0].rawSql.replaceAll('${platform}', platform)}) q`));
   const all = sprintCard('all');
   assert.deepEqual([all.sprint, all.tickets, all.sp_planned, all.sp_done, all.sp_in_progress, all.sp_open, all.done_pct, all.progress_pct, all.unestimated], ['Sprint 25', 15, 41, 5, 30, 6, 12, 73, 1]);
   assert.deepEqual([all.open_tickets, all.progress_tickets, all.review_tickets, all.test_tickets, all.done_tickets], [4, 3, 4, 1, 3]);
@@ -770,17 +782,18 @@ test('every dashboard query runs as grafana_ro, and grafana_ro cannot write', { 
     assert.equal(r.status, 0, `${title}: ${r.stderr}`);
     assert.notEqual(r.stdout.trim(), '', `${title} returns no rows with demo data`);
   }
-  const titleVar = buildDashboard().templating.list.find((v) => v.name === 'pipelines_title');
-  assert.equal(sql(titleVar.query, 'grafana_ro'), 'Pipelines · Android CI · iOS CI', 'the Pipelines card title has the pipeline names');
+  const pipesPanel = byName(PIPES);
+  const pipesRows = JSON.parse(sql(`select json_agg(row_to_json(q)) from (${pipesPanel.targets[0].rawSql.replaceAll('${range}', '7d')}) q`, 'grafana_ro'));
+  assert.equal(cardHelpers(pipesPanel.options.helpers).pipeStats(pipesRows).names, 'Android CI · iOS CI', 'the Pipelines card title has the pipeline names');
 
   // The pipelines card and the brief per range: the run of 40 days ago counts only in 90 days
   const pipelineCounts = (range) => {
-    const rows = asJsonRange(card('${pipelines_title}'), range).filter((r) => r.run_id !== null);
+    const rows = asJsonRange(card(PIPES), range).filter((r) => r.run_id !== null);
     return ['failed', 'succeeded', 'canceled'].map((x) => rows.filter((r) => r.result === x).length);
   };
   const briefAt = (range) => sql(rawBrief().replaceAll('${range}', range), 'grafana_ro').split('\n').map((l) => l.split('|')[1]);
   const asJsonRange = (query, range) => JSON.parse(sql(`select json_agg(row_to_json(q)) from (${query.replaceAll('${range}', range)}) q`, 'grafana_ro'));
-  const card = (title) => allPanels(buildDashboard()).find((p) => p.title === title).targets[0].rawSql;
+  const card = (title) => byName(title).targets[0].rawSql;
   // [failed, succeeded, canceled] of both pipelines
   assert.deepEqual(pipelineCounts('24h'), [2, 8, 1], '24 hours');
   assert.deepEqual(pipelineCounts('7d'), [4, 15, 1], '7 days');
@@ -796,7 +809,7 @@ test('every dashboard query runs as grafana_ro, and grafana_ro cannot write', { 
   const ios = { ...retime(crash.apps[0], clock, { hours: 168, days: 90, young: { hours: 168, days: 40 } }), label: 'iOS PROD' };
   sql(withData(store['Store Crashlytics'], { ...crash, generatedAt: new Date().toISOString(), apps: [android, ios] }));
   const dashboard = buildDashboard();
-  const cardSql = (title) => allPanels(dashboard).find((p) => p.title === title).targets[0].rawSql;
+  const cardSql = (title) => byName(title, dashboard).targets[0].rawSql;
   const asJson = (query, range) => JSON.parse(sql(`select json_agg(row_to_json(q)) from (${query.replaceAll('${range}', range)}) q`, 'grafana_ro'));
   const stepOf = (series) => (series.length < 2 ? null : (series[1][0] - series[0][0]) / 3600000 === 1 ? 'hour' : (series[1][0] - series[0][0]) / 86400000 === 1 ? 'day' : 'other');
   const expected = {
@@ -807,8 +820,8 @@ test('every dashboard query runs as grafana_ro, and grafana_ro cannot write', { 
     '90d': [[90, 'day'], [72, 'hour'], [40, 'day']],
   };
   for (const [range, [all, young, old]] of Object.entries(expected)) {
-    const everything = asJson(cardSql('Crashlytics · all versions'), range).find((r) => r.app === 'Android PROD');
-    const release = asJson(cardSql('Crashlytics · latest release'), range);
+    const everything = asJson(cardSql(CRASH_ALL), range).find((r) => r.app === 'Android PROD');
+    const release = asJson(cardSql(CRASH_RELEASE), range);
     for (const [series, want, what] of [
       [everything.users_series, all, `all versions, ${range}`],
       [everything.anr_series, all, `all versions ANR, ${range}`],
