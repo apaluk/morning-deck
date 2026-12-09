@@ -62,6 +62,17 @@ test('the dashboard: the brief on the left, the sections on the right, no rows, 
   assert.deepEqual([brief.x, brief.y], [0, 0], 'the brief is the column on the left');
   assert.equal(d.timepicker.hidden, true, 'no control bar');
   for (const c of [top[0].options.content, top[0].options.defaultContent]) assert.match(c, /class="refresh"/, 'the brief has the refresh button');
+  // the Setup button of the brief opens the always-on setup page: its address is a hidden variable
+  for (const c of [top[0].options.content, top[0].options.defaultContent]) assert.match(c, /<a class="setup" target="_blank"/, 'the brief has the Setup button');
+  assert.match(top[0].options.afterRender, /replaceVariables\('\$\{setup_url\}'\)/);
+  assert.deepEqual(d.templating.list.filter((v) => v.name === 'setup_url').map((v) => [v.type, v.hide, v.query]), [['constant', 2, 'http://localhost:5680']]);
+  // the user can move, resize and remove cards in Grafana; Grafana does not load the dashboard from the file
+  assert.equal(d.editable, true);
+  const provider = readFileSync(join(ROOT, 'grafana', 'provisioning', 'dashboards', 'morning-deck.yml'), 'utf8');
+  assert.match(provider, /path: \/etc\/grafana\/provisioning\/dashboards\/none\n/, 'the provider reads an empty folder');
+  assert.match(provider, /disableDeletion: false/, 'so Grafana deletes the dashboard that an earlier version loaded from the file');
+  const compose = readFileSync(join(ROOT, 'docker-compose.yml'), 'utf8');
+  assert.match(compose, /\n  setup:\n[\s\S]*?"127\.0\.0\.1:\$\{SETUP_PORT:-5680\}:\$\{SETUP_PORT:-5680\}"/, 'the setup page is published on this computer only');
   assert.match(top[0].options.afterRender, /context\.grafana\?\.refresh/);
   assert.equal(brief.h, Math.max(...top.map((p) => p.gridPos.y + p.gridPos.h)), 'the brief is as high as the right side');
   for (const p of top.slice(1)) assert.ok(p.gridPos.x >= brief.w, `${p.title} is right of the brief`);

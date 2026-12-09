@@ -1,12 +1,16 @@
 // The setup page: a small server on this computer (127.0.0.1 only) and one HTML page (scripts/setup-ui.html).
-// scripts/setup.mjs starts it after n8n, the API key and the database are ready.
+// It runs in two ways:
+// - Always on: the service `setup` of docker-compose.yml runs `node scripts/setup-ui.mjs --serve` at a fixed address
+//   (SETUP_PORT, default 5680). The Setup button of the Grafana dashboard opens it. It has no token (see handler).
+// - For one run: `npm run setup` without Docker starts it on a free port, with a token in the link (startSetupUi).
 //
-// The page turns panels on and off, sets their order and settings, and deploys the workflow.
+// The page turns panels on and off, sets their settings and deploys the workflow. It also puts the dashboard into
+// Grafana and keeps the layout of the user (scripts/grafana-sync.mjs).
 // - The fields of a panel are in panels/<name>/panel.json → setup. Optional functions in panels/<name>/setup.mjs:
 //   credentialData(input, values), lookup({ values, input, http }) and normalize(config).
 // - Tokens and keys go from the form to this server and straight into an n8n credential. They are not saved in a
 //   file, not logged and never sent back to the page.
-// - Every /api request needs the token of this run (in the page URL), and the Host must be this server.
+// - Every /api request needs the header X-Setup-Token, and the Host must be this server.
 import http from 'node:http';
 import { readFileSync, writeFileSync, existsSync, copyFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -16,6 +20,10 @@ import { buildWorkflow, PANELS } from './build.mjs';
 import { ROOT, ENV_FILE, n8nApi, readDotEnv, writeDotEnv, listCredentials, createCredential, deployWorkflow } from './n8n.mjs';
 import { basicGet } from './http.mjs';
 import { openUrl } from './preflight.mjs';
+import { DASHBOARD_FILE } from './grafana.mjs';
+import { grafanaApi, syncDashboard } from './grafana-sync.mjs';
+import { watchFile } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 const getPath = (o, path) => path.split('.').reduce((v, k) => (v == null ? undefined : v[k]), o);
 function setPath(o, path, value) {
@@ -60,6 +68,8 @@ export function createSetupApp({
   httpGet = basicGet,
   panels = PANELS,
   wait = 1000, // between two tries of the first refresh
+  dashboardFile = DASHBOARD_FILE,
+  mode = 'token', // 'open': the always-on page, without a token
   loadHooks = (name) => import(pathToFileURL(join(ROOT, 'panels', name, 'setup.mjs')).href),
 } = {}) {
   const token = randomBytes(24).toString('hex');
@@ -68,12 +78,19 @@ export function createSetupApp({
 
   const settings = () => {
     const e = { ...readDotEnv(envFile), ...env };
+    const url = (e.N8N_URL || 'http://localhost:5678').replace(/\/$/, '');
+    const dashboard = `http://localhost:${e.GRAFANA_PORT || '3000'}`;
+    // url and dashboard are the addresses for the browser. In Docker, this server reaches n8n and Grafana at other
+    // addresses (N8N_INTERNAL_URL and GRAFANA_INTERNAL_URL, set in docker-compose.yml). An n8n that is not on this
+    // computer has the same address from everywhere.
+    const local = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(url);
     return {
-      url: (e.N8N_URL || 'http://localhost:5678').replace(/\/$/, ''), apiKey: e.N8N_API_KEY || '', workflowId: e.N8N_WORKFLOW_ID || '',
-      dashboard: `http://localhost:${e.GRAFANA_PORT || '3000'}`, grafanaPassword: e.GRAFANA_ADMIN_PASSWORD || '',
+      url, inner: ((local && e.N8N_INTERNAL_URL) || url).replace(/\/$/, ''), apiKey: e.N8N_API_KEY || '', workflowId: e.N8N_WORKFLOW_ID || '',
+      dashboard, grafanaInner: (e.GRAFANA_INTERNAL_URL || dashboard).replace(/\/$/, ''), grafanaPassword: e.GRAFANA_ADMIN_PASSWORD || '',
+      setupUrl: `http://localhost:${e.SETUP_PORT || '5680'}`,
     };
   };
-  const api = () => makeApi(settings());
+  const api = () => { const s = settings(); return makeApi({ ...s, url: s.inner }); };
   const readConfig = () => (existsSync(configFile) ? JSON.parse(readFileSync(configFile, 'utf8')) : null);
   const startConfig = () => readConfig() ?? { n8n: example.n8n, credentials: {}, page: { ...example.page, panels: [] } };
   function writeConfig(config) {
@@ -125,7 +142,7 @@ export function createSetupApp({
   async function state() {
     const s = settings();
     const config = readConfig();
-    const n8nOk = await fetchImpl(`${s.url}/healthz`, { signal: AbortSignal.timeout(3000) }).then((r) => r.ok, () => false);
+    const n8nOk = await fetchImpl(`${s.inner}/healthz`, { signal: AbortSignal.timeout(3000) }).then((r) => r.ok, () => false);
     let all = null;
     let workflow = null;
     let others = [];
@@ -137,6 +154,8 @@ export function createSetupApp({
     const enabled = enabledOf(config);
     const names = [...enabled, ...Object.keys(panels).filter((p) => !enabled.includes(p))];
     return {
+      mode,
+      sync: await syncGrafana(),
       n8n: { url: s.url, ok: n8nOk, keyOk: !!all, workflow, others, dashboard: s.dashboard },
       // the Grafana login: the password itself comes only on a click (POST /api/grafana-password)
       grafana: { url: s.dashboard, user: 'admin', hasPassword: !!s.grafanaPassword },
@@ -163,7 +182,7 @@ export function createSetupApp({
   /** Saves the n8n API key in .env when n8n accepts it. */
   async function saveApiKey({ key }) {
     const s = settings();
-    await makeApi({ url: s.url, apiKey: String(key ?? '').trim() })('GET', '/workflows?limit=1')
+    await makeApi({ url: s.inner, apiKey: String(key ?? '').trim() })('GET', '/workflows?limit=1')
       .catch(() => { throw fail(400, 'n8n does not accept this key. Copy all of it again. It is a long text that starts with "ey".'); });
     writeDotEnv({ N8N_API_KEY: String(key).trim() }, envFile);
     return { ok: true };
@@ -314,7 +333,7 @@ export function createSetupApp({
     }
     writeDotEnv({ N8N_WORKFLOW_ID: id }, envFile);
 
-    const refresh = `${s.url}/webhook/${path}/refresh`;
+    const refresh = `${s.inner}/webhook/${path}/refresh`;
     let note = 'The data was fetched. If a part failed, the brief of the dashboard says "No fresh data" with the cause.';
     try {
       // n8n registers the webhooks a moment after the publish. Until then, the refresh webhook answers 404.
@@ -329,6 +348,29 @@ export function createSetupApp({
       note = `The refresh did not finish (${e.message}). The workflow fetches the data again at the next scheduled run.`;
     }
     return { ok: true, dashboard: s.dashboard, workflow: `${s.url}/workflow/${id}`, name: wf.name, panels: enabledOf(config), note };
+  }
+
+  /**
+   * Puts the dashboard into Grafana when the generated JSON changed, with the layout of the user (syncDashboard).
+   * Returns { ok, error, saved }.
+   */
+  async function syncGrafana() {
+    const s = settings();
+    if (!s.grafanaPassword) return { ok: false, error: 'GRAFANA_ADMIN_PASSWORD is not in .env. Run `npm run setup:cli` in the terminal to set up Grafana.' };
+    try {
+      const api = grafanaApi({ url: s.grafanaInner, password: s.grafanaPassword, fetchImpl });
+      const { saved } = await syncDashboard({ api, file: dashboardFile, variables: { setup_url: s.setupUrl } });
+      return { ok: true, saved };
+    } catch (e) {
+      const error = e.status === 401
+        ? 'Grafana does not accept the password of .env (GRAFANA_ADMIN_PASSWORD). If you changed the password of admin in Grafana, put the new one in .env.'
+        : e.status === 0 ? `Grafana does not answer at ${s.dashboard}. Start it with \`docker compose up -d\`.`
+          // Grafana started before this update: it still has the dashboard that it loaded from the file
+          : /provisioned/i.test(e.message) ? 'Grafana still has the dashboard of an earlier version of Morning Deck, and does not let it be saved. Restart Grafana one time: run `docker compose restart grafana` in the Morning Deck folder. Then load this page again.'
+            : e.message;
+      // restart: `npm run setup` restarts Grafana for the user (scripts/setup.mjs)
+      return { ok: false, error, restart: /provisioned/i.test(e.message) };
+    }
   }
 
   /** The Grafana password of .env, for the Copy and Show buttons. It is the password of the first start of Grafana. */
@@ -360,15 +402,25 @@ export function createSetupApp({
       };
       try {
         const url = new URL(req.url, 'http://localhost');
-        // Only this computer, and only the page that has the token of this run
+        // Only this computer. The Host check stops a web page that points its own name at 127.0.0.1.
         const port = req.socket.localPort;
-        if (![`127.0.0.1:${port}`, `localhost:${port}`].includes(req.headers.host)) return send(403, { error: 'Wrong host.' });
+        const hosts = [`127.0.0.1:${port}`, `localhost:${port}`];
+        if (!hosts.includes(req.headers.host)) return send(403, { error: 'Wrong host.' });
+        const open = mode === 'open';
         if (req.method === 'GET' && url.pathname === '/') {
-          if (url.searchParams.get('token') !== token) return send(403, 'Open the link that `npm run setup` printed.', 'text/plain');
+          if (!open && url.searchParams.get('token') !== token) return send(403, 'Open the link that `npm run setup` printed.', 'text/plain');
           return send(200, readFileSync(join(ROOT, 'scripts', 'setup-ui.html'), 'utf8'), 'text/html');
         }
-        if (req.headers['x-setup-token'] !== token) return send(403, { error: 'Wrong token. Open the link that `npm run setup` printed.' });
-        if (req.method === 'POST' && url.pathname === '/api/quit') { send(200, { ok: true }); return onQuit(); }
+        // ping: for `npm run setup`. It tells if the dashboard is in Grafana, and nothing else.
+        if (open && url.pathname === '/api/ping') { const sync = await syncGrafana(); return send(200, { ok: true, dashboard: sync.ok, restart: !!sync.restart }); }
+        // With a token: only the page that has the token of this run. Always on: there is no secret to give to the
+        // page, so the header only has to be there. A browser sends such a header to another origin only after
+        // that origin allows it, and this server never does. The Origin of a request must be this server.
+        if (open) {
+          if (!req.headers['x-setup-token']) return send(403, { error: 'This address is for the setup page only.' });
+          if (req.headers.origin && !hosts.map((x) => `http://${x}`).includes(req.headers.origin)) return send(403, { error: 'Wrong origin.' });
+        } else if (req.headers['x-setup-token'] !== token) return send(403, { error: 'Wrong token. Open the link that `npm run setup` printed.' });
+        if (req.method === 'POST' && url.pathname === '/api/quit') { send(200, { ok: true }); return open ? undefined : onQuit(); }
         const route = routes[`${req.method} ${url.pathname}`];
         if (!route) return send(404, { error: 'Not found.' });
         let body = '';
@@ -381,7 +433,7 @@ export function createSetupApp({
     };
   }
 
-  return { token, routes, handler };
+  return { token, routes, handler, syncGrafana };
 }
 
 /** Starts the setup page and opens it in the browser. Resolves when the user closes it (the Close button or Ctrl+C). */
@@ -400,3 +452,30 @@ export function startSetupUi({ open = openUrl, log = console.log } = {}) {
     process.once('SIGINT', stop);
   });
 }
+
+/**
+ * The always-on setup page: `node scripts/setup-ui.mjs --serve` (the service `setup` of docker-compose.yml).
+ * It listens on SETUP_PORT. In a container it must listen on all addresses; docker-compose.yml publishes the port on
+ * 127.0.0.1 only. It also keeps the Grafana dashboard up to date: at the start, and when the dashboard file changes.
+ */
+export function serveSetupUi({ port = Number(process.env.SETUP_PORT || 5680), host = process.env.SETUP_HOST || '127.0.0.1', log = console.log } = {}) {
+  const app = createSetupApp({ mode: 'open' });
+  const server = http.createServer(app.handler());
+  server.listen(port, host, () => log(`The setup page: http://localhost:${port}`));
+  let last = '';
+  const sync = async () => {
+    const res = await app.syncGrafana().catch((e) => ({ ok: false, error: e.message }));
+    const line = res.ok ? (res.saved ? 'The Grafana dashboard is updated.' : '') : `The Grafana dashboard is not updated: ${res.error}`;
+    if (line && line !== last) log(line);
+    last = line;
+    return res.ok;
+  };
+  // Grafana starts after this server: try until it answers
+  const first = async () => { if (!(await sync())) setTimeout(first, 5000).unref(); };
+  first();
+  watchFile(DASHBOARD_FILE, { interval: 5000 }, () => sync());
+  for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => process.exit(0));
+  return server;
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv.includes('--serve')) serveSetupUi();

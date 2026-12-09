@@ -99,6 +99,9 @@ Grafana is the `grafana` service in `docker-compose.yml`. It shows the dashboard
 - The dashboard is generated: edit `scripts/grafana.mjs` and run `npm run grafana`. A test checks that the JSON is up
   to date and runs every query as `grafana_ro` against demo data. Other settings are constants in the same file
   (`ACTION_URL` and others).
+- Grafana does not load the dashboard from the file. The service `setup` puts it into Grafana through the HTTP API
+  (`scripts/grafana-sync.mjs`): at its start, when the file changes, and when the setup page opens. See *The layout of
+  the user* below.
 - The Crashlytics thresholds come from `config.json` (`crashlytics.crashFreeMin` and `anrMax`), through the snapshot
   (columns `crash_free_min` and `anr_max` of `grafana_crash_apps`). One threshold is used for the color of the
   numbers, the red line of the graphs and the alerts of the brief. For the Google Play bad-behavior limits, set
@@ -106,8 +109,8 @@ Grafana is the `grafana` service in `docker-compose.yml`. It shows the dashboard
 - The cards are [Business Text](https://grafana.com/grafana/plugins/marcusolsson-dynamictext-panel/) panels
   (version 6.1.0, installed from its GitHub release, because some networks block the Grafana catalog). The templates,
   CSS and scripts are in `grafana/cards`. Each template becomes one line, because it goes through Markdown.
-- The dashboard is the same for every setup: it has the cards of all panels. A panel that is off (not in
-  `page.panels`) has no data, and its cards say so.
+- The dashboard has the cards of all panels. A panel that is off (not in `page.panels`) has no data, and its cards
+  say so. The user can hide such cards.
 - The layout: the brief on the left, the cards on the right. There are no detail tables. The screen part is 24 grid
   rows high (`H` in `scripts/grafana.mjs`): the brief, and on the right the range chooser (1), the Crashlytics cards
   (7), pull requests and incidents (5), the Google Play *Release Rollout* card and the Sprint card side by side, half
@@ -133,14 +136,49 @@ Grafana is the `grafana` service in `docker-compose.yml`. It shows the dashboard
   in Grafana (see Google Play below). The brief shows the halted releases, the stalled and
   the other production rollouts. The release log is in the view `grafana_play_log` (no table on the dashboard).
 
+### The layout of the user
+
+The user can change the dashboard in Grafana: **Edit**, then drag a card, drag its corner or remove it, then **Save
+dashboard**. A removed card comes back from the versions of the dashboard in Grafana (**Settings → Versions**).
+
+- Grafana keeps the layout in its own database (the volume `grafana_data`). It is not in `config.json`.
+- A dashboard that comes from a file (provisioning) is replaced each time the file changes. So the layout would be lost
+  with each update of this repo. This is why the service `setup` saves the dashboard through the API instead.
+- `mergeDashboard` takes the cards from the generated JSON and their places from the dashboard in Grafana. A card that
+  the user removed stays away. A new card goes under the other cards. A layout that the user never changed follows
+  the new default layout.
+- Each card has a key (`mdk.key` in the JSON, from `card('<key>', …)` in `scripts/grafana.mjs`). The hidden variable
+  `mdk_layout` of the saved dashboard holds, for each key, the panel id and the default place at the last save, and a
+  hash of the generated JSON. Do not change the key of a card.
+- Without a change of the generated JSON, the sync saves nothing. So it does not disturb a user who
+  is editing in Grafana.
+- The sync logs in as `admin` with `GRAFANA_ADMIN_PASSWORD` from `.env`. If the user changed that password in
+  Grafana, the new one must be in `.env`.
+- Until the first sync, the start page of Grafana shows the file as it is
+  (`GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH`). After it, the start page is the saved dashboard.
+- `grafana/provisioning/dashboards/morning-deck.yml` reads an empty folder. Earlier versions loaded the dashboard from
+  the file, and Grafana does not let anybody save such a dashboard. With this provider, Grafana deletes that old
+  dashboard at its next start, and the sync creates the new one. `npm run setup` restarts Grafana when it is needed.
+
 ## Setup and deploy
 
 - `scripts/setup.mjs` starts the setup. The first steps run in the terminal, and only when they are necessary: n8n, the
   API key and the database. Then it starts the setup page.
-- The setup page is `scripts/setup-ui.mjs` (a server on `127.0.0.1` with a random port) and `scripts/setup-ui.html`. It
-  turns panels on and off, sets their order and settings, creates the n8n credentials and deploys. Each request needs
-  the token of that run, which is in the page link. Tokens and keys go from the form into an n8n credential: they are
-  not saved in a file and are never sent back to the page.
+- The setup page is `scripts/setup-ui.mjs` and `scripts/setup-ui.html`. It turns panels on and off, sets their
+  settings, creates the n8n credentials, deploys, and puts the dashboard into Grafana. Tokens and keys go
+  from the form into an n8n credential: they are not saved in a file and are never sent back to the page.
+- With Docker, the page is always on: the service `setup` of `docker-compose.yml` runs
+  `node scripts/setup-ui.mjs --serve` in a Node container, with this folder mounted. Its address is
+  `http://localhost:5680` (`SETUP_PORT`), published on `127.0.0.1` only. The **Setup** button of the brief opens it
+  (the hidden variable `setup_url`). `npm run setup` starts the service again, so it runs the current code.
+  - The always-on page has no token, because its address is fixed. Each `/api` request must have the header
+    `X-Setup-Token`, the `Host` must be this server, and an `Origin` must be this server. A browser does not let
+    another web page send such a request. A program on this computer can call the page, as it can call the n8n
+    webhooks.
+  - In the container, n8n and Grafana have other addresses than in the browser: `N8N_INTERNAL_URL` and
+    `GRAFANA_INTERNAL_URL` (set in `docker-compose.yml`).
+- Without Docker (an n8n of your own), the page runs in the terminal of `npm run setup`, on a random port. Each
+  request then needs the token of that run, which is in the page link.
 - The form of a panel comes from `panels/<name>/panel.json` → `setup`, with functions in `panels/<name>/setup.mjs`.
 - `npm run setup:cli` asks all questions in the terminal. It uses the default export of `panels/<name>/setup.mjs`.
 - `scripts/deploy.mjs` builds the workflow, writes it into `N8N_WORKFLOW_ID` and publishes it.

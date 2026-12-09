@@ -142,9 +142,9 @@ key does not work, or the database has no credential. If all is ready, the setup
 3. **Database.** The wizard starts Postgres, generates `POSTGRES_PASSWORD` if needed and creates the n8n credential.
    If your n8n does not run from `docker-compose.yml`, it asks for a Postgres that n8n can reach.
    Then it generates the Grafana passwords in `.env` and starts **Grafana**, which shows the dashboard.
-4. **The setup page** opens in your browser. It runs on this computer only (`127.0.0.1`), while `npm run setup` runs.
-   - **Panels.** The switch turns a panel on: the workflow then fetches its data. Drag a panel, or use the arrows, to
-     change the order of the fetch.
+4. **The setup page** opens in your browser at `http://localhost:5680`. It runs on this computer only (`127.0.0.1`)
+   and stays on: the **⚙ Setup** button of the dashboard opens it too.
+   - **Panels.** The switch turns a panel on: the workflow then fetches its data.
    - **Settings.** Use an existing n8n credential, or type a token to create one. Then fill in the fields and select
      **Save**. With a typed token, a button checks it and loads lists to select from (repos, queues).
      You can also paste an address from the service (a repo, a queue, a Crashlytics page, a Honeycomb query): **Fill in**
@@ -156,7 +156,15 @@ key does not work, or the database has no credential. If all is ready, the setup
      replaces the workflow, publishes it and fetches the data once. Then it shows the link to Grafana.
    - **Your dashboard** (at the top) has the Grafana address, the user `admin` and the buttons **Copy password** and
      **Show**. The password is `GRAFANA_ADMIN_PASSWORD` from `.env`. Grafana asks for it once and keeps you logged in.
-   - **Close**, or Ctrl+C in the terminal, stops the setup page.
+   - **Layout** (at the top) shows if the dashboard in Grafana is up to date.
+
+To move or resize a card, open the dashboard in Grafana and select **Edit** (top right). Drag a card by its title,
+or drag its lower right corner. To hide a card, remove it there (the menu of the card → **Remove**). Then select
+**Save dashboard**. Your layout stays when Morning Deck gets an update. To get a removed card back, open the
+dashboard settings in Grafana (**Edit → Settings → Versions**) and restore a version that has it.
+
+Without Docker (an n8n of your own), the setup page runs only while `npm run setup` runs, at an address that the
+terminal shows. **Close**, or Ctrl+C in the terminal, stops it.
 
 To change something later, run `npm run setup` again, or edit `config.json` and run `npm run deploy`.
 
@@ -205,6 +213,7 @@ panel with `npm run setup`, or set `page.panels` to the panels that you want (fo
 | `TZ`, `N8N_PORT`, `N8N_VERSION` | For `docker-compose.yml`: time zone, port and n8n image version. |
 | `GRAFANA_DB_PASSWORD` | The password of the read-only database role `grafana_ro`. The wizard generates it. |
 | `GRAFANA_ADMIN_PASSWORD` | The password of the Grafana user `admin`, used only at the first start. Change it later in Grafana. |
+| `SETUP_PORT` | The port of the setup page (default 5680). `SETUP_UID` and `SETUP_GID`: the owner of the files that the page writes; the wizard sets them on Linux. |
 | `GRAFANA_PORT`, `GRAFANA_VERSION` | The Grafana port (default 3000) and image version. |
 
 ## Setup without the wizard
@@ -255,6 +264,10 @@ Warning: the deploy replaces all nodes. Changes that you made in the n8n editor 
 | The wizard says Docker has no permission (Linux) | Run `sudo usermod -aG docker $USER`, sign out and sign in again. |
 | The wizard says n8n did not start in 3 minutes | Read the log lines that it shows, or run `docker compose logs n8n`. |
 | `npm run setup` says n8n does not accept the key | The key was deleted or has expired. Create a new one in **Settings → n8n API**. |
+| The setup page says "Cannot save provisioned dashboard", or to restart Grafana | Grafana runs since before an update and still has the dashboard that it loaded from a file. Run `npm run setup` (it restarts Grafana), or `docker compose restart grafana`. |
+| Grafana shows the dashboard, but **Edit** does not save, or the layout is the default again | The setup service did not put the dashboard into Grafana. The row **Layout** of the setup page shows the cause, and so does `docker compose logs setup`. Usually the password of `admin` was changed in Grafana: put the new one in `.env` as `GRAFANA_ADMIN_PASSWORD` and run `npm run setup`. |
+| The **⚙ Setup** button opens a page that does not load | The setup service does not run. Run `npm run setup`, or `docker compose up -d setup`. If the port 5680 is in use, set `SETUP_PORT` in `.env`. |
+| The setup page cannot save (`EACCES`) on Linux | The files belong to another user than the service. Set `SETUP_UID` and `SETUP_GID` in `.env` to the output of `id -u` and `id -g`, and run `npm run setup`. |
 | Grafana does not start | `grafana-init` failed. Run `docker compose logs grafana-init`. |
 | Grafana cards show "No data" after a change of `db/grafana.sql` | The views are old. Run `docker compose run --rm grafana-init`. |
 | A Grafana build button shows *Failed* | n8n does not run at `action_url`, or the workflow is not published. See `ACTION_URL` in `scripts/grafana.mjs`. |

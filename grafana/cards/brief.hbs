@@ -1,6 +1,6 @@
 <div class="mdk brief {{mode}}">
 <div class="brief-h">
-<div class="brief-top"><span class="muted">{{today}}</span><span class="refresh" title="Refresh the board">↻ Refresh</span></div>
+<div class="brief-top"><span class="muted">{{today}}</span><span class="brief-btns"><a class="setup" target="_blank" rel="noopener" title="Open the setup page: panels, their settings and the cards of this board">⚙ Setup</a><span class="refresh" title="Refresh the board">↻ Refresh</span></span></div>
 <div class="hello">{{greeting}}<br>{{things (lookup (first data) "total")}}</div>
 </div>
 {{#with (health data)}}
