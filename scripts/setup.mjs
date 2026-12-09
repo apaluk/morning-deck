@@ -25,6 +25,7 @@ import { ROOT, n8nEnv, n8nApi, writeDotEnv, readDotEnv, listCredentials, createC
 import { createPrompt } from './prompt.mjs';
 import { basicGet as http } from './http.mjs';
 import { ensureDocker, needsOwner, nodeProblem, openUrl, portFree, run } from './preflight.mjs';
+import { writeLiveDashboard } from './grafana.mjs';
 
 const CONFIG_FILE = join(ROOT, 'config.json');
 // The terminal questions start only when they are necessary: readline would keep the setup page from stopping.
@@ -171,6 +172,7 @@ async function main() {
   title('5. Workflow');
   if (previous) copyFileSync(CONFIG_FILE, CONFIG_FILE + '.bak');
   writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2) + '\n');
+  writeLiveDashboard(config);
   say(`Saved config.json${previous ? ' (the earlier version is config.json.bak)' : ''}.`);
 
   let workflowId = env.workflowId;
@@ -338,9 +340,10 @@ async function grafanaStep() {
   }
   ensurePasswords();
   say('Starting Grafana. The first start downloads the image and can take some minutes.');
+  writeLiveDashboard();
   // `setup`: the always-on setup page. It also puts the dashboard into Grafana (scripts/grafana-sync.mjs).
-  if (!run('docker', ['compose', 'up', '-d', 'grafana', 'setup'], { cwd: ROOT, stdio: 'inherit', timeout: 0 }).ok) {
-    throw new Error('`docker compose up -d grafana setup` failed. Read the message above. Then run `npm run setup` again.');
+  if (!run('docker', ['compose', 'up', '-d', '--build', 'grafana', 'setup'], { cwd: ROOT, stdio: 'inherit', timeout: 0 }).ok) {
+    throw new Error('`docker compose up -d --build grafana setup` failed. Read the message above. Then run `npm run setup` again.');
   }
   const port = readDotEnv().GRAFANA_PORT || '3000';
   say(`Grafana runs at http://localhost:${port}.\n${grafanaLogin()}`);

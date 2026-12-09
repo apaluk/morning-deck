@@ -189,7 +189,7 @@ hb.registerHelper('incCard', (rows) => {
   const unDue = unassigned.filter((i) => i.state === 'breached' || i.state === 'soon').length;
   return {
     mine: mine.length, groups, tip: groups.map((g) => g.n + ' ' + g.label).join(', ') || 'No incidents for you',
-    limit, calm: mine.length ? 'nothing near the time limit' : 'no incidents for you',
+    limit, calm: mine.length ? 'nothing near the time limit' : '',
     unassigned: unassigned.length, unDue, unTone: unassigned.length ? 'warn' : 'none',
     total: Number(first.total) || 0, queueUrl: first.queue_url || '',
   };
@@ -254,8 +254,6 @@ const share = (r) => {
   return PLAY_WORD[r.status] || text(r.status) || '–';
 };
 const pill = (r) => {
-  if (r.status === 'completed') return 'Live • 100% rollout';
-  if (r.status === 'inProgress' || r.status === 'halted') return PLAY_WORD[r.status] + (Number.isFinite(r.pct) ? ' • ' + pctText(r.pct) : '');
   return PLAY_WORD[r.status] || text(r.status) || 'Unknown';
 };
 const since = (ms) => {
@@ -339,14 +337,11 @@ hb.registerHelper('playHead', (rows) => {
 });
 
 // The health banner of the brief: the verdict of the query (computed over all items, also those the brief does not
-// show), the word, and the reason (the most urgent item, '+N more' when more items need attention).
+// show) as one word. No reason: the items under the banner are the reasons.
 hb.registerHelper('health', (rows) => {
   const r = rows && rows.length ? rows[0] : {};
   const tone = r.verdict === 'bad' || r.verdict === 'warn' ? r.verdict : 'good';
-  if (tone === 'good') return { tone, ok: true, word: 'Healthy', reason: 'All key metrics are within expected range' };
-  const n = num(r.attention);
-  const reason = text(r.reason) ? text(r.reason) + (Number.isFinite(n) && n > 1 ? ' · +' + (n - 1) + ' more' : '') : 'See the list below';
-  return { tone, ok: false, word: tone === 'bad' ? 'Needs attention' : 'Watch', reason };
+  return { tone, ok: tone === 'good', word: tone === 'bad' ? 'Needs attention' : tone === 'warn' ? 'Watch' : 'Healthy' };
 });
 
 // The panel view: Grafana shows one panel on the whole screen when the URL has viewPanel=panel-<id>.

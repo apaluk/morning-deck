@@ -20,7 +20,7 @@
 </div>
 <div class="spr-bar" title="Done, in progress and open story points"><span class="d" style="width:{{done_pct}}%"></span><span class="p" style="width:{{progress_pct}}%"></span></div>
 <div class="spr-foot">
-<span><b>{{num sp_planned}} SP</b> planned · <span class="good">{{num sp_done}} done{{#if done_pct}} ({{done_pct}}%){{/if}}</span> · <span class="info">{{num sp_in_progress}} in progress</span> · {{num sp_open}} open</span>
+<span><b>{{num sp_planned}} SP</b> planned{{#if done_pct}} · <span class="good">{{done_pct}}% done</span>{{/if}}</span>
 <span class="muted">{{#if unestimated}}{{unestimated}} without SP · {{/if}}{{#if truncated}}first 100 tickets only · {{/if}}{{agoText updated_ms}}</span>
 </div>
 {{/with}}

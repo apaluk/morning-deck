@@ -30,7 +30,7 @@ const add = (parent, tag, attrs, text) => {
   return e;
 };
 
-root.querySelectorAll('.mdk .chart').forEach((el) => {
+const draw = (el) => {
   if (!el.dataset.points) el.dataset.points = el.querySelector('.series')?.textContent || '[]';
   if (el.dataset.limit === undefined) el.dataset.limit = el.querySelector('.limit')?.textContent || '';
   let pts;
@@ -117,4 +117,20 @@ root.querySelectorAll('.mdk .chart').forEach((el) => {
   };
   svg.addEventListener('mousemove', show);
   svg.addEventListener('mouseleave', hide);
+};
+
+// The graph is drawn for the width of its box. When the box changes width (a resize of the window, the phone and
+// tablet layout, the edit mode of Grafana, the graphs going below each other), it is drawn again for the new width.
+root.querySelectorAll('.mdk .chart').forEach((el) => {
+  draw(el);
+  el.__mdkW = el.clientWidth;
+  if (typeof ResizeObserver === 'function' && !el.__mdkResize) {
+    el.__mdkResize = new ResizeObserver(() => {
+      const w = el.clientWidth;
+      if (!w || w === el.__mdkW) return;
+      el.__mdkW = w;
+      requestAnimationFrame(() => draw(el));
+    });
+    el.__mdkResize.observe(el);
+  }
 });

@@ -9,11 +9,9 @@ const track = root.querySelector('.mdk .rng-track');
 if (track) {
   const radios = [...track.querySelectorAll('[role="radio"]')];
   const pill = track.querySelector('.rng-pill');
-  const text = root.querySelector('.mdk .rng-text');
-  const NAME = { '24h': 'last 24 hours', '7d': 'last 7 days', '30d': 'last 30 days', '90d': 'last 90 days' };
   const values = radios.map((r) => r.dataset.value);
 
-  // Shows the choice: the pill moves to the segment (a CSS transition), the caption and the radio state change.
+  // Shows the choice: the pill moves to the segment (a CSS transition), and the radio state changes.
   const show = (value) => {
     const i = Math.max(0, values.indexOf(value));
     pill.style.transform = 'translateX(' + i * 100 + '%)';
@@ -21,7 +19,6 @@ if (track) {
       r.setAttribute('aria-checked', j === i ? 'true' : 'false');
       r.tabIndex = j === i ? 0 : -1;
     });
-    if (text) text.textContent = NAME[values[i]] || '';
     return i;
   };
   const apply = (value) => {
