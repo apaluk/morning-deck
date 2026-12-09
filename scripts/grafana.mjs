@@ -290,7 +290,7 @@ SELECT repo, list, title, url, author, is_draft, has_conflicts,
        round(extract(epoch FROM last_push_at) * 1000) AS push_ms, round(extract(epoch FROM created_at) * 1000) AS created_ms,
        round(extract(epoch FROM generated_at) * 1000) AS updated_ms
 FROM grafana_prs
-ORDER BY repo, list, CASE WHEN list = 'review' THEN created_at END NULLS LAST, last_push_at DESC NULLS LAST`, 'prs.hbs', { source: 'prs', title: 'Pull requests', empty: 'No open pull requests for you.', afterRender: readCard('pr-actions.js') }));
+ORDER BY repo_pos, list, CASE WHEN list = 'review' THEN created_at END NULLS LAST, last_push_at DESC NULLS LAST`, 'prs.hbs', { source: 'prs', title: 'Pull requests', empty: 'No open pull requests for you.', afterRender: readCard('pr-actions.js') }));
   // Pipelines: right of the PR card, as wide as the PR card. A ring shows the newest runs, with
   // the failure rate of the chosen range; a click opens the panel view with the run list and the filter chips
   // (grafana/cards/pipeline-filter.js draws the ring and runs the chips).
