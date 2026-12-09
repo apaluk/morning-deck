@@ -1210,6 +1210,189 @@
       },
       "onError": "continueRegularOutput",
       "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "%%message.cron%%"
+            }
+          ]
+        }
+      },
+      "id": "7a1c9e52-3d4f-4b6a-8c1d-5e2f7a9b0c31",
+      "name": "Message time",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        804
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "%%n8n.webhookPath%%/message",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "8b2dae63-4e5a-4c7b-9d2e-6f3a8b0c1d42",
+      "name": "Message webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        996
+      ],
+      "webhookId": "9c3ebf74-5f6b-4d8c-ae3f-7a4b9c1d2e53"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "@sql:brief",
+        "options": {}
+      },
+      "id": "ad4fc085-6a7c-4e9d-bf4a-8b5cad2e3f64",
+      "name": "Message items",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        288,
+        900
+      ],
+      "credentials": {
+        "postgres": "@credential:postgres"
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "@file:workflow/message.js"
+      },
+      "id": "be5ad196-7b8d-4fae-8a5b-9c6dbe3f4a75",
+      "name": "Build message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        512,
+        900
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "%%message.webhookUrl%%",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.message) }}",
+        "options": {}
+      },
+      "id": "cf6be2a7-8c9e-4abf-9b6c-ad7ecf4a5b86",
+      "name": "Send to Teams",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        736,
+        900
+      ],
+      "credentials": {
+        "httpQueryAuth": "@credential:teams"
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT coalesce(max(generated_at) < now() - interval '%%message.skipSyncMinutes%% minutes', true) AS stale FROM panel_state",
+        "options": {}
+      },
+      "id": "3b0a6c0e-51d7-4a0b-9c1c-7d1f5a2e9b01",
+      "name": "Message freshness",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        288,
+        1140
+      ],
+      "credentials": {
+        "postgres": "@credential:postgres"
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "8a1d3f52-6c4e-4b7a-a2d9-0e5f6b7c8d02",
+              "leftValue": "={{ $json.stale !== false }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "5c2e7d14-93ab-4f6e-8b3d-2a4c6e8f0b03",
+      "name": "Sync first?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        512,
+        1140
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "1f4b6d83-2e5a-4c9b-b7d1-3c5e7a9b1d04",
+              "leftValue": "={{ !$('Message time').isExecuted && !$('Message webhook').isExecuted }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "7e3f9a25-b4c6-4d8e-9f1a-4b6d8f0a2c05",
+      "name": "Fetch only?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        9440,
+        100
+      ]
     }
   ],
   "connections": {
@@ -1787,6 +1970,96 @@
           }
         ]
       ]
+    },
+    "Message time": {
+      "main": [
+        [
+          {
+            "node": "Message freshness",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message webhook": {
+      "main": [
+        [
+          {
+            "node": "Message freshness",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message items": {
+      "main": [
+        [
+          {
+            "node": "Build message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build message": {
+      "main": [
+        [
+          {
+            "node": "Send to Teams",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message freshness": {
+      "main": [
+        [
+          {
+            "node": "Sync first?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sync first?": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Message items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collect snapshots": {
+      "main": [
+        [
+          {
+            "node": "Fetch only?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch only?": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Message items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "settings": {
@@ -1905,6 +2178,15 @@
         "Store pipelines"
       ],
       "description": "Completed builds of the selected Azure DevOps pipelines (last 90 days), saved in Postgres"
+    },
+    {
+      "id": "d07cf3b8-9daf-4bc0-ac7d-be8fd05b6c97",
+      "name": "Morning message to Teams",
+      "nodeNames": [
+        "Message items",
+        "Build message",
+        "Send to Teams"
+      ]
     }
   ]
 }

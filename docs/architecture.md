@@ -68,6 +68,20 @@ Solid lines show the data, dotted lines the build buttons and the Grafana start.
 - The HTTP and Postgres nodes continue on errors. A broken credential shows as an error of that source only, in the
   view `grafana_errors` (the brief shows it as *No fresh data*).
 - Manual test runs in the n8n editor also write to the database.
+- The morning message (`message.enabled`) is a second, small chain in the same workflow: *Message time* (cron, Monday
+  to Friday at `message.time`) or *Message webhook* (`…/message`, the **Send a test message** button of the setup page) →
+  *Message items* (Postgres) → *Build message* (`workflow/message.js`) → *Send to Teams*. *Message items* runs the SQL
+  of the brief card (`@sql:brief` in the template is `messageSql()` of `scripts/grafana.mjs`, with the default range),
+  so the message and the dashboard show the same list. *Build message* returns nothing on a date in
+  `message.skipDates` or when no item is red or amber, and then *Send to Teams* does not run. It makes an Adaptive
+  Card. *Send to Teams* posts it to `message.webhookUrl`; the `sig` value of that address comes from the n8n credential
+  `credentials.teams` (Query Auth). When the message is off, the build removes these nodes.
+- With `message.syncFirst`, the message triggers go to *Message freshness* first (Postgres: is the newest snapshot older
+  than `message.skipSyncMinutes`?). *Sync first?* then starts the fetch at the first panel, or goes to *Message items* at
+  once when the data is fresh. After *Collect snapshots* comes *Fetch only?*: a run that a message trigger started goes
+  on to *Message items*. A run of the schedule or of the Refresh webhook ends there, on the first output, with the item
+  of *Collect snapshots*, so the answer of the Refresh webhook is the same as without the message.
+- `n8n.schedule` is a cron expression, or `manual`: then the build removes the schedule trigger *Every hour*.
 
 ## Storage
 

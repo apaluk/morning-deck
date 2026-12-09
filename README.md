@@ -19,6 +19,9 @@ n8n fetches the data every hour and saves it in Postgres. Grafana shows it at ht
 on the left, cards with small graphs on the right, light or dark with the Grafana theme. Log in as `admin`: the
 setup page (`npm run setup`) copies or shows the password, which is `GRAFANA_ADMIN_PASSWORD` in `.env`.
 
+Optional: a **morning message** in Microsoft Teams. Monday to Friday at the time you choose, a chat gets the list of
+the brief (what needs you, most urgent first). See [docs/setup.md](docs/setup.md#morning-message-microsoft-teams).
+
 See [docs/architecture.md](docs/architecture.md) for how it works.
 
 ## Quick start

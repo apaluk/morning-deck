@@ -9,9 +9,12 @@
 //   replaced with db/schema.sql.
 // - Credentials are written as "@credential:<key>" and resolved from config.credentials (a name, or { name, id }).
 // - Only the panels in config.page.panels are kept. Grafana (grafana/) shows the data that they save in Postgres.
+// - The morning message (the nodes MESSAGE_NODES) is kept only when config.message.enabled. "@sql:brief" is the brief
+//   query of the dashboard, and %%message.cron%% comes from message.time (Monday to Friday).
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { messageSql } from './grafana.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const arg = (name, fallback) => {
@@ -32,8 +35,31 @@ const enabledPanels = (config) => {
   return panels;
 };
 
+/** The nodes of the morning message to Teams (workflow/message.js). They are not a panel: they have their own triggers. */
+export const MESSAGE_NODES = ['Message time', 'Message webhook', 'Message items', 'Build message', 'Send to Teams'];
+/**
+ * The nodes of "sync before the message" (message.syncFirst). Message freshness asks the database if the newest
+ * snapshot is older than message.skipSyncMinutes. Sync first? then starts the fetch of the panels, or goes to the
+ * message at once. Fetch only? is after the fetch: it goes on to the message when a message trigger started the run.
+ * Its first output (a run of the schedule or of the Refresh webhook) has no connection and passes the item of Collect
+ * snapshots, so the answer of the Refresh webhook stays the same.
+ */
+export const SYNC_NODES = ['Message freshness', 'Sync first?', 'Fetch only?'];
+/** n8n.schedule with this value: no automatic fetch, only the Refresh button (and the sync before the message). */
+export const MANUAL = 'manual';
+/** "08:00" → the cron expression of Monday to Friday at that time, in the time zone of n8n. */
+export function messageCron(time) {
+  const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(time ?? '');
+  if (!m) throw new Error(`message.time must be a time like 08:00, not "${time}"`);
+  return `${Number(m[2])} ${Number(m[1])} * * 1-5`;
+}
+
 /** Returns the n8n workflow object for the given config. */
-export function buildWorkflow(config) {
+export function buildWorkflow(input) {
+  // message.cron is made here, so config.json has only the time
+  const minutes = Number(input.message?.skipSyncMinutes ?? 0);
+  if (!Number.isInteger(minutes) || minutes < 0) throw new Error(`message.skipSyncMinutes must be a number of minutes, not "${input.message?.skipSyncMinutes}"`);
+  const config = input.message?.enabled ? { ...input, message: { ...input.message, cron: messageCron(input.message.time), skipSyncMinutes: minutes } } : input;
   const { credentials, ...publicConfig } = config;
   const configJson = JSON.stringify(publicConfig, null, 2);
   const lookup = (path) => {
@@ -49,6 +75,7 @@ export function buildWorkflow(config) {
         if (code.includes('__SCHEMA__')) code = code.replace('__SCHEMA__', () => read('db/schema.sql').trim());
         return code;
       }
+      if (value === '@sql:brief') return messageSql();
       if (value.startsWith('@credential:')) {
         // credentials.<key> is a name, or { name, id } to bind to an existing n8n credential
         const cred = config.credentials?.[value.slice('@credential:'.length)];
@@ -61,25 +88,32 @@ export function buildWorkflow(config) {
     if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, fill(v)]));
     return value;
   };
-  return fill(selectPanels(JSON.parse(read('workflow/template.json')), enabledPanels(config)));
+  return fill(selectPanels(JSON.parse(read('workflow/template.json')), enabledPanels(config), { message: !!config.message?.enabled, sync: !!config.message?.syncFirst, manual: config.n8n?.schedule === MANUAL }));
 }
 
 // Keeps the nodes of the enabled panels and chains them: triggers → panel 1 → panel 2 → … → Load snapshots (→ Collect snapshots).
 // Nodes that are in no panel.json (triggers, Load snapshots, Collect snapshots) are always kept.
 const TRIGGERS = ['Every hour', 'Refresh webhook'];
 const COLLECT = 'Load snapshots';
-function selectPanels(template, panels) {
-  const dropped = new Set(Object.entries(PANELS).filter(([p]) => !panels.includes(p)).flatMap(([, m]) => m.nodes));
+function selectPanels(template, panels, { message, sync, manual }) {
+  sync &&= message;
+  const dropped = new Set([...Object.entries(PANELS).filter(([p]) => !panels.includes(p)).flatMap(([, m]) => m.nodes),
+    ...(message ? [] : MESSAGE_NODES), ...(sync ? [] : SYNC_NODES), ...(manual ? ['Every hour'] : [])]);
   const keep = (name) => !dropped.has(name);
   const link = (node) => ({ node, type: 'main', index: 0 });
   const connections = {};
   for (const [src, outs] of Object.entries(template.connections)) {
     if (!keep(src)) continue;
-    connections[src] = { ...outs, main: outs.main.map((list) => list.filter((c) => keep(c.node))) };
+    const main = outs.main.map((list) => list.filter((c) => keep(c.node)));
+    // a node whose only targets were removed has no connection (Collect snapshots without the sync before the message)
+    if (main.some((list) => list.length) || !outs.main.some((list) => list.length)) connections[src] = { ...outs, main };
   }
-  let from = TRIGGERS;
+  // without the sync, the message triggers go to the message at once
+  if (message && !sync) for (const src of ['Message time', 'Message webhook']) connections[src] = { main: [[link('Message items')]] };
+  // the second output of Sync first? (the data is fresh) stays as it is in the template
+  let from = [...TRIGGERS.filter(keep), ...(sync ? ['Sync first?'] : [])];
   for (const p of [...panels.map((p) => PANELS[p]), { entry: COLLECT }]) {
-    for (const src of from) connections[src] = { main: [[link(p.entry)]] };
+    for (const src of from) connections[src] = { main: [[link(p.entry)], ...(src === 'Sync first?' ? connections[src].main.slice(1) : [])] };
     from = [p.exit];
   }
   const groups = (template.nodeGroups ?? [])
