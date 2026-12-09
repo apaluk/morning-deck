@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Builds the Grafana dashboard grafana/dashboards/morning-deck.json.
+// Builds the Grafana dashboard grafana/dashboards/morning-deck.json (all panels, in git) and grafana/live/morning-deck.json
+// (only the panels of config.json that are on: the board Grafana shows).
 //
 //   npm run grafana
 //
@@ -12,8 +13,8 @@
 // The range chooser (grafana/cards/range.hbs) sets the hidden variable `range`. The Crashlytics graphs show that
 // range: hourly points up to 7 days, daily points for 30 and 90 days (see rangeSeries).
 // Crashlytics thresholds: from config.json through the snapshot (see cfMin and anrMax below).
-import { readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ROOT } from './n8n.mjs';
 
@@ -59,6 +60,8 @@ const readCard = (file) => readFileSync(join(CARDS, file), 'utf8').replace(/\r\n
 // Templates go through Markdown: no indentation, no blank lines, or Markdown makes code blocks and paragraphs.
 const squash = (text) => text.split('\n').map((l) => l.trim()).filter(Boolean).join('');
 const BT = 'marcusolsson-dynamictext-panel';
+// The kind of a card: the class after `mdk` in its template (prs, cc, sla…)
+const kindOf = (file) => /class="mdk (\w+)/.exec(readCard(file))?.[1] ?? '';
 
 // The cards have no Grafana title. Each card has its own title bar (class ttl-bar, the same on every card): the title
 // on the left and the links on the right. A template can use __PANEL__: the id of its own panel (for the link that
@@ -66,8 +69,10 @@ const BT = 'marcusolsson-dynamictext-panel';
 // (no rows) shows emptyTitle, a title without Handlebars.
 // key: for the layout of the user (scripts/grafana-sync.mjs). Do not change the key of a card: the place that a user
 // gave it is saved under that key.
+// source: the panel of config.page.panels that fills the card (a list: any of them); the brief has none and always shows.
+// `name` keeps the plain title for the tests (not in the JSON).
 const titleBar = (title) => (title ? `<div class="ttl-bar"><span class="ttl one">${title}</span></div>` : '');
-function card(key, pos, sql, file, { title = '', emptyTitle = title, empty = 'Nothing here.', emptyFile, transparent = false, afterRender = '' } = {}) {
+function card(key, pos, sql, file, { title = '', emptyTitle = title, empty = 'Nothing here.', emptyFile, transparent = false, afterRender = '', source } = {}) {
   const p = panel(BT, '', pos, {
     mdk: { key },
     transparent,
@@ -75,16 +80,20 @@ function card(key, pos, sql, file, { title = '', emptyTitle = title, empty = 'No
     fieldConfig: { defaults: {}, overrides: [] },
     options: {
       renderMode: 'allRows',
+      // the empty card keeps the class of its card (layout.js finds the PR card by it), with `empty`: no card styles
       content: squash(readCard(file)),
-      defaultContent: emptyFile ? squash(readCard(emptyFile)) : `<div class="mdk blank {{mode}}">${titleBar(emptyTitle)}<div class="muted">${empty}</div></div>`,
+      defaultContent: emptyFile ? squash(readCard(emptyFile)) : `<div class="mdk blank empty ${kindOf(file)} {{mode}}">${titleBar(emptyTitle)}<div class="muted">${empty}</div></div>`,
       helpers: readCard('helpers.js'),
       styles: readCard('cards.css'),
-      afterRender, externalStyles: [], contentPartials: [], editors: [],
+      // layout.js first: the phone and tablet layout (heights that fit the cards, two columns on a tablet)
+      afterRender: readCard('layout.js') + (afterRender ? '\n' + afterRender : ''), externalStyles: [], contentPartials: [], editors: [],
       editor: { format: 'auto', language: 'html' }, wrap: false, status: '',
     },
   });
   p.options.content = p.options.content.replaceAll('__PANEL__', String(p.id)).replaceAll('__TITLE__', title);
   p.options.defaultContent = p.options.defaultContent.replaceAll('__TITLE__', emptyTitle);
+  if (source) Object.defineProperty(p, 'source', { value: [source].flat(), enumerable: false });
+  Object.defineProperty(p, 'name', { value: emptyTitle, enumerable: false });
   return p;
 }
 
@@ -100,7 +109,8 @@ const wholeDays = (col) => `floor(extract(epoch FROM now() - ${col}) / 86400)::i
 const dayCount = (n) => `${n} || CASE WHEN ${n} = 1 THEN ' day' ELSE ' days' END`;
 const daysAgo = (col) => `CASE WHEN now() - ${col} < interval '1 day' THEN 'today' WHEN now() - ${col} < interval '2 days' THEN '1 day' ELSE extract(day FROM now() - ${col})::int || ' days' END`;
 
-export function buildDashboard() {
+// enabled: the panels that are on (config.page.panels). Without it, all panels (the reference board in git).
+export function buildDashboard({ enabled } = {}) {
   nextId = 1;
   const panels = [];
 
@@ -144,7 +154,8 @@ WITH latest AS (
   SELECT 1, '✕', 'Build failed: ' || title, repo || ' · ' || COALESCE(failed_step, 'see the build'), COALESCE(build_url, url), 'bad', 0
   FROM grafana_prs WHERE list = 'mine' AND build_state = 'failed' AND NOT is_draft
   UNION ALL
-  SELECT 1, '?', 'No fresh data: ' || panel, COALESCE(source, '') || ' · ' || left(message, 90), NULL, 'bad', 0 FROM grafana_errors
+  SELECT 1, '?', 'No fresh data: ' || panel, CASE WHEN count(*) > 1 THEN count(*) || ' errors · ' ELSE '' END || min(COALESCE(source, '') || ' · ' || left(message, 90)), NULL, 'bad', 0
+  FROM grafana_errors GROUP BY panel
   UNION ALL
   SELECT 1, '?', 'No data yet', 'The n8n workflow has not saved any data. Run it once.', NULL, 'bad', 0
   WHERE NOT EXISTS (SELECT 1 FROM grafana_updates)
@@ -171,11 +182,11 @@ WITH latest AS (
          CASE WHEN failed::numeric / (ok + failed) >= fail_bad THEN 'bad' ELSE 'warn' END, -round(failed * 1000.0 / (ok + failed))
   FROM pipes WHERE failed >= 1 AND failed::numeric / (ok + failed) >= fail_warn
   UNION ALL
-  SELECT 1, '⏸', 'Rollout halted: ' || concat_ws(' ', app, track, version_name),
+  SELECT 1, '‖', 'Rollout halted: ' || concat_ws(' ', app, track, version_name),
          concat_ws(' · ', rollout_pct || '%', CASE WHEN NOT status_baseline AND now() - status_since >= interval '1 day' THEN 'halted for ' || ${dayCount(wholeDays('status_since'))} END, 'Google Play'), console_url, 'bad', 0
   FROM grafana_play_releases WHERE status = 'halted'
   UNION ALL
-  SELECT 2, '⏳', 'Rollout stalled: ' || concat_ws(' ', app, rollout_version) || COALESCE(' at ' || rollout_pct || '%', ''),
+  SELECT 2, '⧗', 'Rollout stalled: ' || concat_ws(' ', app, rollout_version) || COALESCE(' at ' || rollout_pct || '%', ''),
          concat_ws(' · ', CASE WHEN rollout_baseline THEN 'At least ' ELSE '' END || ${dayCount('rollout_days')} || COALESCE(' at ' || rollout_pct || '%', ''), 'Google Play'), console_url, 'warn', 0
   FROM grafana_play_process WHERE stalled
   UNION ALL
@@ -205,14 +216,14 @@ WITH latest AS (
          'Nobody owns them yet', NULL, 'info', 0
   FROM grafana_incidents WHERE bucket = 'unassigned' HAVING count(*) > 0
 )
-SELECT icon, title, sub, url, tone, count(*) OVER () AS total, CASE WHEN bool_or(tone = 'bad') OVER () THEN 'bad' WHEN bool_or(tone = 'warn') OVER () THEN 'warn' ELSE 'good' END AS verdict, CASE WHEN bool_or(tone IN ('bad', 'warn')) OVER () THEN first_value(title) OVER (ORDER BY CASE tone WHEN 'bad' THEN 0 WHEN 'warn' THEN 1 ELSE 2 END, sev, ord, title) END AS reason, count(*) FILTER (WHERE tone IN ('bad', 'warn')) OVER () AS attention FROM items ORDER BY sev, ord, title LIMIT ${BRIEF_MAX}`, 'brief.hbs', { emptyFile: 'brief-empty.hbs', transparent: true, afterRender: readCard('refresh.js') }));
+SELECT icon, title, sub, url, tone, count(*) OVER () AS total, CASE WHEN bool_or(tone = 'bad') OVER () THEN 'bad' WHEN bool_or(tone = 'warn') OVER () THEN 'warn' ELSE 'good' END AS verdict FROM items ORDER BY sev, ord, title LIMIT ${BRIEF_MAX}`, 'brief.hbs', { emptyFile: 'brief-empty.hbs', transparent: true, afterRender: readCard('refresh.js') }));
 
   let y = 0;
 
   // ---- The range chooser: a segmented control above the Crashlytics cards -----------------------------------
   // It reads the current value of the hidden variable `range` and sets it again on a click (grafana/cards/range.js).
   // 1 grid row (28 px inside): the bar is 27 px high, and the card has no padding (cards.css).
-  panels.push(card('range', [L, y, 24 - L, 1], "SELECT '${range}' AS range", 'range.hbs', { transparent: true, afterRender: readCard('range.js') }));
+  panels.push(card('range', [L, y, 24 - L, 1], "SELECT '${range}' AS range", 'range.hbs', { source: ['crashlytics', 'pipelines'], transparent: true, afterRender: readCard('range.js') }));
   y += 1;
 
   // ---- Crashlytics: all versions and the latest release, side by side ---------------------------------------
@@ -231,8 +242,8 @@ SELECT icon, title, sub, url, tone, count(*) OVER () AS total, CASE WHEN bool_or
   const rangeSeries = (scope, col) => `(SELECT COALESCE(json_agg(json_build_array(round(extract(epoch FROM h.t) * 1000), h.${col}) ORDER BY h.t), '[]')
          FROM grafana_crash_history h WHERE h.app = a.app AND h.scope = '${scope}' AND h.${col} IS NOT NULL
            AND h.t > now() - interval '\${range}' AND h.granularity = ${stepOf(scope === 'release' ? young : '')})`;
-  // The subtitle of the graphs, for example "last 30 days, daily"
-  const rangeText = (scope) => `CASE '\${range}' ${RANGES.map(([v, t]) => `WHEN '${v}' THEN '${t.toLowerCase()}'`).join(' ')} END || ', ' || CASE WHEN ${scope === 'release'
+  // The step of the graphs in their caption: 'hourly' or 'daily' (the range is on the range chooser)
+  const rangeText = (scope) => `CASE WHEN ${scope === 'release'
     ? `${shortRange} OR (${longRange} AND EXISTS (SELECT 1 FROM grafana_crash_history y WHERE y.app = a.app AND y.scope = 'release' AND y.young))` : shortRange} THEN 'hourly' ELSE 'daily' END`;
   // The card numbers: the totals of the chosen range (distinct users in the whole range, not a sum of the points)
   const totalsJoin = (scope) => `LEFT JOIN grafana_crash_totals t ON t.app = a.app AND t.scope = '${scope}' AND t.range = '\${range}'`;
@@ -249,7 +260,7 @@ SELECT a.app, (SELECT count(*) FROM grafana_crash_apps) > 1 AS many,
        ${tone('t.anr_rate', `t.anr_rate <= ${anrMax('a')}`)} AS anr_tone,
        ${rangeSeries('all', 'crash_free_users')} AS users_series, ${rangeSeries('all', 'anr_rate')} AS anr_series, ${limits}, ${rangeText('all')} AS range_text,
        ${consoleLink(false)}
-FROM grafana_crash_apps a ${totalsJoin('all')} ORDER BY a.app`, 'crash-card.hbs', { title: 'Crashlytics · All versions', empty: 'No Crashlytics data yet.', afterRender: charts }),
+FROM grafana_crash_apps a ${totalsJoin('all')} ORDER BY a.app`, 'crash-card.hbs', { source: 'crashlytics', title: 'Crashlytics · All versions', empty: 'No Crashlytics data yet.', afterRender: charts }),
     card('crash-release', [L + half, y, half, 7], `
 SELECT a.app, (SELECT count(*) FROM grafana_crash_apps) > 1 AS many,
        regexp_replace(a.version, '-[0-9a-f]{6,}$', '') AS version,
@@ -259,7 +270,7 @@ SELECT a.app, (SELECT count(*) FROM grafana_crash_apps) > 1 AS many,
        ${tone('t.anr_rate', `t.anr_rate <= ${anrMax('a')}`)} AS anr_tone,
        ${rangeSeries('release', 'crash_free_users')} AS users_series, ${rangeSeries('release', 'anr_rate')} AS anr_series, ${limits}, ${rangeText('release')} AS range_text,
        ${consoleLink(true)}
-FROM grafana_crash_apps a ${totalsJoin('release')} WHERE a.version IS NOT NULL ORDER BY a.app`, 'crash-card.hbs', { title: 'Crashlytics · Release {{version}}', emptyTitle: 'Crashlytics · Latest release', empty: 'No release data yet.', afterRender: charts }),
+FROM grafana_crash_apps a ${totalsJoin('release')} WHERE a.version IS NOT NULL ORDER BY a.app`, 'crash-card.hbs', { source: 'crashlytics', title: 'Crashlytics · Release {{version}}', emptyTitle: 'Crashlytics · Latest release', empty: 'No release data yet.', afterRender: charts }),
   );
   y += 7;
 
@@ -279,7 +290,7 @@ SELECT repo, list, title, url, author, is_draft, has_conflicts,
        round(extract(epoch FROM last_push_at) * 1000) AS push_ms, round(extract(epoch FROM created_at) * 1000) AS created_ms,
        round(extract(epoch FROM generated_at) * 1000) AS updated_ms
 FROM grafana_prs
-ORDER BY repo, list, CASE WHEN list = 'review' THEN created_at END NULLS LAST, last_push_at DESC NULLS LAST`, 'prs.hbs', { title: 'Pull requests', empty: 'No open pull requests for you.', afterRender: readCard('pr-actions.js') }));
+ORDER BY repo, list, CASE WHEN list = 'review' THEN created_at END NULLS LAST, last_push_at DESC NULLS LAST`, 'prs.hbs', { source: 'prs', title: 'Pull requests', empty: 'No open pull requests for you.', afterRender: readCard('pr-actions.js') }));
   // Pipelines: right of the PR card, as wide as the PR card. A ring shows the newest runs, with
   // the failure rate of the chosen range; a click opens the panel view with the run list and the filter chips
   // (grafana/cards/pipeline-filter.js draws the ring and runs the chips).
@@ -291,7 +302,7 @@ SELECT p.pipeline, p.url, p.project_url, p.org, p.project, p.fail_warn, p.fail_b
        round(extract(epoch FROM r.finished_at) * 1000) AS finished_ms, round(extract(epoch FROM p.generated_at) * 1000) AS updated_ms
 FROM grafana_pipelines p
 LEFT JOIN grafana_pipeline_runs r ON r.pipeline_id = p.pipeline_id AND r.pipeline = p.pipeline AND r.finished_at > now() - interval '\${range}'
-ORDER BY r.finished_at DESC NULLS LAST, p.pipeline`, 'pipelines.hbs', { title: PIPELINES_TITLE, emptyTitle: 'Pipelines', empty: 'No pipelines selected yet.', afterRender: readCard('pipeline-filter.js') }));
+ORDER BY r.finished_at DESC NULLS LAST, p.pipeline`, 'pipelines.hbs', { source: 'pipelines', title: PIPELINES_TITLE, emptyTitle: 'Pipelines', empty: 'No pipelines selected yet.', afterRender: readCard('pipeline-filter.js') }));
   // Incidents: my count with a bar by status and the time limit rows (breached, due in less than 24 h), and a tile
   // with the unassigned incidents and the total of all teams (grafana/cards/helpers.js, incCard). A click on the card
   // opens the panel view with my incidents and the unassigned ones (incLists). The queue is the base of the query, so
@@ -305,7 +316,7 @@ SELECT i.bucket, i.key, i.title, i.url, i.status, i.status_category, i.priority,
        q.queue, q.queue_url, q.total, q.others, q.truncated,
        round(extract(epoch FROM q.generated_at) * 1000) AS updated_ms
 FROM grafana_incident_queue q LEFT JOIN grafana_incidents i ON true
-ORDER BY CASE i.sla_state WHEN 'breached' THEN 0 WHEN 'due soon' THEN 1 WHEN 'ok' THEN 2 WHEN 'paused' THEN 3 ELSE 4 END, i.sla_remaining_ms NULLS LAST`, 'sla.hbs', { title: 'Incidents', emptyFile: 'sla-empty.hbs', afterRender: readCard('inc-actions.js') }));
+ORDER BY CASE i.sla_state WHEN 'breached' THEN 0 WHEN 'due soon' THEN 1 WHEN 'ok' THEN 2 WHEN 'paused' THEN 3 ELSE 4 END, i.sla_remaining_ms NULLS LAST`, 'sla.hbs', { source: 'incidents', title: 'Incidents', emptyFile: 'sla-empty.hbs', afterRender: readCard('inc-actions.js') }));
   y += 5;
 
   // ---- Google Play: Release Rollout (left half) and Sprint (right half), under pull requests and incidents -----
@@ -329,7 +340,7 @@ FROM (SELECT app, track, version_name, version_codes, version_code, status, roll
       SELECT COALESCE(source, 'Google Play'), NULL, NULL, NULL, NULL, 'error', NULL, NULL, NULL, NULL, message, 1, row_number() OVER ()
       FROM grafana_errors WHERE panel = 'Google Play') r
 ORDER BY app, CASE track WHEN 'internal' THEN 0 WHEN 'alpha' THEN 1 WHEN 'closed' THEN 1 WHEN 'beta' THEN 2 WHEN 'open' THEN 2 WHEN 'production' THEN 3 ELSE 4 END, track, kind, n`;
-  panels.push(card('play', [L, y, half, PLAY_SPRINT_H], playSql, 'play-card.hbs', { title: 'Release Rollout – Google Play', emptyFile: 'play-empty.hbs' }));
+  panels.push(card('play', [L, y, half, PLAY_SPRINT_H], playSql, 'play-card.hbs', { source: 'googleplay', title: 'Release Rollout – Google Play', emptyFile: 'play-empty.hbs' }));
 
   // ---- Sprint: the tickets of the current sprint by stage, and the story points. The chips set the variable `platform`
   // (a platform, or 'mine').
@@ -344,7 +355,7 @@ SELECT s.platform, s.tickets, s.unestimated, s.sprint, s.sprint_url,
        CASE WHEN s.truncated THEN 'yes' END AS truncated,
        ${PLATFORMS.map(([v]) => `(SELECT tickets FROM grafana_sprint_summary WHERE platform = '${v}') AS ${v}_tickets`).join(', ')},
        round(extract(epoch FROM s.generated_at) * 1000) AS updated_ms
-FROM grafana_sprint_summary s WHERE s.platform = '\${platform}'`, 'sprint.hbs', { title: 'Sprint · {{sprint}}', emptyTitle: 'Sprint', empty: 'No sprint data yet.', afterRender: readCard('sprint.js') }));
+FROM grafana_sprint_summary s WHERE s.platform = '\${platform}'`, 'sprint.hbs', { source: 'sprint', title: 'Sprint · {{sprint}}', emptyTitle: 'Sprint', empty: 'No sprint data yet.', afterRender: readCard('sprint.js') }));
   y += PLAY_SPRINT_H;
 
   // ---- Honeycomb: SLOs and queries, side by side -------------------------------------------------------------
@@ -361,14 +372,15 @@ SELECT name, url, target, compliance, environment,
        count(*) OVER () AS total,
        count(*) FILTER (WHERE state = 'triggered') OVER () AS triggered,
        count(*) FILTER (WHERE budget_remaining < 0) OVER () AS over
-FROM grafana_honeycomb_slos ORDER BY rank`, 'hc-slos.hbs', { title: 'Honeycomb · SLOs', empty: hcEmpty }));
+FROM grafana_honeycomb_slos ORDER BY rank`, 'hc-slos.hbs', { source: 'honeycomb', title: 'Honeycomb · SLOs', empty: hcEmpty }));
   panels.push(card('hc-queries', [L + half, y, half, 5], `
 SELECT q.label, q.url, q.time_window, q.total, q.error,
        CASE WHEN q.total > 0 THEN 'warn' ELSE 'good' END AS tone,
        (SELECT COALESCE(json_agg(json_build_object('key', r.key, 'short', COALESCE(NULLIF(regexp_replace(r.key, '^https?://[^/]+', ''), ''), r.key), 'value', r.value) ORDER BY r.rank), '[]')
           FROM grafana_honeycomb_rows r WHERE r.query_rank = q.rank AND r.rank <= 3) AS top
-FROM grafana_honeycomb_queries q ORDER BY q.rank`, 'hc-queries.hbs', { title: 'Honeycomb · queries', empty: hcEmpty }));
+FROM grafana_honeycomb_queries q ORDER BY q.rank`, 'hc-queries.hbs', { source: 'honeycomb', title: 'Honeycomb · queries', empty: hcEmpty }));
   y += 5;
+  if (enabled) pack(panels, enabled, L);
 
   return {
     uid: 'morning-deck',
@@ -414,9 +426,58 @@ FROM grafana_honeycomb_queries q ORDER BY q.rank`, 'hc-queries.hbs', { title: 'H
   };
 }
 
-export const dashboardJson = () => JSON.stringify(buildDashboard(), null, 2) + '\n';
+export const dashboardJson = (opts) => JSON.stringify(buildDashboard(opts), null, 2) + '\n';
+
+// Leaves out the cards of the panels that are off and closes the gaps: in each line of the right side, the cards
+// that stay share its width (in the ratio of their widths); empty lines go away and the lines below move up. The brief
+// is as high as the right side. The panel ids do not change (the panel views link to them).
+export function pack(panels, enabled, L) {
+  const on = new Set(enabled);
+  const keep = panels.filter((p) => !p.source || p.source.some((s) => on.has(s)));
+  panels.splice(0, panels.length, ...keep);
+  const right = keep.filter((p) => p.gridPos.x >= L);
+  const lines = [...new Set(right.map((p) => p.gridPos.y))].sort((a, b) => a - b);
+  const width = 24 - L;
+  let y = 0;
+  for (const line of lines) {
+    const row = right.filter((p) => p.gridPos.y === line).sort((a, b) => a.gridPos.x - b.gridPos.x);
+    const sum = row.reduce((n, p) => n + p.gridPos.w, 0);
+    const h = Math.max(...row.map((p) => p.gridPos.h));
+    let x = L;
+    row.forEach((p, i) => {
+      const w = i === row.length - 1 ? L + width - x : Math.round((p.gridPos.w * width) / sum);
+      p.gridPos = { x, y, w, h };
+      x += w;
+    });
+    y += h;
+  }
+  // the caption of the range chooser names only the cards that are on
+  const only = ['crashlytics', 'pipelines'].filter((s) => on.has(s));
+  for (const p of keep) {
+    if (only.length === 1 && p.options?.content?.includes('mdk rng')) {
+      p.options.content = p.options.content.replace('for Crashlytics and pipelines', only[0] === 'crashlytics' ? 'for Crashlytics' : 'for the pipelines');
+    }
+  }
+  const brief = keep.find((p) => p.gridPos.x === 0);
+  if (brief) brief.gridPos = { ...brief.gridPos, y: 0, w: right.length ? L : 24, h: Math.max(y, 8) };
+  return panels;
+}
+
+// The board that Grafana shows (docker-compose.yml mounts grafana/live): only the panels of config.json that are on.
+// Without config.json, all panels. Git does not track it: it holds no data, but it follows your settings.
+export const LIVE_FILE = join(ROOT, 'grafana', 'live', 'morning-deck.json');
+export function writeLiveDashboard(config = readConfigFile()) {
+  mkdirSync(dirname(LIVE_FILE), { recursive: true });
+  writeFileSync(LIVE_FILE, dashboardJson(config?.page?.panels ? { enabled: config.page.panels } : {}));
+  return LIVE_FILE;
+}
+const readConfigFile = () => {
+  const file = join(ROOT, 'config.json');
+  return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null;
+};
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   writeFileSync(DASHBOARD_FILE, dashboardJson());
   console.log(`Wrote ${DASHBOARD_FILE}`);
+  console.log(`Wrote ${writeLiveDashboard()} (the panels of config.json)`);
 }

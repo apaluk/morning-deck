@@ -46,7 +46,7 @@ Your layout stays when Morning Deck gets an update.
 npm test          # all tests, with fixture data
 npm run build     # dist/morning-deck.workflow.json
 npm run deploy    # build, write into your n8n workflow and publish (-- --dry for a summary)
-npm run grafana   # build the Grafana dashboard JSON from scripts/grafana.mjs
+npm run grafana   # build the Grafana dashboard JSON from scripts/grafana.mjs (and the live board of your panels)
 ```
 
 To change a rule (for example, what counts as "ready to merge"), edit the source in `panels/`, add a test, and run
@@ -60,7 +60,8 @@ workflow/              template.json (n8n nodes, with %%config%% and @file: plac
                        (the answer of the refresh webhook)
 panels/<name>/         one folder per panel: panel.json (nodes and setup fields), setup.mjs, Code node sources, store.sql
 db/                    schema.sql (tables), grafana.sql (read-only role and views)
-grafana/               provisioning (the data source), the built dashboard and cards/ (templates, styles, scripts)
+grafana/               provisioning (the data source), the built dashboard, cards/ (templates, styles, scripts; layout.js:
+                       the phone and tablet layout) and the Dockerfile with theme/patch.mjs (the app colours in the Grafana interface)
 scripts/               setup wizard, build, deploy, grafana
 test/                  node:test tests and fixtures (made-up data only)
 ```

@@ -11,7 +11,9 @@ Read `README.md` and `docs/architecture.md` first. `docs/adding-a-panel.md` expl
 - `npm run deploy`: build and publish the workflow to the n8n in `.env`. Use `-- --dry` for a summary only.
 - `npm run setup`: the setup page in the browser (panels on and off, their settings, deploy). With Docker it stays on at http://localhost:5680 (service `setup`). The first steps (n8n, API key,
   database, Grafana) run in the terminal when they are necessary. `npm run setup:cli` asks everything in the terminal.
-- `npm run grafana`: build the Grafana dashboard JSON from `scripts/grafana.mjs`.
+- `npm run grafana`: build the Grafana dashboard JSON from `scripts/grafana.mjs`: `grafana/dashboards/` (all panels, in
+  git) and `grafana/live/` (only the panels that are on in `config.json`, git-ignored). The service `setup` puts the
+  live board into Grafana (`scripts/grafana-sync.mjs`) and keeps the layout that the user saved there.
 
 ## Rules
 
@@ -22,7 +24,7 @@ Read `README.md` and `docs/architecture.md` first. `docs/adding-a-panel.md` expl
 - Each expanded card view (`viewPanel`) has the "← Back to the board" link at the top left, before the content.
   A test in `test/grafana.test.mjs` checks this.
 - Deploy each finished change to the live stack when `npm test` passes. Do not wait for the user to ask.
-  For a change to the Grafana cards, the dashboard or `db/grafana.sql`, run `docker compose up -d grafana-init grafana`
+  For a change to the Grafana cards, the dashboard or `db/grafana.sql`, run `npm run grafana`, then `docker compose up -d --build grafana-init grafana setup`
   from the worktree that has the change. For a change to the n8n workflow, also run `npm run deploy`.
   Then check the live result.
 - Commit and push only when the user asks.

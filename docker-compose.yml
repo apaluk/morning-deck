@@ -87,7 +87,12 @@ services:
   # (provisioning). The dashboard comes from the service `setup`, which keeps the layout that the user made in Grafana.
   # Until that service has run, the start page shows grafana/dashboards/morning-deck.json as it is.
   grafana:
-    image: grafana/grafana:${GRAFANA_VERSION:-12.3.0}
+    # Grafana with the Morning Deck colours (grafana/Dockerfile)
+    build:
+      context: ./grafana
+      args:
+        GRAFANA_VERSION: ${GRAFANA_VERSION:-12.3.0}
+    image: morning-deck-grafana:${GRAFANA_VERSION:-12.3.0}
     restart: unless-stopped
     depends_on:
       grafana-init:

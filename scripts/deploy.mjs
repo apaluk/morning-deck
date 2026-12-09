@@ -11,6 +11,7 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildWorkflow } from './build.mjs';
+import { writeLiveDashboard } from './grafana.mjs';
 import { ROOT, n8nEnv, n8nApi, deployWorkflow, writeDotEnv, readDotEnv } from './n8n.mjs';
 
 const env = n8nEnv();
@@ -33,7 +34,9 @@ try {
   const id = await deployWorkflow(n8nApi(env), wf, env.workflowId);
   if (id !== env.workflowId) writeDotEnv({ N8N_WORKFLOW_ID: id });
   console.log(`Deployed "${wf.name}" (${wf.nodes.length} nodes) to ${env.url}/workflow/${id} and published it.`);
-  console.log(`Dashboard: ${grafana}`);
+  // the Grafana board shows only the panels that are on (Grafana reads it again within 30 s)
+  writeLiveDashboard(config);
+  console.log(`Dashboard: ${grafana} (only the panels that are on)`);
 } catch (e) {
   fail(e.message);
 }

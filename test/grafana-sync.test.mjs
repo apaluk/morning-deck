@@ -97,3 +97,17 @@ test('syncDashboard: creates, saves only on a change, and sets the start page', 
   // another error than "not found" is an error
   await assert.rejects(syncDashboard({ api: async () => { throw Object.assign(new Error('HTTP 401'), { status: 401 }); }, file }), /401/);
 });
+
+test('a panel that is turned off leaves the board, and comes back when it is on again (the live board is the source)', () => {
+  const first = mergeDashboard(v1, null);
+  // the user moved card a; then panel b is turned off: the live board has no card b
+  const moved = saved(first, (d) => { d.panels[0].gridPos = { x: 0, y: 9, w: 24, h: 2 }; return d; });
+  const off = mergeDashboard(source(card(1, 'a', 0, 0), card(3, 'c', 12, 0)), moved);
+  assert.equal(off.changed, true);
+  assert.equal(shown(off), 'a,c');
+  assert.equal(places(off.dashboard).a, '0 9 24 2', 'the place of the user stays');
+  // on again: card b comes back, under the other cards
+  const on = mergeDashboard(v1, saved(off));
+  assert.equal(shown(on), 'a,b,c');
+  assert.equal(places(on.dashboard).b, '6 11 6 4');
+});

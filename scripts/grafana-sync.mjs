@@ -2,7 +2,9 @@
 //
 // Grafana does not load the dashboard from a file (provisioning): a provisioned dashboard is replaced each time its
 // file changes, so a layout that the user made in Grafana would be lost with each update of this repo. Instead:
-// - grafana/dashboards/morning-deck.json (from `npm run grafana`) is the source: the cards and their default places.
+// - grafana/live/morning-deck.json (from `npm run grafana` and the setup: the panels that are on in config.json) is the
+//   source: the cards and their default places. Without it, grafana/dashboards/morning-deck.json (all panels).
+//   A card of a panel that is off is not in the source, so it leaves; when the panel is on again, it comes back as a new card.
 // - The user moves, resizes and removes cards in Grafana (Edit → Save). Grafana keeps that in its database.
 // - syncDashboard reads the dashboard of Grafana, puts the cards of the source into the places of the user, and
 //   saves it again. A card that the user removed stays away. A new card of the source goes to the bottom.
@@ -13,9 +15,12 @@
 // source). The hash tells if the source changed: Grafana rewrites the JSON when the user saves, so the saved
 // dashboard cannot be compared with the source. Without a change, the sync saves nothing, so it does not disturb a
 // user who is editing the dashboard in Grafana.
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { DASHBOARD_FILE } from './grafana.mjs';
+import { DASHBOARD_FILE, LIVE_FILE } from './grafana.mjs';
+
+/** The source: the board of the panels that are on (grafana/live, from config.json), else all panels. */
+export const boardFile = () => (existsSync(LIVE_FILE) ? LIVE_FILE : DASHBOARD_FILE);
 
 export const LAYOUT_VAR = 'mdk_layout';
 const pos = (g) => [g.x, g.y, g.w, g.h];
@@ -106,7 +111,7 @@ export function grafanaApi({ url, user = 'admin', password, fetchImpl = (...a) =
  * Reads the dashboard of Grafana, merges it with the source and saves it when something changed.
  * Returns { saved }. `api` is a grafanaApi; `file` is the source dashboard.
  */
-export async function syncDashboard({ api, file = DASHBOARD_FILE, variables }) {
+export async function syncDashboard({ api, file = boardFile(), variables }) {
   const source = JSON.parse(readFileSync(file, 'utf8'));
   const found = await api('GET', `/api/dashboards/uid/${source.uid}`).catch((e) => (e.status === 404 ? null : Promise.reject(e)));
   const current = found?.dashboard ?? null;

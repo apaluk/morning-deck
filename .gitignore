@@ -13,3 +13,4 @@ CLAUDE.local.md
 # IDE files
 .idea/
 .vscode/
+crashlytics.json

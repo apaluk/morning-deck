@@ -27,7 +27,7 @@
 <a class="ia-h" href="{{viewUrl __PANEL__ true}}" title="Open my incidents"><b>{{mine}}</b><span>my incidents</span></a>
 <div class="seg" title="{{tip}}">{{#each groups}}<i class="s-{{cls}}" style="flex:{{n}}"></i>{{/each}}</div>
 <div class="legend">{{#each groups}}<span class="s-{{cls}}"><b>{{n}}</b> {{label}}</span>{{/each}}</div>
-{{#each limit}}<a class="ia-row {{tone}}" href="{{viewUrl __PANEL__ true}}" title="Open my incidents"><span class="k">{{n}}</span><span class="one">{{label}}</span><span class="t">{{time}}</span></a>{{else}}<a class="ia-row none" href="{{viewUrl __PANEL__ true}}" title="Open my incidents"><span class="k">✓</span><span class="one">{{calm}}</span></a>{{/each}}
+{{#each limit}}<a class="ia-row {{tone}}" href="{{viewUrl __PANEL__ true}}" title="Open my incidents"><span class="k">{{n}}</span><span class="one">{{label}}</span><span class="t">{{time}}</span></a>{{else}}{{#if calm}}<a class="ia-row none" href="{{viewUrl __PANEL__ true}}" title="Open my incidents"><span class="k">✓</span><span class="one">{{calm}}</span></a>{{/if}}{{/each}}
 </div>
 <a class="ia-r {{unTone}}" href="{{viewUrl __PANEL__ true}}" title="Open the unassigned incidents"><span><b>{{unassigned}}</b><span class="lb">unassigned</span>{{#if unDue}}<span class="due">{{unDue}} at the time limit</span>{{/if}}</span><span class="all"><span>All teams</span><b>{{total}}</b></span></a>
 </div>

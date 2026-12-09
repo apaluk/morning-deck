@@ -1,0 +1,4 @@
+# The board of your panels: built from config.json by npm run grafana and the setup (scripts/grafana.mjs).
+# The service `setup` puts it into Grafana (scripts/grafana-sync.mjs).
+*
+!.gitignore

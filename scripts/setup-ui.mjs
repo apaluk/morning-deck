@@ -20,8 +20,8 @@ import { buildWorkflow, PANELS } from './build.mjs';
 import { ROOT, ENV_FILE, n8nApi, readDotEnv, writeDotEnv, listCredentials, createCredential, deployWorkflow } from './n8n.mjs';
 import { basicGet } from './http.mjs';
 import { openUrl } from './preflight.mjs';
-import { DASHBOARD_FILE } from './grafana.mjs';
-import { grafanaApi, syncDashboard } from './grafana-sync.mjs';
+import { DASHBOARD_FILE, LIVE_FILE, writeLiveDashboard } from './grafana.mjs';
+import { boardFile, grafanaApi, syncDashboard } from './grafana-sync.mjs';
 import { watchFile } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -68,9 +68,11 @@ export function createSetupApp({
   httpGet = basicGet,
   panels = PANELS,
   wait = 1000, // between two tries of the first refresh
-  dashboardFile = DASHBOARD_FILE,
+  dashboardFile, // the source of the Grafana dashboard; default: the live board, else all panels (boardFile)
   mode = 'token', // 'open': the always-on page, without a token
   loadHooks = (name) => import(pathToFileURL(join(ROOT, 'panels', name, 'setup.mjs')).href),
+  // the Grafana board follows the panels that are on (only for the real config.json, not in tests)
+  writeBoard = configFile === join(ROOT, 'config.json') ? writeLiveDashboard : () => {},
 } = {}) {
   const token = randomBytes(24).toString('hex');
   const example = JSON.parse(readFileSync(exampleFile, 'utf8'));
@@ -98,6 +100,7 @@ export function createSetupApp({
     if (!backedUp && existsSync(configFile)) copyFileSync(configFile, configFile + '.bak');
     backedUp = true;
     writeFileSync(configFile, JSON.stringify(config, null, 2) + '\n');
+    writeBoard(config);
   }
   const enabledOf = (config) => (config?.page?.panels ?? (config ? Object.keys(panels) : [])).filter((p) => panels[p]);
   const fail = (status, message) => Object.assign(new Error(message), { status });
@@ -359,7 +362,7 @@ export function createSetupApp({
     if (!s.grafanaPassword) return { ok: false, error: 'GRAFANA_ADMIN_PASSWORD is not in .env. Run `npm run setup:cli` in the terminal to set up Grafana.' };
     try {
       const api = grafanaApi({ url: s.grafanaInner, password: s.grafanaPassword, fetchImpl });
-      const { saved } = await syncDashboard({ api, file: dashboardFile, variables: { setup_url: s.setupUrl } });
+      const { saved } = await syncDashboard({ api, file: dashboardFile ?? boardFile(), variables: { setup_url: s.setupUrl } });
       return { ok: true, saved };
     } catch (e) {
       const error = e.status === 401
@@ -473,7 +476,7 @@ export function serveSetupUi({ port = Number(process.env.SETUP_PORT || 5680), ho
   // Grafana starts after this server: try until it answers
   const first = async () => { if (!(await sync())) setTimeout(first, 5000).unref(); };
   first();
-  watchFile(DASHBOARD_FILE, { interval: 5000 }, () => sync());
+  for (const f of [DASHBOARD_FILE, LIVE_FILE]) watchFile(f, { interval: 5000 }, () => sync());
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => process.exit(0));
   return server;
 }

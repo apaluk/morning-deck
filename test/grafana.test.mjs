@@ -257,7 +257,7 @@ test('the Incidents card: my count, a bar by status, the time limit rows, the un
   assert.deepEqual(c.limit.map((l) => [l.n, l.tone, l.label, l.time]), [[2, 'bad', 'breached · SD-1', '3h over'], [1, 'warn', 'due in < 24 h · next SD-3', '2h 10m']]);
   // no incident is mine or unassigned: the query returns one row without a key, with the queue numbers
   const none = h.incCard([{ ...q, bucket: null, key: null }]);
-  assert.deepEqual([none.mine, none.groups, none.limit, none.calm, none.unassigned, none.unTone, none.total], [0, [], [], 'no incidents for you', 0, 'none', 41]);
+  assert.deepEqual([none.mine, none.groups, none.limit, none.calm, none.unassigned, none.unTone, none.total], [0, [], [], '', 0, 'none', 41]);
   assert.equal(h.incCard([row({})]).calm, 'nothing near the time limit');
   const l = h.incLists(rows);
   assert.deepEqual([l.queue, l.total, l.others, l.mine.length, l.unassigned.length, l.truncated], ['Q', 41, 35, 4, 2, false]);
@@ -377,26 +377,26 @@ test('the Google Play helper: stable and in rollout (a staged rollout on product
   const one = (rows) => playApps(rows)[0];
   // stable 2.8.1 (completed) and 2.9.0 at 20%: the tile shows the stable release, the rollout card the new one
   let a = one([rel('D', 'production', '2.9.0', 290, 'inProgress', 20, { seen_ms: Date.now() - 3 * H }), rel('D', 'production', '2.8.1', 281, 'completed', 100, { seen_ms: Date.now() - 2 * 24 * H })]);
-  assert.deepEqual([a.version, a.pill, a.tone, a.caption], ['2.9.0', 'Rolling out • 20%', 'warn', 'Released 3h ago']);
+  assert.deepEqual([a.version, a.pill, a.tone, a.caption], ['2.9.0', 'Rolling out', 'warn', 'Released 3h ago']);
   assert.deepEqual(a.tile, { text: '2.8.1 (100%)', codes: 'Version code 281', tone: 'good', caption: '2d ago' });
   // the same with the rollout halted: a red pill; the tile keeps the stable release
   a = one([rel('D', 'production', '2.9.0', 290, 'halted', 20), rel('D', 'production', '2.8.1', 281, 'completed', 100)]);
-  assert.deepEqual([a.version, a.pill, a.tone, a.tile.text], ['2.9.0', 'Halted • 20%', 'bad', '2.8.1 (100%)']);
+  assert.deepEqual([a.version, a.pill, a.tone, a.tile.text], ['2.9.0', 'Halted', 'bad', '2.8.1 (100%)']);
   // only a completed release: both show it, with the green pill
   a = one([rel('D', 'production', '2.8.1', 281, 'completed', 100)]);
-  assert.deepEqual([a.version, a.pill, a.tone, a.caption, a.tile.text, a.tile.caption], ['2.8.1', 'Live • 100% rollout', 'good', 'Released 2h ago', '2.8.1 (100%)', '2h ago']);
+  assert.deepEqual([a.version, a.pill, a.tone, a.caption, a.tile.text, a.tile.caption], ['2.8.1', 'Live', 'good', 'Released 2h ago', '2.8.1 (100%)', '2h ago']);
   // a release in rollout that is older than the stable one is not "in rollout"; nor is a newer draft
   a = one([rel('D', 'production', '2.7.0', 270, 'halted', 10), rel('D', 'production', '3.0.0', 300, 'draft', null, { seen_ms: null }), rel('D', 'production', '2.8.1', 281, 'completed', 100)]);
-  assert.deepEqual([a.version, a.pill, a.tile.text], ['2.8.1', 'Live • 100% rollout', '2.8.1 (100%)']);
+  assert.deepEqual([a.version, a.pill, a.tile.text], ['2.8.1', 'Live', '2.8.1 (100%)']);
   // the stable release is the completed one with the highest version code
   a = one([rel('D', 'production', '2.8.0', 280, 'completed', 100), rel('D', 'production', '2.8.1', 281, 'completed', 100)]);
   assert.equal(a.tile.text, '2.8.1 (100%)');
   // a first rollout on production (no stable release yet): the card shows it, the tile the newest release of any track
   a = one([rel('D', 'internal', '1.0.1', 101, 'completed', 100), rel('D', 'production', '1.0.0', 100, 'inProgress', 5)]);
-  assert.deepEqual([a.version, a.pill, a.tile.text, a.tile.caption], ['1.0.0', 'Rolling out • 5%', '1.0.1 (100%)', '2h ago']);
+  assert.deepEqual([a.version, a.pill, a.tile.text, a.tile.caption], ['1.0.0', 'Rolling out', '1.0.1 (100%)', '2h ago']);
   // production with only a draft: both fall back to the newest release of another track (the card says where it is)
   a = one([rel('D', 'internal', '3.0.0', 300, 'completed', 100), rel('D', 'production', '3.1.0', 310, 'draft', null, { seen_ms: null, baseline: null })]);
-  assert.deepEqual([a.version, a.pill, a.caption, a.tile.text, a.tile.caption], ['3.0.0', 'Live • 100% rollout', 'Internal · Released 2h ago', '3.0.0 (100%)', '2h ago']);
+  assert.deepEqual([a.version, a.pill, a.caption, a.tile.text, a.tile.caption], ['3.0.0', 'Live', 'Internal · Released 2h ago', '3.0.0 (100%)', '2h ago']);
   // nothing but a draft: the draft, without a time
   a = one([rel('D', 'production', '3.1.0', 310, 'draft', null, { seen_ms: null, baseline: null })]);
   assert.deepEqual([a.version, a.pill, a.tile.text, a.tile.tone, a.tile.caption], ['3.1.0', 'Draft', '3.1.0 (Draft)', 'none', 'Not released yet']);
@@ -436,16 +436,16 @@ test('the Google Play helper: the latest release and its pill', () => {
   const one = (rows) => playApps(rows)[0];
   // the newest production release, also when a test track has a newer one
   let a = one([rel('D', 'internal', '2.9.2', 292, 'completed', 100), rel('D', 'production', '2.8.1', 281, 'completed', 100), rel('D', 'production', '2.8.0', 280, 'completed', 100)]);
-  assert.deepEqual([a.version, a.pill, a.tone, a.codes], ['2.8.1', 'Live • 100% rollout', 'good', 'Version code 281']);
+  assert.deepEqual([a.version, a.pill, a.tone, a.codes], ['2.8.1', 'Live', 'good', 'Version code 281']);
   a = one([rel('D', 'production', '2.9.0', 290, 'inProgress', 20), rel('D', 'production', '2.8.1', 281, 'completed', 100)]);
-  assert.deepEqual([a.version, a.pill, a.tone], ['2.9.0', 'Rolling out • 20%', 'warn']);
+  assert.deepEqual([a.version, a.pill, a.tone], ['2.9.0', 'Rolling out', 'warn']);
   a = one([rel('D', 'production', '2.9.0', 290, 'halted', 20)]);
-  assert.deepEqual([a.pill, a.tone], ['Halted • 20%', 'bad']);
+  assert.deepEqual([a.pill, a.tone], ['Halted', 'bad']);
   a = one([rel('D', 'production', '2.9.0', 290, 'draft', null, { seen_ms: null, baseline: null })]);
   assert.deepEqual([a.version, a.pill, a.tone, a.caption], ['2.9.0', 'Draft', 'none', 'Not released yet']);
   // no production release: the newest release of any track, and the caption says where it is
   a = one([rel('D', 'internal', '3.0.0', 300, 'completed', 100), rel('D', 'alpha', '3.0.1', 301, 'inProgress', 50)]);
-  assert.deepEqual([a.version, a.pill, a.caption], ['3.0.1', 'Rolling out • 50%', 'Closed (alpha) · Released 2h ago']);
+  assert.deepEqual([a.version, a.pill, a.caption], ['3.0.1', 'Rolling out', 'Closed (alpha) · Released 2h ago']);
   a = one([rel('D', 'internal', '3.0.0', 300, 'completed', 100)]);
   assert.equal(a.caption, 'Internal · Released 2h ago');
   // a release without a name shows its version code
@@ -488,7 +488,7 @@ test('the Google Play helper: one band per app, errors as red lines, the console
     ['Google Play', '', ['Unknown error'], false, true],
     ['Other', '', [], true, true],
   ]);
-  assert.deepEqual([apps[1].version, apps[1].pill], ['1.9.0', 'Rolling out • 0.5%']);
+  assert.deepEqual([apps[1].version, apps[1].pill], ['1.9.0', 'Rolling out']);
   assert.deepEqual([apps[3].version, apps[3].pill, apps[3].steps[1].share], ['–', 'Unknown', '–']);
   for (const text of shown(apps)) {
     assert.equal(typeof text, 'string');
@@ -500,29 +500,29 @@ test('the Google Play helper: one band per app, errors as red lines, the console
   assert.deepEqual(playHead([]), { url: '', many: false, anyRelease: false });
 });
 
-test('the health banner: a verdict over all brief items, a reason, and Healthy on the empty brief', () => {
+test('the health banner: a verdict over all brief items, as one word, and Healthy on the empty brief', () => {
   const brief = buildDashboard().panels[0];
   const { health } = cardHelpers(brief.options.helpers);
   // the verdict columns come from the query, computed over all items before the limit
-  assert.match(brief.targets[0].rawSql, /count\(\*\) OVER \(\) AS total, CASE WHEN bool_or\(tone = 'bad'\) OVER \(\) THEN 'bad' WHEN bool_or\(tone = 'warn'\) OVER \(\) THEN 'warn' ELSE 'good' END AS verdict/);
-  assert.match(brief.targets[0].rawSql, /AS reason, count\(\*\) FILTER \(WHERE tone IN \('bad', 'warn'\)\) OVER \(\) AS attention FROM items ORDER BY sev, ord, title LIMIT 8$/);
-  const row = (verdict, reason, attention, tone = 'good') => ({ icon: '✓', title: 'x', sub: '', url: null, tone, total: 9, verdict, reason, attention });
-  assert.deepEqual(health([row('bad', 'SD-1210 breached its SLA', 3)]), { tone: 'bad', ok: false, word: 'Needs attention', reason: 'SD-1210 breached its SLA · +2 more' });
-  assert.deepEqual(health([row('warn', 'Rollout stalled: Demo 2.9.0 at 20%', 1)]), { tone: 'warn', ok: false, word: 'Watch', reason: 'Rollout stalled: Demo 2.9.0 at 20%' });
-  assert.deepEqual(health([row('good', null, 0)]), { tone: 'good', ok: true, word: 'Healthy', reason: 'All key metrics are within expected range' });
+  assert.match(brief.targets[0].rawSql, /count\(\*\) OVER \(\) AS total, CASE WHEN bool_or\(tone = 'bad'\) OVER \(\) THEN 'bad' WHEN bool_or\(tone = 'warn'\) OVER \(\) THEN 'warn' ELSE 'good' END AS verdict FROM items ORDER BY sev, ord, title LIMIT 8$/);
+  const row = (verdict, tone = 'good') => ({ icon: '✓', title: 'x', sub: '', url: null, tone, total: 9, verdict });
+  assert.deepEqual(health([row('bad')]), { tone: 'bad', ok: false, word: 'Needs attention' });
+  assert.deepEqual(health([row('warn')]), { tone: 'warn', ok: false, word: 'Watch' });
+  assert.deepEqual(health([row('good')]), { tone: 'good', ok: true, word: 'Healthy' });
   // the shown rows are good, but an item cut by the limit is a warning: the verdict counts it
-  assert.deepEqual(health([row('warn', 'ANR rate is 1.17%, above 1%', 1, 'good'), row('warn', 'ANR rate is 1.17%, above 1%', 1, 'info')]).word, 'Watch');
+  assert.deepEqual(health([row('warn', 'good'), row('warn', 'info')]).word, 'Watch');
   // no rows or no verdict column: healthy, never null or undefined
-  assert.deepEqual(health([]), { tone: 'good', ok: true, word: 'Healthy', reason: 'All key metrics are within expected range' });
+  assert.deepEqual(health([]), { tone: 'good', ok: true, word: 'Healthy' });
   assert.equal(health(undefined).word, 'Healthy');
-  assert.deepEqual(health([row('bad', null, null)]), { tone: 'bad', ok: false, word: 'Needs attention', reason: 'See the list below' });
   // the template: the banner on top of the items, with a big check or alert icon (inline SVG); the empty brief is Healthy
   const c = brief.options.content;
   assert.match(c, /\{\{#with \(health data\)\}\}<div class="health \{\{tone\}\}"><span class="hl-ico">\{\{#if ok\}\}<svg[^]*?<\/svg>\{\{else\}\}<svg[^]*?<\/svg>\{\{\/if\}\}<\/span>/);
-  assert.match(c, /<div class="hl-word">\{\{word\}\}<\/div><div class="hl-why">\{\{reason\}\}<\/div>/);
+  // the word only: the items under the banner are the reasons
+  assert.match(c, /<div class="hl-word">\{\{word\}\}<\/div><\/div>/);
+  assert.doesNotMatch(c + brief.options.defaultContent, /hl-why/);
   assert.ok(c.indexOf('class="health ') < c.indexOf('{{#each data}}'), 'the banner is above the items');
   const e = brief.options.defaultContent;
-  assert.match(e, /<div class="health good"><span class="hl-ico"><svg[^]*?<\/svg><\/span>[^]*<div class="hl-word">Healthy<\/div><div class="hl-why">All key metrics are within expected range<\/div>/);
+  assert.match(e, /<div class="health good"><span class="hl-ico"><svg[^]*?<\/svg><\/span>[^]*<div class="hl-word">Healthy<\/div><\/div>/);
   for (const t of [c, e]) {
     assert.match(t, /class="refresh"/, 'the refresh button stays');
     assert.match(t, /\{\{greeting\}\}/, 'the greeting stays');
@@ -655,7 +655,7 @@ test('every dashboard query runs as grafana_ro, and grafana_ro cannot write', { 
   assert.equal(sql(brief(), 'grafana_ro').split('\n')[0].split('|')[5], '15', 'the brief counts all items');
   // the health banner: total, verdict, the most urgent item and the count of bad and warn items (also the ones not shown)
   assert.deepEqual(sql(brief(), 'grafana_ro').split('\n').map((l) => l.split('|').slice(5)),
-    Array(8).fill(['15', 'bad', 'SD-1210 breached its SLA', '13']), 'the same verdict columns on every row');
+    Array(8).fill(['15', 'bad']), 'the same verdict columns on every row');
 
   // ---- Google Play: the card and the brief -------------------------------------------------------------------
   const playSql = rolloutCard().targets[0].rawSql;
@@ -683,8 +683,8 @@ test('every dashboard query runs as grafana_ro, and grafana_ro cannot write', { 
   ], 'first_seen (as ms) and baseline from the release log');
   const playApps = helpers.playApps(playRows());
   assert.deepEqual(playApps.map((a) => [a.app, a.version, a.pill, a.steps.map((s) => s.share).join(' ')]), [
-    ['Android BETA', '3.4.0', 'Live • 100% rollout', 'Draft 50% – 100%'],
-    ['Android PROD', '3.4.1', 'Rolling out • 20%', '100% 100% – 20%'],
+    ['Android BETA', '3.4.0', 'Live', 'Draft 50% – 100%'],
+    ['Android PROD', '3.4.1', 'Rolling out', '100% 100% – 20%'],
   ]);
   // the tile: the stable release of each app (Android PROD rolls 3.4.1 out on top of the stable 3.4.0)
   assert.deepEqual(playApps.map((a) => [a.app, a.tile.text, a.tile.codes]), [['Android BETA', '3.4.0 (100%)', 'Version code 340'], ['Android PROD', '3.4.0 (100%)', 'Version code 340']]);
@@ -696,7 +696,7 @@ test('every dashboard query runs as grafana_ro, and grafana_ro cannot write', { 
 
   // Review Focus 5: a halted release on a closed track (no rollout), a rollout on production and one on internal
   const fullBrief = () => sql(brief().replace(/LIMIT \d+$/, ''), 'grafana_ro').split('\n').map((l) => l.split('|'));
-  assert.deepEqual(fullBrief().find((r) => r[1].startsWith('Rollout halted')).slice(0, 5), ['⏸', 'Rollout halted: Android BETA closed 3.5.1', '50% · Google Play', '#', 'bad']);
+  assert.deepEqual(fullBrief().find((r) => r[1].startsWith('Rollout halted')).slice(0, 5), ['‖', 'Rollout halted: Android BETA closed 3.5.1', '50% · Google Play', '#', 'bad']);
   sql(withData(store['Store Play'], { generatedAt: now, errors: [], apps: [{ label: 'Demo', packageName: 'com.example.app', consoleUrl: 'https://example.com/play', errors: [], tracks: [
     { track: 'internal', releases: [{ name: '2.1.0', versionCodes: [210], status: 'inProgress', rolloutPct: 30 }] },
     { track: 'closed', releases: [{ name: '2.0.0', versionCodes: [200], status: 'halted', rolloutPct: null }] },
@@ -704,12 +704,12 @@ test('every dashboard query runs as grafana_ro, and grafana_ro cannot write', { 
   ] }] }));
   const items = fullBrief().filter((r) => /Rollout|Rolling|2\.1\.0|1\.8\.0/.test(r[1] + r[2]));
   assert.deepEqual(items.map((r) => r.slice(0, 5)), [
-    ['⏸', 'Rollout halted: Demo closed 2.0.0', 'Google Play', 'https://example.com/play', 'bad'],
+    ['‖', 'Rollout halted: Demo closed 2.0.0', 'Google Play', 'https://example.com/play', 'bad'],
     ['↗', 'Rolling out 1.9.0 at 10%', 'Demo · production', 'https://example.com/play', 'warn'],
   ], 'the halted release (red) and the production rollout (amber); no item for the internal rollout');
   // com.example.app is already in the log: a new release is not a baseline, and the card says when it came out
   const demo1 = helpers.playApps(playRows())[0];
-  assert.deepEqual([demo1.app, demo1.version, demo1.pill, demo1.caption], ['Demo', '1.9.0', 'Rolling out • 10%', 'Released just now']);
+  assert.deepEqual([demo1.app, demo1.version, demo1.pill, demo1.caption], ['Demo', '1.9.0', 'Rolling out', 'Released just now']);
   assert.deepEqual([demo1.tile.text, demo1.tile.caption], ['1.8.0 (100%)', 'just now'], 'the tile: the stable release under the rollout');
   assert.deepEqual(demo1.steps.map((s) => [s.name, s.tone, s.share]), [['Internal', 'warn', '30%'], ['Closed', 'bad', 'Halted'], ['Open', 'empty', '–'], ['Production', 'warn', '10%']]);
   assert.equal(sql("select string_agg(version_code || ':' || baseline, ',' order by version_code) from grafana_play_log where package_name = 'com.example.app' and version_code < 300", 'grafana_ro'),
@@ -730,28 +730,28 @@ test('every dashboard query runs as grafana_ro, and grafana_ro cannot write', { 
   stall(daysAgo(4), [{ track: 'production', releases: [rolling, stable] }, halted]);
   stall(now, [{ track: 'production', releases: [rolling, stable] }, halted]);
   assert.deepEqual(fullBrief().filter((r) => /Stall|1\.1\.0/.test(r[1])).map((r) => r.slice(0, 5)), [
-    ['⏸', 'Rollout halted: Stall closed 1.2.0', '30% · halted for 4 days · Google Play', 'https://example.com/stall', 'bad'],
-    ['⏳', 'Rollout stalled: Stall 1.1.0 at 20%', '5 days at 20% · Google Play', 'https://example.com/stall', 'warn'],
+    ['‖', 'Rollout halted: Stall closed 1.2.0', '30% · halted for 4 days · Google Play', 'https://example.com/stall', 'bad'],
+    ['⧗', 'Rollout stalled: Stall 1.1.0 at 20%', '5 days at 20% · Google Play', 'https://example.com/stall', 'warn'],
   ], 'the halted release says for how long; the stalled rollout replaces its "Rolling out" item');
-  // the health banner: the verdict, the reason and the count of the items that need attention, over all items
+  // the health banner: the verdict over all items
   const verdict = (limit) => sql(brief().replace(/LIMIT \d+$/, `LIMIT ${limit}`), 'grafana_ro').split('\n').map((l) => l.split('|').slice(5));
   // (6 bad and 7 warn items: the SLA, Android CI, the build, the broken repo, the halt, the SLO burn alert; iOS CI, ANR,
   // the due SLA, the reviews, the stall, the unresolved comments, the changes asked by a reviewer)
-  assert.deepEqual(verdict(1), [['15', 'bad', 'SD-1210 breached its SLA', '13']], 'one row shown, all 15 items counted');
-  assert.deepEqual(verdict(8)[0], ['15', 'bad', 'SD-1210 breached its SLA', '13']);
+  assert.deepEqual(verdict(1), [['15', 'bad']], 'one row shown, all 15 items counted');
+  assert.deepEqual(verdict(8)[0], ['15', 'bad']);
   // a staged rollout through the query: stable 2.8.1 with 2.9.0 at 20%, then only 2.9.0 (completed), then production
   // with only a draft (the internal release instead)
   const stage = (releases, others = []) => sql(withData(store['Store Play'], { generatedAt: now, errors: [], apps: [{ label: 'Stage', packageName: 'com.example.stage', consoleUrl: '#', errors: [],
     tracks: [...others, { track: 'production', releases }] }] }));
   stage([{ name: '2.9.0', versionCodes: [290], status: 'inProgress', rolloutPct: 20 }, { name: '2.8.1', versionCodes: [281], status: 'completed', rolloutPct: 100 }]);
   let st = helpers.playApps(playRows())[0];
-  assert.deepEqual([st.version, st.pill, st.tone, st.tile.text, st.tile.tone], ['2.9.0', 'Rolling out • 20%', 'warn', '2.8.1 (100%)', 'good'], 'stable and in rollout');
+  assert.deepEqual([st.version, st.pill, st.tone, st.tile.text, st.tile.tone], ['2.9.0', 'Rolling out', 'warn', '2.8.1 (100%)', 'good'], 'stable and in rollout');
   stage([{ name: '2.9.0', versionCodes: [290], status: 'completed', rolloutPct: null }]);
   st = helpers.playApps(playRows())[0];
-  assert.deepEqual([st.version, st.pill, st.tone, st.tile.text], ['2.9.0', 'Live • 100% rollout', 'good', '2.9.0 (100%)'], 'only a completed release: both show it');
+  assert.deepEqual([st.version, st.pill, st.tone, st.tile.text], ['2.9.0', 'Live', 'good', '2.9.0 (100%)'], 'only a completed release: both show it');
   stage([{ name: '3.0.0', versionCodes: [300], status: 'draft', rolloutPct: null }], [{ track: 'internal', releases: [{ name: '3.0.0', versionCodes: [300], status: 'completed', rolloutPct: null }] }]);
   st = helpers.playApps(playRows())[0];
-  assert.deepEqual([st.version, st.pill, st.caption, st.tile.text, st.tile.caption], ['3.0.0', 'Live • 100% rollout', 'Internal · Released just now', '3.0.0 (100%)', 'just now'],
+  assert.deepEqual([st.version, st.pill, st.caption, st.tile.text, st.tile.caption], ['3.0.0', 'Live', 'Internal · Released just now', '3.0.0 (100%)', 'just now'],
     'production with only a draft: the internal release');
   for (const text of shown([st])) assert.doesNotMatch(text, /null|NaN|undefined/);
   // an erroring app and a fine app: the card shows both, the error as a red line
@@ -836,15 +836,79 @@ test('every dashboard query runs as grafana_ro, and grafana_ro cannot write', { 
     assert.equal(everything.link, `${app}/issues?state=open&time=${time}&types=crash`, `all versions link, ${range}`);
     const rel = release.find((r) => r.app === 'Android PROD');
     assert.equal(rel.link, `${app}/issues?state=open&time=${time}&types=crash&versions=${encodeURIComponent(`${android.latest.version} (${android.latest.build})`)}`, `release link, ${range}`);
-    // the subtitle names the range and the step
+    // the caption names the step (the range is on the chooser)
     const text = (r) => r.range_text;
-    assert.equal(text(everything), { '24h': 'last 24 hours, hourly', '7d': 'last 7 days, daily', '30d': 'last 30 days, daily', '90d': 'last 90 days, daily' }[range]);
-    assert.equal(text(release.find((r) => r.app === 'Android PROD')), { '24h': 'last 24 hours, hourly', '7d': 'last 7 days, daily', '30d': 'last 30 days, hourly', '90d': 'last 90 days, hourly' }[range]);
-    assert.equal(text(release.find((r) => r.app === 'iOS PROD')), { '24h': 'last 24 hours, hourly', '7d': 'last 7 days, daily', '30d': 'last 30 days, daily', '90d': 'last 90 days, daily' }[range]);
+    assert.equal(text(everything), { '24h': 'hourly', '7d': 'daily', '30d': 'daily', '90d': 'daily' }[range]);
+    assert.equal(text(release.find((r) => r.app === 'Android PROD')), { '24h': 'hourly', '7d': 'daily', '30d': 'hourly', '90d': 'hourly' }[range]);
+    assert.equal(text(release.find((r) => r.app === 'iOS PROD')), { '24h': 'hourly', '7d': 'daily', '30d': 'daily', '90d': 'daily' }[range]);
   }
   assert.equal(sql("select count(*) from pg_class where relname = 'crash_metrics'"), '0');
 
   for (const write of ["insert into panel_state values ('x', '{}', now())", 'select * from panel_state']) {
     assert.notEqual(psql('grafana_ro', write).status, 0, `grafana_ro must not run: ${write}`);
   }
+});
+
+test('phone and tablet: every card runs layout.js first, and the cards adapt to their width', () => {
+  const cards = buildDashboard().panels.filter((p) => p.type === 'marcusolsson-dynamictext-panel');
+  const layout = readFileSync(join(import.meta.dirname, '..', 'grafana', 'cards', 'layout.js'), 'utf8').replace(/\r\n/g, '\n');
+  for (const c of cards) assert.ok(c.options.afterRender.startsWith(layout), `${cardName(c) || c.id}: layout.js first`);
+  // phone: the stacked panels get the height of their card; tablet: two columns; the desktop grid is not changed
+  assert.match(layout, /@media \(max-width: 768\.98px\) \{\s*\.react-grid-item\[style\*="--mdk-h"\] \{ height: var\(--mdk-h\) !important; \}/);
+  assert.match(layout, /@media \(min-width: 769px\) and \(max-width: 1099\.98px\)[^]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
+  assert.doesNotMatch(layout, /min-width: 1100px/);
+  assert.match(layout, /\.mdk\.brief, \.mdk\.rng, \.mdk\.sla\) \{ grid-column: 1 \/ -1; \}/, 'brief, range and incidents span the tablet');
+  // the script ends with its block: the card's own script can still return its cleanup
+  assert.match(layout.trim(), /^\/\/[^]*\n\{[^]*\}$/);
+  const css = cards[0].options.styles;
+  for (const q of ['@container (min-width: 640px)', '@container (max-width: 440px)', '@container (max-width: 760px)', '@media (pointer: coarse)']) assert.ok(css.includes(q), q);
+});
+
+test('a panel that is off is not on the board, and the cards that stay fill its place', () => {
+  const all = buildDashboard();
+  const ids = (d) => d.panels.map((p) => p.id);
+  // without a list: all panels (the reference board in git)
+  assert.deepEqual(buildDashboard({ enabled: ['prs', 'crashlytics', 'incidents', 'googleplay', 'honeycomb', 'sprint', 'pipelines'] }).panels.map((p) => p.gridPos), all.panels.map((p) => p.gridPos));
+  // Honeycomb off: its line goes, the brief is 5 rows shorter
+  const noHc = buildDashboard({ enabled: ['prs', 'crashlytics', 'incidents', 'googleplay', 'sprint', 'pipelines'] });
+  assert.ok(!noHc.panels.some((p) => /Honeycomb/.test(cardName(p))));
+  assert.equal(noHc.panels[0].gridPos.h, all.panels[0].gridPos.h - 5);
+  // Pipelines off: the PR card and the incidents card share the line, from x 6 to 24
+  const line = (d, y) => d.panels.filter((p) => p.gridPos.x >= 6 && p.gridPos.y === y).map((p) => [p.gridPos.x, p.gridPos.w]);
+  const noPipes = buildDashboard({ enabled: ['prs', 'crashlytics', 'incidents'] });
+  const prs = noPipes.panels.find((p) => cardName(p) === 'Pull requests');
+  const row = line(noPipes, prs.gridPos.y);
+  assert.equal(row.length, 2);
+  assert.equal(row[0][0], 6);
+  assert.equal(row[1][0] + row[1][1], 24);
+  // the range chooser stays while Crashlytics or Pipelines is on; ids stay (the panel views link to them)
+  assert.ok(noPipes.panels.find((p) => p.options?.content?.includes('mdk rng')).options.content.includes('>for Crashlytics<'), 'the range caption names only the cards that are on');
+  assert.ok(!buildDashboard({ enabled: ['prs', 'sprint'] }).panels.some((p) => p.options?.content?.includes('mdk rng')));
+  assert.deepEqual(ids(noPipes).filter((id) => ids(all).includes(id)), ids(noPipes));
+  // no gaps: each line starts where the one above ends, and every line is full
+  for (const d of [noHc, noPipes, buildDashboard({ enabled: ['sprint'] }), buildDashboard({ enabled: ['googleplay', 'honeycomb'] })]) {
+    const right = d.panels.filter((p) => p.gridPos.x >= 6);
+    const ys = [...new Set(right.map((p) => p.gridPos.y))].sort((a, b) => a - b);
+    let y = 0;
+    for (const at of ys) {
+      assert.equal(at, y, 'no empty line');
+      const cells = right.filter((p) => p.gridPos.y === at);
+      assert.equal(cells.reduce((n, p) => n + p.gridPos.w, 0), 18, 'the line is full');
+      y += Math.max(...cells.map((p) => p.gridPos.h));
+    }
+    assert.equal(d.panels[0].gridPos.h, Math.max(y, 8), 'the brief is as high as the right side');
+  }
+  // nothing on: the brief takes the whole width
+  assert.deepEqual(buildDashboard({ enabled: [] }).panels.map((p) => p.gridPos.w), [24]);
+});
+
+test('every title bar link ends with ↗ and sits on the right', () => {
+  const cards = buildDashboard().panels.filter((p) => p.type === 'marcusolsson-dynamictext-panel');
+  for (const c of cards) {
+    for (const t of [c.options.content, c.options.defaultContent]) {
+      for (const a of t.match(/<a class="ttl-link"[^>]*>[^<]*<\/a>/g) ?? []) assert.match(a, / ↗<\/a>$/, `${cardName(c)}: ${a}`);
+    }
+  }
+  // the title takes the free space, so the links go to the right; the title bar has the deslop type (14 px, weight 500)
+  assert.match(cards[0].options.styles, /\.mdk \.ttl \{ font-size: 14px; font-weight: 500; [^}]*margin-right: auto;/);
 });
