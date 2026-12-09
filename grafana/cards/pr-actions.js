@@ -94,13 +94,14 @@ const filterHandlers = chips.map((chip) => listen(chip, (e) => {
   applyFilter();
 }));
 if (clear) filterHandlers.push(listen(clear, (e) => { e.preventDefault(); window.__mdkPrFilter = []; applyFilter(); }));
-// The counts of the board are links to the panel view: set the filter before Grafana opens it. A count of 0 opens all PRs.
+// The counts of the board are links to the panel view: set the filter before Grafana opens it. A count of 0 and
+// "my PRs" open all PRs: the "my PRs" chip is not selected.
 root.querySelectorAll('.mdk .pr-b .pt').forEach((el) => filterHandlers.push(listen(el, () => {
   const k = keyOf(el, 'pt-');
-  window.__mdkPrFilter = k && !el.classList.contains('none') ? [k] : [];
+  window.__mdkPrFilter = k && k !== 'mine' && !el.classList.contains('none') ? [k] : [];
 })));
 // A click on the rest of the card (outside a count) opens the panel view with all PRs: it clicks the "my PRs" link
-// (Grafana follows it), then clears the filter that the link set.
+// (Grafana follows it), then clears the filters that were selected before.
 const card = root.querySelector('.mdk.prs:not(.open)');
 const open = card && card.querySelector('.pr-b a.pt');
 if (open) {

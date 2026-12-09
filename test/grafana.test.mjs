@@ -197,6 +197,10 @@ test('the PR card: my PRs, their problems and my reviews; 6 filter chips; the fi
   assert.match(prs.options.content, /<span class="chip flt flt-\{\{key\}\} \{\{tone\}\}"/);
   assert.match(prs.options.content, /<div class="prt mine\{\{#if is_draft\}\} draft\{\{\/if\}\}\{\{prTags this\}\}">/);
   assert.match(prs.options.afterRender, /window\.__mdkPrFilter/);
+  // "my PRs" on the board opens all PRs: the "my PRs" chip is not selected
+  assert.match(prs.options.afterRender, /k && k !== 'mine' && !el\.classList\.contains\('none'\) \? \[k\] : \[\]/);
+  // the repos are in the order of config.json, not sorted by name
+  assert.match(prs.targets[0].rawSql, /ORDER BY repo_pos, list,/);
   assert.match(prs.targets[0].rawSql, /changes_requested/);
 });
 

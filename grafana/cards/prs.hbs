@@ -25,7 +25,7 @@
 {{#with (prCard data)}}
 <div class="pr-b">
 <div class="pb-l">
-<a class="pt pt-mine pb-h" href="{{viewUrl __PANEL__ true}}" title="Open my PRs"><b>{{mine}}</b><span>my PRs</span>{{#if repos}}<i>{{repos}}</i>{{/if}}</a>
+<a class="pt pt-mine pb-h" href="{{viewUrl __PANEL__ true}}" title="Open all PRs"><b>{{mine}}</b><span>my PRs</span>{{#if repos}}<i>{{repos}}</i>{{/if}}</a>
 {{#each problems}}<a class="pt pt-{{key}} pb-row {{tone}}" href="{{viewUrl __PANEL__ true}}" title="{{#if n}}Open these PRs{{else}}Open all PRs{{/if}}"><span class="k">{{#if n}}{{n}}{{else}}✓{{/if}}</span><span class="one">{{label}}</span></a>{{/each}}
 </div>
 {{#if review}}

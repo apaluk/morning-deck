@@ -18,6 +18,8 @@ DROP VIEW IF EXISTS grafana_sprint, grafana_sprint_summary, grafana_prs, grafana
 -- One row per pull request: list 'mine' or 'review'.
 CREATE VIEW grafana_prs AS
 SELECT r->>'label' AS repo,
+       -- The place of the repo in config.json (prs.repos): the PR card shows the repos in this order
+       rr.repo_pos::int AS repo_pos,
        l.list,
        (p->>'prId')::int AS pr_id,
        p->>'title' AS title,
@@ -70,7 +72,7 @@ SELECT r->>'label' AS repo,
        END AS action,
        s.generated_at
 FROM panel_state s
-CROSS JOIN LATERAL jsonb_array_elements(grafana_array(s.data->'repos')) r
+CROSS JOIN LATERAL jsonb_array_elements(grafana_array(s.data->'repos')) WITH ORDINALITY AS rr(r, repo_pos)
 CROSS JOIN LATERAL (VALUES ('mine', r->'mine'), ('review', r->'review')) AS l(list, items)
 CROSS JOIN LATERAL jsonb_array_elements(grafana_array(l.items)) p
 WHERE s.panel = 'prs';
