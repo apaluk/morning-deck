@@ -466,7 +466,10 @@ export function serveSetupUi({ port = Number(process.env.SETUP_PORT || 5680), ho
   const server = http.createServer(app.handler());
   server.listen(port, host, () => log(`The setup page: http://localhost:${port}`));
   let last = '';
-  const sync = async () => {
+  // One sync at a time: `npm run grafana` writes both board files, and two saves at once clash in Grafana
+  let queue = Promise.resolve(true);
+  const sync = () => (queue = queue.then(syncOnce, syncOnce));
+  const syncOnce = async () => {
     const res = await app.syncGrafana().catch((e) => ({ ok: false, error: e.message }));
     const line = res.ok ? (res.saved ? 'The Grafana dashboard is updated.' : '') : `The Grafana dashboard is not updated: ${res.error}`;
     if (line && line !== last) log(line);

@@ -862,6 +862,13 @@ test('phone and tablet: every card runs layout.js first, and the cards adapt to 
   assert.match(layout.trim(), /^\/\/[^]*\n\{[^]*\}$/);
   const css = cards[0].options.styles;
   for (const q of ['@container (min-width: 640px)', '@container (max-width: 440px)', '@container (max-width: 760px)', '@media (pointer: coarse)']) assert.ok(css.includes(q), q);
+  // the Crashlytics graphs: below each other in a card up to 560 px on a phone and a tablet (the card grows there),
+  // side by side on the desktop; a column never stays wider than its share (minmax(0, 1fr))
+  assert.match(css, /\.mdk \.cc-charts \{ display: grid; grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
+  assert.match(css, /@media \(max-width: 1099\.98px\) \{\s*@container \(max-width: 560px\) \{ \.mdk \.cc-charts \{ grid-template-columns: minmax\(0, 1fr\);/);
+  // the graphs are drawn again when their box changes width (a resize of the window)
+  const crash = cards.find((c) => cardName(c) === CRASH_ALL);
+  assert.match(crash.options.afterRender, /new ResizeObserver\(\(\) => \{[^]*requestAnimationFrame\(\(\) => draw\(el\)\)/);
 });
 
 test('a panel that is off is not on the board, and the cards that stay fill its place', () => {
