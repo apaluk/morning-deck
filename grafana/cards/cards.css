@@ -11,6 +11,14 @@
   --bad: #f07a72; --bad-ink: #ff9a92; --bad-bg: #2c1918; --info: #8ab4ff; --info-bg: #17233a; --none: #5d6570; --none-ink: #c3cad4; --none-bg: #20252c; }
 .mdk .muted { color: var(--muted); }
 .mdk .lbl { font-size: 11px; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); }
+/* The title bar of every card (the cards have no Grafana title): the title on the left, the links on the right.
+   It looks the same on every card. The Google Play card adds its icon before the title. */
+.mdk .ttl-bar { display: flex; align-items: center; gap: 10px; min-width: 0; height: 24px; flex: none; }
+.mdk .ttl { font-size: 16px; font-weight: 700; line-height: 24px; min-width: 0; margin-right: auto; color: var(--text); }
+.mdk .ttl-link { flex: none; font-size: 12px; font-weight: 600; color: var(--link); white-space: nowrap; }
+.mdk .ttl-link:hover { color: var(--link); text-decoration: underline; }
+/* A card without rows: the title bar and a line of text */
+.mdk.blank { display: flex; flex-direction: column; gap: 8px; padding: 0 6px 2px; }
 .mdk .one { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mdk .good { color: var(--good); } .mdk .warn { color: var(--warn); } .mdk .bad { color: var(--bad); } .mdk .none { color: var(--muted); }
 
@@ -65,7 +73,7 @@
 .mdk .rng-cap b { font-weight: 600; color: var(--text); }
 @media (prefers-reduced-motion: reduce) { .mdk.rng.ready .rng-pill, .mdk .rng-seg { transition: none; } }
 
-/* Crashlytics cards: 4 numbers and 2 small graphs; the top crashes in the panel view */
+/* Crashlytics cards: 4 numbers, 2 small graphs and a link to the Firebase console */
 .mdk.cc { display: flex; flex-direction: column; gap: 8px; padding: 0 6px 2px; overflow-y: auto; }
 .mdk .cc-app { display: flex; flex-direction: column; gap: 8px; }
 .mdk .cc-grid { display: grid; grid-template-columns: repeat(4, minmax(0, max-content)); gap: 4px 28px; align-items: end; }
@@ -92,18 +100,10 @@
 .mdk .chart.anr .line { stroke: var(--warn); } .mdk .chart.anr .area { fill: var(--warn); }
 .mdk .chart-none { font-size: 12px; color: var(--muted); padding-top: 24px; }
 .mdk .cc-toggle { font-size: 12px; font-weight: 600; color: var(--link); }
-.mdk .cc-foot { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-top: auto; }
-.mdk .cc-foot .cap { margin-top: 0; }
 .mdk.cc.open { padding: 8px 16px; gap: 16px; }
 .mdk.cc.open .cc-grid { gap: 8px 48px; }
 .mdk.cc.open .big { font-size: 40px; } .mdk.cc.open .mid { font-size: 28px; }
 .mdk.cc.open .cc-charts { max-width: 1100px; gap: 32px; } .mdk.cc.open .chart { height: 180px; }
-.mdk .crashes { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; max-width: 1100px; }
-.mdk .crashes .lbl { margin-top: 10px; }
-.mdk .crash { display: grid; grid-template-columns: 28px minmax(0, 1fr) 110px 110px; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); }
-.mdk .crash a { display: block; font-weight: 600; font-size: 14px; }
-.mdk .rank { width: 24px; height: 24px; border-radius: 7px; background: var(--bad-bg); color: var(--bad-ink); display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 12px; }
-.mdk .cnt { font-size: 13px; color: var(--muted); text-align: right; }
 
 /* Pull requests. The card: my PRs and their problems on the left, the reviews I owe on the right.
    In the panel view: filter chips and a table per repo. */
@@ -163,10 +163,6 @@
 .mdk .ia { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 10px; flex: 1; min-height: 0; }
 .mdk .ia-l { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .mdk a.ia-h { display: flex; align-items: baseline; gap: 8px; border-radius: 8px; min-width: 0; }
-/* The card has no Grafana title: its own title row looks like a Grafana panel title, with the Jira link on the right */
-.mdk .inc-head { display: flex; align-items: center; gap: 8px; min-width: 0; height: 24px; flex: none; }
-.mdk .inc-title { font-size: 14px; font-weight: 500; }
-.mdk a.inc-jira { margin-left: auto; flex: none; white-space: nowrap; }
 .mdk .ia-h b { font-size: 26px; font-weight: 700; line-height: 1; letter-spacing: -0.02em; } .mdk .ia-h span { font-weight: 600; }
 .mdk .seg { display: flex; height: 8px; border-radius: 4px; overflow: hidden; gap: 2px; background: var(--track); flex: none; }
 .mdk .seg i { display: block; height: 100%; }
@@ -212,12 +208,8 @@
 /* Google Play, Release Rollout: a header with the Play logo, then one band per app: the version, a status pill and the
    time on the left, a stepper of the 4 tracks on the right. --on-tone: the text on a solid pill. */
 .mdk.light { --on-tone: #ffffff; } .mdk.dark { --on-tone: #0d1512; }
-.mdk.play { display: flex; flex-direction: column; gap: 8px; padding: 2px 8px 2px; overflow-y: auto; }
-.mdk .pl-top { display: flex; align-items: center; gap: 10px; min-width: 0; flex: none; }
+.mdk.play { display: flex; flex-direction: column; gap: 8px; padding: 0 6px 2px; overflow-y: auto; }
 .mdk .pl-logo { width: 24px; height: 24px; flex: none; }
-.mdk .pl-title { font-size: 16px; font-weight: 700; min-width: 0; }
-.mdk .pl-link { flex: none; margin-left: auto; font-size: 12px; font-weight: 600; color: var(--link); white-space: nowrap; }
-.mdk .pl-link:hover { color: var(--link); text-decoration: underline; }
 /* centred in the free height; with more apps than fit, the card scrolls (auto margins, not justify-content: they never
    push the first band over the header) */
 .mdk .pl-bands { display: flex; flex-direction: column; gap: 8px; flex: 1 0 auto; padding-top: 12px; }
@@ -259,7 +251,8 @@
 .mdk .hc-dot.good { background: var(--good); } .mdk .hc-dot.warn { background: var(--warn); } .mdk .hc-dot.bad { background: var(--bad); }
 .mdk .hc-num { font-size: 12px; white-space: nowrap; }
 .mdk .left.good { color: var(--good-ink); } .mdk .left.warn { color: var(--warn-ink); } .mdk .left.bad { color: var(--bad-ink); }
-.mdk.hcq { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 18px; padding: 0 6px 2px; }
+.mdk.hcqs { display: flex; flex-direction: column; gap: 6px; padding: 0 6px 2px; }
+.mdk .hcq { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 18px; }
 .mdk .hcq-col { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .mdk .hcq-h { display: flex; gap: 8px; align-items: baseline; font-size: 12px; } .mdk .hcq-h a { font-weight: 600; font-size: 13px; } .mdk .hcq-h span { flex: none; }
 .mdk .hcq-total { font-size: 24px; font-weight: 700; line-height: 1.15; }
@@ -275,7 +268,7 @@
 /* Sprint card: the platform chips, 5 stage numbers, the story point bar and its numbers (sprint.js) */
 .mdk.spr { display: flex; flex-direction: column; gap: 8px; padding: 0 6px 2px; overflow-y: auto; }
 .mdk .spr-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.mdk .spr-title { font-size: 14px; min-width: 0; }
+.mdk .spr-title { font-size: 12px; min-width: 0; }
 .mdk .spr-chips { display: flex; gap: 6px; flex: none; }
 .mdk .spr-chip { font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--muted); cursor: pointer; user-select: none; outline: none; }
 .mdk .spr-chip i { font-style: normal; font-weight: 500; opacity: 0.8; margin-left: 2px; }
@@ -300,6 +293,7 @@
 .dt-row:has(> .mdk.pipes:not(.open)) { height: 100%; }
 .mdk.pipes:not(.open) { container-type: size; cursor: pointer; }
 .mdk .pipe-ring { display: flex; align-items: center; gap: max(10px, 4cqw); flex: 1; min-height: 0; }
+.mdk.pipes:not(.open) .pipe-ring { container-type: size; }
 .mdk .ring { position: relative; flex: none; width: min(100cqh - 4px, 52cqw); aspect-ratio: 1; cursor: pointer; }
 .mdk .ring path:hover { stroke-width: 15; } .mdk .ring [data-url] { cursor: pointer; }
 .mdk .ring-c b { font-size: max(15px, min(19cqh, 10cqw)); font-weight: 600; line-height: 1.1; }
@@ -310,13 +304,11 @@
 .mdk .ring-fail { display: flex; flex-direction: column; gap: 2px; min-width: 0; line-height: 1.3; }
 .mdk .ring-fail .when { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mdk .ring-fail .why { color: var(--bad-ink); font-weight: 500; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-.mdk .ring-foot { display: flex; flex-direction: column; gap: 1px; white-space: nowrap; overflow: hidden; }
 .mdk .ring svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .mdk .ring .s { stroke: var(--good); } .mdk .ring .f { stroke: var(--bad); } .mdk .ring .c, .mdk .ring .e { stroke: var(--none); }
 .mdk .ring-c { position: absolute; inset: 0; pointer-events: none; display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .mdk .ring-stats { display: block; cursor: pointer; }
-.mdk .ring-foot > * { overflow: hidden; text-overflow: ellipsis; }
-.mdk.pipes:not(.open) { overflow: hidden; padding: 0 2px 2px; }
+.mdk.pipes:not(.open) { overflow: hidden; padding: 0 6px 2px; }
 .mdk .tile.none { background: var(--none-bg); color: var(--none-ink); }
 .mdk.pipes.open { padding: 8px 16px; gap: 6px; }
 .mdk .pipes-top { display: flex; align-items: center; gap: 8px; }
@@ -324,7 +316,6 @@
 .mdk .pf { border: 1px solid transparent; font-family: inherit; font-size: 12px; cursor: pointer; }
 .mdk .pf[aria-pressed="true"] { border-color: currentColor; box-shadow: 0 0 0 1px currentColor; }
 .mdk .pf:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
-.mdk .pipes-title { font-size: 16px; font-weight: 600; }
 .mdk .back-top { display: flex; align-items: baseline; gap: 16px; }
 .mdk .prun { display: grid; grid-template-columns: minmax(140px, 240px) 140px minmax(0, 1fr) 90px 110px; gap: 6px 16px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .mdk .prun .bld { min-width: 0; }

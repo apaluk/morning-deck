@@ -1,8 +1,9 @@
 <div class="mdk cc {{mode}}{{#if (expanded __PANEL__)}} open{{/if}}">
 {{#if (expanded __PANEL__)}}<div class="back-top"><a class="cc-toggle" href="{{viewUrl __PANEL__ false}}">← Back to the board</a></div>{{/if}}
+<div class="ttl-bar">{{#with (first data)}}<span class="ttl one">__TITLE__</span>{{/with}}{{#each data}}{{#if link}}<a class="ttl-link" href="{{link}}" target="_blank" rel="noopener">{{#if many}}{{app}} · {{/if}}Crashlytics ↗</a>{{/if}}{{/each}}</div>
 {{#each data}}
 <div class="cc-app">
-{{#if version}}<div class="lbl">Release {{version}}{{#if many}} · {{app}}{{/if}}</div>{{else}}{{#if many}}<div class="lbl">{{app}}</div>{{/if}}{{/if}}
+{{#if many}}<div class="lbl">{{app}}{{#if version}} · Release {{version}}{{/if}}</div>{{/if}}
 <div class="cc-grid">
 <div><div class="big {{users_tone}}">{{pct users}}</div><div class="cap">crash-free users</div></div>
 <div><div class="mid {{sessions_tone}}">{{pct sessions}}</div><div class="cap">crash-free sessions</div></div>
@@ -13,25 +14,6 @@
 <div><div class="cap">Crash-free users · {{range_text}}</div><div class="chart users"><span class="series">{{users_series}}</span><span class="limit">{{users_limit}}</span></div></div>
 <div><div class="cap">ANR rate · {{range_text}}</div><div class="chart anr"><span class="series">{{anr_series}}</span><span class="limit">{{anr_limit}}</span></div></div>
 </div>
-{{#if (expanded __PANEL__)}}
-<div class="crashes">
-<div class="lbl">Top crashes</div>
-{{#each (json crashes)}}
-<div class="crash"><span class="rank">{{inc @index}}</span><div><a class="one" href="{{url}}" target="_blank" rel="noopener">{{title}}</a><div class="one muted">{{sub}}</div></div><span class="cnt">{{num users}} users</span><span class="cnt">{{num events}} crashes</span></div>
-{{else}}
-<div class="muted">No crashes in the last run. If this stays empty, deploy the n8n workflow again.</div>
-{{/each}}
-{{#if fresh}}
-<div class="lbl">New crashes</div>
-{{#each (json fresh)}}
-<div class="crash"><span class="rank">{{inc @index}}</span><div><a class="one" href="{{url}}" target="_blank" rel="noopener">{{title}}</a><div class="one muted">{{sub}}</div></div><span class="cnt">{{num users}} users</span><span class="cnt">{{num events}} crashes</span></div>
-{{else}}
-<div class="muted">No new crashes.</div>
-{{/each}}
-{{/if}}
-</div>
-{{/if}}
 </div>
 {{/each}}
-<div class="cc-foot">{{#unless (expanded __PANEL__)}}<a class="cc-toggle" href="{{viewUrl __PANEL__ true}}">Top crashes ↗</a>{{/unless}}{{#with (first data)}}<span class="cap">Numbers: {{numbers_range}}</span>{{/with}}</div>
 </div>

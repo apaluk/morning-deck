@@ -121,7 +121,8 @@ FROM panel_state s
 CROSS JOIN LATERAL jsonb_each_text(CASE WHEN jsonb_typeof(s.data->'othersByPerson') = 'object' THEN s.data->'othersByPerson' ELSE '{}'::jsonb END) o
 WHERE s.panel = 'incidents';
 
--- Each app in the latest Crashlytics snapshot: all versions and the latest release.
+-- Each app in the latest Crashlytics snapshot: all versions and the latest release. console_url is the app in the
+-- Firebase console (config.json), build is the build number of the latest release.
 CREATE VIEW grafana_crash_apps AS
 SELECT a->>'label' AS app,
        (a->>'crashFreeUsers')::numeric AS crash_free_users,
@@ -136,7 +137,9 @@ SELECT a->>'label' AS app,
        (a->'latest'->>'crashFreeSessions')::numeric AS release_crash_free_sessions,
        (a->'latest'->>'anrRate')::numeric AS release_anr_rate,
        (a->'latest'->>'users')::bigint AS release_users,
-       s.generated_at
+       s.generated_at,
+       a->>'console' AS console_url,
+       a->'latest'->>'build' AS build
 FROM panel_state s
 CROSS JOIN LATERAL jsonb_array_elements(grafana_array(s.data->'apps')) a
 WHERE s.panel = 'crash';
