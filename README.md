@@ -31,8 +31,12 @@ npm run setup
 
 The first time, the setup asks some questions in the terminal: it starts n8n, Postgres and Grafana in Docker (it
 installs Docker if needed) and gets an n8n API key. Then it opens the **setup page** in your browser. There you turn
-panels on and off, set their order, fill in their settings and deploy. Tokens go straight into n8n credentials, never
-into a file. Run `npm run setup` again at any time to open the setup page.
+panels on and off, fill in their settings and deploy. Tokens go straight
+into n8n credentials, never into a file. The setup page stays on at http://localhost:5680: the **⚙ Setup** button of
+the dashboard opens it.
+
+To move, resize or remove a card, select **Edit** in Grafana, change it, and select **Save dashboard**.
+Your layout stays when Morning Deck gets an update.
 
 [docs/setup.md](docs/setup.md) tells what to prepare for each panel, and how to set up without the wizard.
 
@@ -56,7 +60,7 @@ workflow/              template.json (n8n nodes, with %%config%% and @file: plac
                        (the answer of the refresh webhook)
 panels/<name>/         one folder per panel: panel.json (nodes and setup fields), setup.mjs, Code node sources, store.sql
 db/                    schema.sql (tables), grafana.sql (read-only role and views)
-grafana/               provisioning, the built dashboard and cards/ (templates, styles, scripts)
+grafana/               provisioning (the data source), the built dashboard and cards/ (templates, styles, scripts)
 scripts/               setup wizard, build, deploy, grafana
 test/                  node:test tests and fixtures (made-up data only)
 ```
@@ -65,6 +69,8 @@ test/                  node:test tests and fixtures (made-up data only)
 
 - API tokens stay in n8n credentials. `config.json` (logins, project names) and `.env` (API key, passwords) are
   git-ignored.
-- n8n and Grafana listen only on `127.0.0.1`. Postgres has no published port. Grafana needs a login and
-  reads the database as the read-only role `grafana_ro`.
+- n8n, Grafana and the setup page listen only on `127.0.0.1`. Postgres has no published port. Grafana needs a login
+  and reads the database as the read-only role `grafana_ro`.
+- The setup page has no login. It accepts requests only from its own page, not from other web pages. A program on
+  this computer can call it. It can show the Grafana password of `.env` and change the settings.
 - The n8n webhooks (refresh and build actions) have no login. Anyone who can reach n8n can start a fetch or a build.

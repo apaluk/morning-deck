@@ -43,6 +43,8 @@ const PLAY_SPRINT_H = 6;
 const PLATFORMS = [['all', 'All'], ['android', 'Android'], ['ios', 'iOS'], ['bff', 'BFF'], ['mine', 'Mine']];
 const PLATFORM_DEFAULT = 'all';
 const ACTION_URL = 'http://localhost:5678/webhook/morning-deck/action';
+// The always-on setup page (the service `setup` of docker-compose.yml). The setup service puts its real address here.
+const SETUP_URL = 'http://localhost:5680';
 // Target branches that the PR table does not show
 const DEFAULT_BRANCHES = ['develop', 'main', 'master'];
 
@@ -59,8 +61,11 @@ const squash = (text) => text.split('\n').map((l) => l.trim()).filter(Boolean).j
 const BT = 'marcusolsson-dynamictext-panel';
 
 // A template can use __PANEL__: the id of its own panel (for the link that opens the panel view).
-function card(pos, sql, file, { title = '', empty = 'Nothing here.', emptyFile, transparent = false, afterRender = '' } = {}) {
+// key: for the layout of the user (scripts/grafana-sync.mjs). Do not change the key of a card: the place that a user
+// gave it is saved under that key.
+function card(key, pos, sql, file, { title = '', empty = 'Nothing here.', emptyFile, transparent = false, afterRender = '' } = {}) {
   const p = panel(BT, title, pos, {
+    mdk: { key },
     transparent,
     targets: [target(sql)],
     fieldConfig: { defaults: {}, overrides: [] },
@@ -106,7 +111,7 @@ export function buildDashboard() {
   // attention (how many items are bad or warn).
   // Google Play: a halted release (red, 'halted for N days' when the rollout log knows it), a stalled production rollout
   // (amber, from grafana_play_process; it replaces the 'Rolling out' item of the same release) and a production rollout.
-  panels.push(card([0, 0, L, H], `
+  panels.push(card('brief', [0, 0, L, H], `
 WITH latest AS (
   SELECT app, crash_free_users, anr_rate, version AS latest_version, release_anr_rate AS latest_anr_rate,
          ${cfMin('a')} AS cf_min, ${anrMax('a')} AS anr_max FROM grafana_crash_apps a
@@ -200,7 +205,7 @@ SELECT icon, title, sub, url, tone, count(*) OVER () AS total, CASE WHEN bool_or
   // ---- The range chooser: a segmented control above the Crashlytics cards -----------------------------------
   // It reads the current value of the hidden variable `range` and sets it again on a click (grafana/cards/range.js).
   // 1 grid row (28 px inside): the bar is 27 px high, and the card has no padding (cards.css).
-  panels.push(card([L, y, 24 - L, 1], "SELECT '${range}' AS range", 'range.hbs', { transparent: true, afterRender: readCard('range.js') }));
+  panels.push(card('range', [L, y, 24 - L, 1], "SELECT '${range}' AS range", 'range.hbs', { transparent: true, afterRender: readCard('range.js') }));
   y += 1;
 
   // ---- Crashlytics: all versions and the latest release, side by side ---------------------------------------
@@ -224,7 +229,7 @@ SELECT icon, title, sub, url, tone, count(*) OVER () AS total, CASE WHEN bool_or
   const limits = `${cfMin('a')} AS users_limit, ${anrMax('a')} AS anr_limit`;
   const half = (24 - L) / 2;
   panels.push(
-    card([L, y, half, 7], `
+    card('crash-all', [L, y, half, 7], `
 SELECT a.app, (SELECT count(*) FROM grafana_crash_apps) > 1 AS many,
        t.crash_free_users AS users, t.crash_free_sessions AS sessions, t.anr_rate AS anr, t.users AS people, ${rangeName} AS numbers_range,
        ${tone('t.crash_free_users', `t.crash_free_users > ${cfMin('a')}`)} AS users_tone,
@@ -233,7 +238,7 @@ SELECT a.app, (SELECT count(*) FROM grafana_crash_apps) > 1 AS many,
        ${rangeSeries('all', 'crash_free_users')} AS users_series, ${rangeSeries('all', 'anr_rate')} AS anr_series, ${limits}, ${rangeText('all')} AS range_text,
        ${issuesJson('all')} AS crashes
 FROM grafana_crash_apps a ${totalsJoin('all')} ORDER BY a.app`, 'crash-card.hbs', { title: 'Crashlytics · all versions', empty: 'No Crashlytics data yet.', afterRender: charts }),
-    card([L + half, y, half, 7], `
+    card('crash-release', [L + half, y, half, 7], `
 SELECT a.app, (SELECT count(*) FROM grafana_crash_apps) > 1 AS many,
        regexp_replace(a.version, '-[0-9a-f]{6,}$', '') AS version,
        t.crash_free_users AS users, t.crash_free_sessions AS sessions, t.anr_rate AS anr, t.users AS people, ${rangeName} AS numbers_range,
@@ -254,7 +259,7 @@ FROM grafana_crash_apps a ${totalsJoin('release')} WHERE a.version IS NOT NULL O
   const prW = Math.ceil(half / 2);
   const pipeW = prW;
   const incX = L + prW + pipeW;
-  panels.push(card([L, y, prW, 5], `
+  panels.push(card('prs', [L, y, prW, 5], `
 SELECT repo, list, title, url, author, is_draft, has_conflicts,
        CASE WHEN target_branch = ANY (ARRAY[${DEFAULT_BRANCHES.map((b) => `'${b}'`).join(', ')}]) THEN NULL ELSE NULLIF(target_branch, '') END AS target,
        build_state, failed_step, build_url, unresolved_comments, comments, reviewer_votes, action, ready, problem, changes_requested,
@@ -266,7 +271,7 @@ ORDER BY repo, list, CASE WHEN list = 'review' THEN created_at END NULLS LAST, l
   // Pipelines: right of the PR card, as wide as the PR card. A ring shows the newest runs, with
   // the failure rate of the chosen range; a click opens the panel view with the run list and the filter chips
   // (grafana/cards/pipeline-filter.js draws the ring and runs the chips).
-  panels.push(card([L + prW, y, pipeW, 5], `
+  panels.push(card('pipelines', [L + prW, y, pipeW, 5], `
 SELECT p.pipeline, p.url, p.project_url, p.org, p.project, p.fail_warn, p.fail_bad, ${rangeName} AS range_text,
        r.run_id, r.number, r.result, r.partial, r.branch, r.requested_by, r.duration_s, r.url AS run_url,
        left(r.commit_sha, 7) AS commit_short, r.commit_message, r.commit_author, r.commit_url, r.failed_step, r.failed_message,
@@ -279,7 +284,7 @@ ORDER BY r.finished_at DESC NULLS LAST, p.pipeline`, 'pipelines.hbs', { title: '
   // with the unassigned incidents and the total of all teams (grafana/cards/helpers.js, incCard). A click on the card
   // opens the panel view with my incidents and the unassigned ones (incLists). The queue is the base of the query, so
   // the card shows the total of all teams also when no incident is mine or unassigned (one row without a key).
-  panels.push(card([incX, y, 24 - incX, 5], `
+  panels.push(card('incidents', [incX, y, 24 - incX, 5], `
 SELECT i.bucket, i.key, i.title, i.url, i.status, i.status_category, i.priority,
        CASE i.sla_state WHEN 'due soon' THEN 'soon' ELSE i.sla_state END AS state,
        CASE WHEN i.sla_state = 'breached' THEN replace(COALESCE(i.sla_remaining, ''), '-', '') || ' over'
@@ -312,11 +317,11 @@ FROM (SELECT app, track, version_name, version_codes, version_code, status, roll
       SELECT COALESCE(source, 'Google Play'), NULL, NULL, NULL, NULL, 'error', NULL, NULL, NULL, NULL, message, 1, row_number() OVER ()
       FROM grafana_errors WHERE panel = 'Google Play') r
 ORDER BY app, CASE track WHEN 'internal' THEN 0 WHEN 'alpha' THEN 1 WHEN 'closed' THEN 1 WHEN 'beta' THEN 2 WHEN 'open' THEN 2 WHEN 'production' THEN 3 ELSE 4 END, track, kind, n`;
-  panels.push(card([L, y, half, PLAY_SPRINT_H], playSql, 'play-card.hbs', { emptyFile: 'play-empty.hbs' }));
+  panels.push(card('play', [L, y, half, PLAY_SPRINT_H], playSql, 'play-card.hbs', { emptyFile: 'play-empty.hbs' }));
 
   // ---- Sprint: the tickets of the current sprint by stage, and the story points. The chips set the variable `platform`
   // (a platform, or 'mine').
-  panels.push(card([L + half, y, half, PLAY_SPRINT_H], `
+  panels.push(card('sprint', [L + half, y, half, PLAY_SPRINT_H], `
 SELECT s.platform, s.tickets, s.unestimated, s.sprint, s.sprint_url,
        s.sp_planned, s.sp_done, s.sp_in_progress, s.sp_open,
        s.open_tickets, s.open_sp, s.progress_tickets, s.progress_sp, s.review_tickets, s.review_sp, s.test_tickets, s.test_sp, s.done_tickets, s.done_sp,
@@ -334,7 +339,7 @@ FROM grafana_sprint_summary s WHERE s.platform = '\${platform}'`, 'sprint.hbs', 
   // The SLO card shows the 4 worst SLOs (the snapshot sorts them); the query card shows the total and the top 3 groups
   // (an address without its host, so the path is readable; the full value is in the tooltip).
   const hcEmpty = 'No Honeycomb data. Turn the panel on with <code>npm run setup</code>.';
-  panels.push(card([L, y, half, 5], `
+  panels.push(card('hc-slos', [L, y, half, 5], `
 SELECT name, url, target, compliance, environment,
        CASE WHEN state = 'triggered' THEN 'bad' WHEN budget_remaining < 0 THEN 'warn' WHEN state = 'ok' THEN 'good' ELSE 'none' END AS tone,
        CASE WHEN budget_remaining IS NULL THEN CASE state WHEN 'noEvents' THEN 'no events' WHEN 'noAlerts' THEN 'no alerts' ELSE '–' END
@@ -345,7 +350,7 @@ SELECT name, url, target, compliance, environment,
        count(*) FILTER (WHERE state = 'triggered') OVER () AS triggered,
        count(*) FILTER (WHERE budget_remaining < 0) OVER () AS over
 FROM grafana_honeycomb_slos ORDER BY rank`, 'hc-slos.hbs', { title: 'Honeycomb · SLOs', empty: hcEmpty }));
-  panels.push(card([L + half, y, half, 5], `
+  panels.push(card('hc-queries', [L + half, y, half, 5], `
 SELECT q.label, q.url, q.time_window, q.total, q.error,
        CASE WHEN q.total > 0 THEN 'warn' ELSE 'good' END AS tone,
        (SELECT COALESCE(json_agg(json_build_object('key', r.key, 'short', COALESCE(NULLIF(regexp_replace(r.key, '^https?://[^/]+', ''), ''), r.key), 'value', r.value) ORDER BY r.rank), '[]')
@@ -358,7 +363,8 @@ FROM grafana_honeycomb_queries q ORDER BY q.rank`, 'hc-queries.hbs', { title: 'H
     title: 'Morning Deck',
     description: 'Pull requests, pipelines, Crashlytics, incidents, Google Play, Honeycomb and the sprint from the Morning Deck database.',
     tags: ['morning-deck'],
-    editable: false,
+    // The user moves, resizes and removes cards in Grafana (Edit, then Save). scripts/grafana-sync.mjs keeps that layout.
+    editable: true,
     graphTooltip: 1,
     refresh: '5m',
     time: { from: 'now-24h', to: 'now' },
@@ -370,6 +376,7 @@ FROM grafana_honeycomb_queries q ORDER BY q.rank`, 'hc-queries.hbs', { title: 'H
     annotations: { list: [] },
     // action_url: the n8n webhook for the build buttons (Rerun, Rebuild, Run build). The default fits N8N_URL and
     // webhookPath of .env.example and config.example.json. Change it here if your n8n has another address or path.
+    // setup_url: the Setup button of the brief (grafana/cards/refresh.js)
     // range: the Crashlytics graphs (hidden: the range chooser card sets it, and a link with var-range=7d works too)
     // pipelines_title: the title of the Pipelines card with the names of the selected pipelines (read at each load)
     // platform: the filter of the sprint card (hidden: the chips of the card set it, var-platform=ios works too)
@@ -382,6 +389,7 @@ FROM grafana_honeycomb_queries q ORDER BY q.rank`, 'hc-queries.hbs', { title: 'H
           options: PLATFORMS.map(([v, t]) => ({ selected: v === PLATFORM_DEFAULT, text: t, value: v })),
         },
         { name: 'action_url', type: 'constant', hide: 2, query: ACTION_URL, current: { text: ACTION_URL, value: ACTION_URL } },
+        { name: 'setup_url', type: 'constant', hide: 2, skipUrlSync: true, query: SETUP_URL, current: { text: SETUP_URL, value: SETUP_URL } },
         {
           name: 'range', label: 'Range', type: 'custom', hide: 2, multi: false, includeAll: false,
           query: RANGES.map(([v, t]) => `${t} : ${v}`).join(', '),

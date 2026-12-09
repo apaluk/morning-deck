@@ -2,7 +2,8 @@
 // Setup: prepares Morning Deck on this computer.
 //
 //   npm run setup       the first steps in the terminal (only when they are necessary), then the setup page in the
-//                       browser (scripts/setup-ui.mjs): panels on and off, their order and settings, and the deploy
+//                       browser (scripts/setup-ui.mjs): panels on and off, their settings, and the deploy.
+//                       The page stays on (Docker service `setup`).
 //   npm run setup:cli   all steps as questions in the terminal (--cli)
 //
 // The steps of the terminal wizard:
@@ -65,6 +66,41 @@ async function page() {
     p.close();
     p = null;
     say = (s = '') => console.log(s);
+  }
+  await openSetupPage();
+}
+
+/**
+ * Opens the setup page. With Docker it is the service `setup` of docker-compose.yml: it stays on, and the Setup
+ * button of the dashboard opens it too. The service starts again here, so it runs the code of this folder as it is
+ * now. Without Docker (an n8n of your own), the page runs in this terminal until you close it.
+ */
+async function openSetupPage() {
+  const env = readDotEnv();
+  const url = `http://localhost:${env.SETUP_PORT || '5680'}`;
+  if (run('docker', ['compose', 'version']).ok && env.POSTGRES_PASSWORD) {
+    // Linux: the container writes .env and config.json as this user
+    const uid = process.getuid?.();
+    if (process.platform === 'linux' && uid !== undefined && uid !== 1000 && !env.SETUP_UID) writeDotEnv({ SETUP_UID: uid, SETUP_GID: process.getgid() });
+    say('Starting the setup page (the Docker service `setup`). The first start downloads its image.');
+    if (run('docker', ['compose', 'up', '-d', '--force-recreate', 'setup'], { cwd: ROOT, stdio: 'inherit', timeout: 0 }).ok) {
+      for (let i = 0; i < 60; i++) {
+        const ping = await fetch(`${url}/api/ping`, { signal: AbortSignal.timeout(20000) }).then((r) => (r.ok ? r.json() : null), () => null);
+        if (ping) {
+          // After an update from a version that loaded the dashboard from a file: Grafana drops that dashboard at a start
+          if (ping.restart) {
+            say('Restarting Grafana one time, so that the dashboard can be changed in Grafana.');
+            run('docker', ['compose', 'restart', 'grafana'], { cwd: ROOT, stdio: 'inherit', timeout: 0 });
+          }
+          say(`The setup page: ${url}\nIt stays on. The Setup button of the dashboard opens it too.`);
+          openUrl(url);
+          return;
+        }
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+      say(`The setup page does not answer at ${url}. Read \`docker compose logs setup\`. If the port is in use, set SETUP_PORT in .env.`);
+    }
+    say('The setup page now runs in this terminal instead.');
   }
   const { startSetupUi } = await import('./setup-ui.mjs');
   await startSetupUi();
@@ -302,8 +338,9 @@ async function grafanaStep() {
   }
   ensurePasswords();
   say('Starting Grafana. The first start downloads the image and can take some minutes.');
-  if (!run('docker', ['compose', 'up', '-d', 'grafana'], { cwd: ROOT, stdio: 'inherit', timeout: 0 }).ok) {
-    throw new Error('`docker compose up -d grafana` failed. Read the message above. Then run `npm run setup` again.');
+  // `setup`: the always-on setup page. It also puts the dashboard into Grafana (scripts/grafana-sync.mjs).
+  if (!run('docker', ['compose', 'up', '-d', 'grafana', 'setup'], { cwd: ROOT, stdio: 'inherit', timeout: 0 }).ok) {
+    throw new Error('`docker compose up -d grafana setup` failed. Read the message above. Then run `npm run setup` again.');
   }
   const port = readDotEnv().GRAFANA_PORT || '3000';
   say(`Grafana runs at http://localhost:${port}.\n${grafanaLogin()}`);

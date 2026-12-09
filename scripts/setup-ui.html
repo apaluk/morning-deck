@@ -23,14 +23,11 @@ h1 { font-size: 20px; margin: 0; flex: 1; }
 h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 22px 0 8px; }
 h3 { font-size: 15px; margin: 0; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; margin-bottom: 10px; }
-.card.over { border-color: var(--blue); }
-.card.dragging { opacity: .5; }
 .row { display: flex; align-items: center; gap: 10px; padding: 10px 14px; }
 .row + .row { border-top: 1px solid var(--line); }
 .row .name { width: 110px; color: var(--muted); flex: none; }
 .row .grow, .head .grow { flex: 1; min-width: 0; }
 .head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; }
-.grip { cursor: grab; color: var(--muted); user-select: none; padding: 0 2px; }
 .body { border-top: 1px solid var(--line); padding: 14px; }
 .badge { font-size: 12px; padding: 1px 9px; border-radius: 10px; background: var(--hover); color: var(--muted); white-space: nowrap; }
 .badge.ok { color: var(--green); } .badge.warn { color: var(--amber); } .badge.bad { color: var(--red); }
@@ -82,13 +79,14 @@ a { color: var(--blue); }
   <h2>This computer</h2>
   <section class="card" id="status"></section>
   <h2>Panels</h2>
-  <p class="muted" style="margin:0 0 10px">Turn a panel on to fetch its data for the dashboard. Drag a panel, or use the arrows, to change the order of the fetch. Changes go live with <b>Save and deploy</b>.</p>
+  <p class="muted" style="margin:0 0 10px">Turn a panel on to fetch its data for the dashboard. Changes go live with <b>Save and deploy</b>.</p>
   <section id="panels"></section>
 </main>
 <div class="bar"><div><p class="msg" id="result"></p><button type="button" class="primary" id="deploy">Save and deploy</button></div></div>
 <script>
 // The setup page of scripts/setup-ui.mjs. All text goes into the page as text nodes, never as HTML.
-const TOKEN = new URLSearchParams(location.search).get('token');
+// The token of a run of `npm run setup` on this computer. The always-on setup page (Docker) has no token: 'open'.
+const TOKEN = new URLSearchParams(location.search).get('token') || 'open';
 const OPEN = (new URLSearchParams(location.search).get('open') || '').split(',');   // …&open=prs opens the settings of a panel
 let S = null;            // the state from the server
 let order = [];          // panel names in the order of this page
@@ -152,6 +150,9 @@ function renderStatus() {
     settingsRow(row),
     workflowRow(row),
     row('Your dashboard', true, grafanaLogin()),
+    row('Layout', S.sync.ok, S.sync.ok
+      ? 'To move, resize or remove a card: select Edit at the top of the dashboard in Grafana, change it, and select Save dashboard. Your layout stays when Morning Deck gets an update.'
+      : h('span', { class: 'bad-text' }, 'The dashboard in Grafana is not up to date. ', S.sync.error)),
   );
 }
 
@@ -412,7 +413,7 @@ function panelBody(p, f) {
 }
 const placeholderOf = (v, lead = 'For example: ') => (v === null || v === undefined || typeof v === 'object' || typeof v === 'boolean' ? '' : lead + v);
 
-// ---- Panels: on/off and order ----
+// ---- Panels: on/off ----
 async function saveOrder() {
   await call('POST', '/api/panels', { panels: order.filter((n) => panel(n).enabled) });
 }
@@ -442,32 +443,18 @@ async function toggle(name, on) {
     else { show(false, e.message); render(); }
   }
 }
-async function move(name, to) {
-  const from = order.indexOf(name);
-  if (to < 0 || to >= order.length || from === to) return;
-  order.splice(to, 0, order.splice(from, 1)[0]);
-  render();
-  try { await saveOrder(); } catch (e) { show(false, e.message); }
-}
-let dragged = null;
 function renderPanels() {
-  document.getElementById('panels').replaceChildren(...order.map((name, i) => {
+  document.getElementById('panels').replaceChildren(...order.map((name) => {
     const p = panel(name);
     const f = forms[name];
     const ready = p.problems.length === 0;
     const badge = f.dirty ? ['warn', 'Not saved'] : ready ? ['ok', 'Ready'] : [p.enabled ? 'bad' : 'warn', p.problems[0].length > 60 ? 'Needs settings' : p.problems[0]];
-    const card = h('section', { class: 'card', 'aria-label': p.title, 'data-panel': name,
-      ondragover: (e) => { if (dragged && dragged !== name) { e.preventDefault(); card.classList.add('over'); } },
-      ondragleave: () => card.classList.remove('over'),
-      ondrop: (e) => { e.preventDefault(); card.classList.remove('over'); if (dragged) move(dragged, i); } },
-      h('div', { class: 'head', draggable: true, ondragstart: (e) => { dragged = name; card.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; }, ondragend: () => { dragged = null; card.classList.remove('dragging'); } },
-        h('span', { class: 'grip', title: 'Drag to change the order', 'aria-hidden': 'true' }, '⠿'),
+    const card = h('section', { class: 'card', 'aria-label': p.title, 'data-panel': name },
+      h('div', { class: 'head' },
         h('label', { class: 'switch', title: p.enabled ? 'On: the workflow fetches its data' : 'Off' },
           h('input', { type: 'checkbox', checked: p.enabled, 'aria-label': `Show the panel ${p.title}`, onchange: (e) => toggle(name, e.target.checked) }), h('span', {})),
         h('h3', { class: 'grow' }, p.title),
         h('span', { class: 'badge ' + badge[0], 'data-badge': name, title: p.problems.join('\n') }, badge[1]),
-        h('button', { type: 'button', class: 'small', title: 'Move up', 'aria-label': `Move ${p.title} up`, disabled: i === 0, onclick: () => move(name, i - 1) }, '↑'),
-        h('button', { type: 'button', class: 'small', title: 'Move down', 'aria-label': `Move ${p.title} down`, disabled: i === order.length - 1, onclick: () => move(name, i + 1) }, '↓'),
         p.setup && h('button', { type: 'button', 'aria-expanded': String(f.open), onclick: () => { f.open = !f.open; render(); } }, f.open ? 'Hide settings' : 'Settings')),
       f.open && p.setup && panelBody(p, f));
     return card;
@@ -513,7 +500,7 @@ document.getElementById('close').addEventListener('click', async () => {
 });
 addEventListener('beforeunload', (e) => { if (Object.values(forms).some((f) => f.dirty)) e.preventDefault(); });
 
-load().catch((e) => show(false, e.message));
+load().then(() => { if (S.mode === 'open') document.getElementById('close').remove(); }).catch((e) => show(false, e.message));
 </script>
 </body>
 </html>

@@ -51,14 +51,15 @@ Tip: build the nodes in the n8n editor first, then copy them into the template.
 
 1. Add a view `grafana_<name>` to `db/grafana.sql` that turns your `jsonb` into columns. Add it to the `DROP VIEW` and
    `GRANT SELECT` lines.
-<<<<<<< HEAD
-2. Add a card or a table in `scripts/grafana.mjs` (templates in `grafana/cards`), then run `npm run grafana`.
-   If the card has an expanded view, put the "← Back to the board" link (`viewUrl __PANEL__ false`) at the top
-   left, before the content.
-=======
-2. Add a card in `scripts/grafana.mjs` (templates in `grafana/cards`), then run `npm run grafana`.
->>>>>>> origin/main
-3. Run `docker compose run --rm grafana-init` to update the views of a running Grafana.
+2. Add a card in `scripts/grafana.mjs` (templates in `grafana/cards`): `card('<key>', [x, y, w, h], …)`. Then
+   run `npm run grafana`.
+   - The key is the name under which the place of the card is saved for each user. Give a new card its own key, and
+     do not change it later.
+   - A user who has an own layout gets a new card under the other cards.
+   - If the card has an expanded view, put the "← Back to the board" link (`viewUrl __PANEL__ false`) at the top
+     left, before the content.
+3. Run `docker compose run --rm grafana-init` to update the views of a running Grafana. The setup service puts the
+   new dashboard into Grafana when the JSON changes.
 
 ## 4. Setup: panel.json and setup.mjs
 

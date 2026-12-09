@@ -36,6 +36,28 @@ services:
     volumes:
       - n8n_data:/home/node/.n8n
 
+  # The setup page, always on at http://localhost:5680 (SETUP_PORT). The Setup button of the dashboard opens it. It is
+  # the code of this folder (scripts/setup-ui.mjs): it reads and writes .env and config.json here, calls n8n and puts
+  # the dashboard into Grafana (scripts/grafana-sync.mjs). Bound to 127.0.0.1: the page has no login.
+  # SETUP_UID and SETUP_GID: the owner of the files that it writes. `npm run setup` sets them on Linux.
+  setup:
+    image: node:${NODE_VERSION:-22}-alpine
+    restart: unless-stopped
+    user: "${SETUP_UID:-1000}:${SETUP_GID:-1000}"
+    working_dir: /app
+    command: ["node", "scripts/setup-ui.mjs", "--serve"]
+    ports:
+      - "127.0.0.1:${SETUP_PORT:-5680}:${SETUP_PORT:-5680}"
+    environment:
+      - TZ=${TZ:-UTC}
+      - SETUP_HOST=0.0.0.0
+      - SETUP_PORT=${SETUP_PORT:-5680}
+      # n8n and Grafana as this container reaches them. The addresses for the browser come from .env.
+      - N8N_INTERNAL_URL=${N8N_INTERNAL_URL:-http://n8n:5678}
+      - GRAFANA_INTERNAL_URL=${GRAFANA_INTERNAL_URL:-http://grafana:3000}
+    volumes:
+      - .:/app
+
   # Runs once each time Grafana starts: creates the tables, the views and the read-only role grafana_ro.
   grafana-init:
     image: postgres:16-alpine
@@ -61,8 +83,9 @@ services:
         echo 'Set GRAFANA_DB_PASSWORD and GRAFANA_ADMIN_PASSWORD in .env (npm run setup does it).'; exit 1; fi;
         psql -q -v ON_ERROR_STOP=1 -v grafana_password="$$GRAFANA_DB_PASSWORD" -f /db/schema.sql -f /db/grafana.sql
 
-  # Dashboards for the data in Postgres. Bound to 127.0.0.1, like n8n. The datasource and the dashboard come
-  # from grafana/ (provisioning), so they are the same in every checkout.
+  # Dashboards for the data in Postgres. Bound to 127.0.0.1, like n8n. The datasource comes from grafana/
+  # (provisioning). The dashboard comes from the service `setup`, which keeps the layout that the user made in Grafana.
+  # Until that service has run, the start page shows grafana/dashboards/morning-deck.json as it is.
   grafana:
     image: grafana/grafana:${GRAFANA_VERSION:-12.3.0}
     restart: unless-stopped

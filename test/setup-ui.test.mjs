@@ -36,13 +36,13 @@ function fakeN8n({ credentials = [], workflows = {} } = {}) {
   return { makeApi, fetchImpl, calls, created, credentials, workflows };
 }
 
-function setup({ config = null, n8n = fakeN8n(), key = 'good-key', extraEnv = '' } = {}) {
+function setup({ config = null, n8n = fakeN8n(), key = 'good-key', extraEnv = '', env = {}, mode, fetchImpl = n8n.fetchImpl } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'md-setup-'));
   const configFile = join(dir, 'config.json');
   const envFile = join(dir, '.env');
   writeFileSync(envFile, `N8N_URL=http://n8n.test\nN8N_API_KEY=${key}\n${extraEnv}`);
   if (config) writeFileSync(configFile, JSON.stringify(config));
-  const app = createSetupApp({ configFile, envFile, env: {}, makeApi: n8n.makeApi, fetchImpl: n8n.fetchImpl, wait: 0, httpGet: async () => { throw new Error('no network in tests'); } });
+  const app = createSetupApp({ configFile, envFile, env, mode, makeApi: n8n.makeApi, fetchImpl, wait: 0, httpGet: async () => { throw new Error('no network in tests'); } });
   const read = () => JSON.parse(readFileSync(configFile, 'utf8'));
   return { app, n8n, configFile, envFile, read, call: (route, body) => app.routes[route](body) };
 }
@@ -221,6 +221,101 @@ test('the server answers only this computer and only with the token of this run'
   } finally {
     server.close();
   }
+});
+
+test('the always-on page: no token, but only this computer, only with the header and only from its own origin', async () => {
+  const { app } = setup({ config: base, mode: 'open' });
+  let quit = false;
+  const server = http.createServer(app.handler(() => { quit = true; }));
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const { port } = server.address();
+  const get = (path, headers = {}, method = 'GET') => new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, path, method, headers }, (res) => { let b = ''; res.on('data', (c) => { b += c; }); res.on('end', () => resolve({ status: res.statusCode, body: b })); });
+    req.on('error', reject);
+    req.end();
+  });
+  try {
+    assert.equal((await get('/')).status, 200, 'the page opens without a token');
+    assert.equal((await get('/', { Host: 'evil.example' })).status, 403, 'another host name');
+    assert.deepEqual(JSON.parse((await get('/api/ping')).body), { ok: true, dashboard: false, restart: false }, 'ping tells only if the dashboard is in Grafana');
+    assert.equal((await get('/api/state')).status, 403, 'a plain request of another web page has no header');
+    assert.equal((await get('/api/state', { 'X-Setup-Token': 'open', Origin: 'http://evil.example' })).status, 403);
+    assert.equal((await get('/api/state', { 'X-Setup-Token': 'open', Host: 'evil.example' })).status, 403);
+    const ok = await get('/api/state', { 'X-Setup-Token': 'open', Origin: `http://localhost:${port}` });
+    assert.equal(ok.status, 200);
+    assert.equal(JSON.parse(ok.body).mode, 'open');
+    assert.equal((await get('/api/quit', { 'X-Setup-Token': 'open' }, 'POST')).status, 200);
+    assert.equal(quit, false, 'the always-on page does not stop');
+  } finally {
+    server.close();
+  }
+});
+
+test('in Docker: n8n and Grafana are called at their inner addresses, and the links are for the browser', async () => {
+  const seen = [];
+  const n8n = fakeN8n();
+  const { call } = setup({
+    config: base, n8n, extraEnv: 'N8N_URL=http://localhost:5679\nGRAFANA_PORT=3100\nGRAFANA_ADMIN_PASSWORD=g-secret\nSETUP_PORT=5700\n',
+    env: { N8N_INTERNAL_URL: 'http://n8n:5678', GRAFANA_INTERNAL_URL: 'http://grafana:3000' },
+    fetchImpl: async (url, init) => { seen.push(`${init?.method ?? 'GET'} ${url}`); return { ok: false, status: 404, text: async () => '{"message":"Dashboard not found"}' }; },
+  });
+  const s = await call('GET /api/state');
+  assert.equal(s.n8n.url, 'http://localhost:5679');
+  assert.equal(s.grafana.url, 'http://localhost:3100');
+  assert.ok(seen.includes('GET http://n8n:5678/healthz'));
+  assert.ok(seen.includes('GET http://grafana:3000/api/dashboards/uid/morning-deck'));
+  assert.ok(seen.every((u) => !u.includes('localhost')), 'nothing is called at localhost from the container');
+  // an n8n on another computer has one address
+  const far = setup({ config: base, extraEnv: 'N8N_URL=https://n8n.example.com\n', env: { N8N_INTERNAL_URL: 'http://n8n:5678' }, fetchImpl: async (url) => { seen.push(String(url)); return { ok: true, status: 200 }; } });
+  await far.call('GET /api/state');
+  assert.ok(seen.includes('https://n8n.example.com/healthz'));
+});
+
+// A fake Grafana: it keeps one dashboard
+function fakeGrafana({ password = 'g-secret' } = {}) {
+  const g = { dashboard: null, calls: [] };
+  g.fetchImpl = async (url, init = {}) => {
+    const path = String(url).replace(/^https?:\/\/[^/]+/, '');
+    if (!path.startsWith('/api/dashboards') && !path.startsWith('/api/org')) return { ok: true, status: 200 };
+    g.calls.push(`${init.method} ${path}`);
+    const answer = (status, body) => ({ ok: status < 400, status, text: async () => JSON.stringify(body) });
+    if (init.headers.Authorization !== 'Basic ' + Buffer.from(`admin:${password}`).toString('base64')) return answer(401, { message: 'Invalid username or password' });
+    if (init.method === 'GET') return g.dashboard ? answer(200, { dashboard: g.dashboard }) : answer(404, { message: 'Dashboard not found' });
+    if (init.method === 'POST') { g.dashboard = { ...JSON.parse(init.body).dashboard, id: 1, version: (g.dashboard?.version ?? 0) + 1 }; return answer(200, {}); }
+    return answer(200, {});
+  };
+  return g;
+}
+
+test('the dashboard: the state puts it into Grafana, and saves again only after a change', async () => {
+  const g = fakeGrafana();
+  const { call } = setup({ config: base, extraEnv: 'GRAFANA_ADMIN_PASSWORD=g-secret\nSETUP_PORT=5700\n', fetchImpl: g.fetchImpl });
+  assert.deepEqual((await call('GET /api/state')).sync, { ok: true, saved: true });
+  assert.equal(g.dashboard.version, 1);
+  assert.equal(g.dashboard.editable, true);
+  assert.equal(g.dashboard.templating.list.find((v) => v.name === 'setup_url').query, 'http://localhost:5700', 'the Setup button opens this setup page');
+  assert.ok(!JSON.stringify(g.dashboard).includes('"mdk"'));
+  // the user removes a card in Grafana
+  g.dashboard = { ...g.dashboard, panels: g.dashboard.panels.filter((p) => p.title !== 'Sprint'), version: 2 };
+  assert.deepEqual((await call('GET /api/state')).sync, { ok: true, saved: false });
+  assert.equal(g.dashboard.version, 2, 'no change of the source: no save over the user');
+});
+
+test('the dashboard: without Grafana the page still works and says why', async () => {
+  const none = await setup({ config: base }).call('GET /api/state');
+  assert.equal(none.sync.ok, false);
+  assert.match(none.sync.error, /GRAFANA_ADMIN_PASSWORD is not in \.env/);
+  const wrong = setup({ config: base, extraEnv: 'GRAFANA_ADMIN_PASSWORD=old\n', fetchImpl: fakeGrafana().fetchImpl });
+  assert.match((await wrong.call('GET /api/state')).sync.error, /does not accept the password of \.env/);
+  const down = setup({ config: base, extraEnv: 'GRAFANA_ADMIN_PASSWORD=x\n', fetchImpl: async () => { throw new Error('connect ECONNREFUSED'); } });
+  assert.match((await down.call('GET /api/state')).sync.error, /Grafana does not answer at http:\/\/localhost:3000/);
+  // Grafana runs since before the update: it still has the dashboard from the file, which nobody can save
+  const old = setup({ config: base, extraEnv: 'GRAFANA_ADMIN_PASSWORD=x\n', fetchImpl: async (url, init) => (init?.method === 'POST'
+    ? { ok: false, status: 400, text: async () => '{"message":"Cannot save provisioned dashboard"}' }
+    : { ok: false, status: 404, text: async () => '{}' }) });
+  const sync = (await old.call('GET /api/state')).sync;
+  assert.match(sync.error, /Restart Grafana one time: run `docker compose restart grafana`/);
+  assert.equal(sync.restart, true);
 });
 
 test('a pasted link fills fields and rows; a link for another service is refused with an example', async () => {
