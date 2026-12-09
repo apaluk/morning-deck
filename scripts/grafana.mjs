@@ -84,10 +84,12 @@ function card(key, pos, sql, file, { title = '', empty = 'Nothing here.', emptyF
 }
 
 const tone = (col, good) => `CASE WHEN ${col} IS NULL THEN 'none' WHEN ${good} THEN 'good' ELSE 'bad' END`;
-// The step of the Crashlytics graphs: hourly up to 7 days; daily above. `young` is a boolean SQL expression: a release
-// with fewer than 7 daily points uses the hourly points in every range, so its graph is full.
-const shortRange = "interval '${range}' <= interval '7 days'";
-const stepOf = (young) => `CASE WHEN ${shortRange}${young ? ` OR ${young}` : ''} THEN 'hour' ELSE 'day' END`;
+// The step of the Crashlytics graphs: hourly for 24 hours; daily for 7 days and more. `young` is a boolean SQL
+// expression: a release with fewer than 7 daily points uses the hourly points in the ranges above 7 days, so its graph
+// is full. In the 7-day range the daily points of a young release already cover its whole life.
+const shortRange = "interval '${range}' < interval '7 days'";
+const longRange = "interval '${range}' > interval '7 days'";
+const stepOf = (young) => `CASE WHEN ${shortRange}${young ? ` OR (${longRange} AND ${young})` : ''} THEN 'hour' ELSE 'day' END`;
 // Whole days since a time, and '1 day' / '4 days' for a number of days
 const wholeDays = (col) => `floor(extract(epoch FROM now() - ${col}) / 86400)::int`;
 const dayCount = (n) => `${n} || CASE WHEN ${n} = 1 THEN ' day' ELSE ' days' END`;
@@ -210,9 +212,14 @@ SELECT icon, title, sub, url, tone, count(*) OVER () AS total, CASE WHEN bool_or
 
   // ---- Crashlytics: all versions and the latest release, side by side ---------------------------------------
   // Each card has 4 numbers and 2 small graphs (grafana/cards/charts.js draws them; Grafana graphs zoom and cannot
-  // be inside a card). *Top crashes* opens the panel view, where the card also shows the top crashes.
-  const issuesJson = (kind) => `(SELECT COALESCE(json_agg(json_build_object('title', i.title, 'sub', i.subtitle, 'url', i.url, 'users', i.users, 'events', i.events) ORDER BY i.rank), '[]')
-         FROM grafana_crash_issues i WHERE i.app = a.app AND i.kind = '${kind}')`;
+  // be inside a card). The link at the bottom opens the issues of the app in the Firebase console, for the chosen range.
+  // The release card filters them to the latest release ("3.4.0 (340)": the version and the build number).
+  // A console link without an app (only the project) opens as it is.
+  const consoleTime = `CASE '\${range}' WHEN '24h' THEN 'last-twenty-four-hours' WHEN '7d' THEN 'last-seven-days' WHEN '30d' THEN 'last-thirty-days' ELSE 'last-ninety-days' END`;
+  const consoleLink = (release) => `CASE WHEN a.console_url LIKE '%/crashlytics/app/%'
+         THEN regexp_replace(a.console_url, '(/crashlytics/app/[^/?#]+).*$', '\\1') || '/issues?state=open&time=' || ${consoleTime} || '&types=crash'${release
+    ? ` || '&versions=' || replace(replace(a.version || COALESCE(' (' || a.build || ')', ''), '+', '%2B'), ' ', '%20')` : ''}
+         ELSE NULLIF(a.console_url, '') END AS link`;
   // The points of the chosen range ('all' = all versions, 'release' = the latest release). It does not use $__timeFilter:
   // the range chooser sets the variable, and the time range of the dashboard stays hidden.
   const young = "h.young";
@@ -221,7 +228,7 @@ SELECT icon, title, sub, url, tone, count(*) OVER () AS total, CASE WHEN bool_or
            AND h.t > now() - interval '\${range}' AND h.granularity = ${stepOf(scope === 'release' ? young : '')})`;
   // The subtitle of the graphs, for example "last 30 days, daily"
   const rangeText = (scope) => `CASE '\${range}' ${RANGES.map(([v, t]) => `WHEN '${v}' THEN '${t.toLowerCase()}'`).join(' ')} END || ', ' || CASE WHEN ${scope === 'release'
-    ? `${shortRange} OR EXISTS (SELECT 1 FROM grafana_crash_history y WHERE y.app = a.app AND y.scope = 'release' AND y.young)` : shortRange} THEN 'hourly' ELSE 'daily' END`;
+    ? `${shortRange} OR (${longRange} AND EXISTS (SELECT 1 FROM grafana_crash_history y WHERE y.app = a.app AND y.scope = 'release' AND y.young))` : shortRange} THEN 'hourly' ELSE 'daily' END`;
   // The card numbers: the totals of the chosen range (distinct users in the whole range, not a sum of the points)
   const totalsJoin = (scope) => `LEFT JOIN grafana_crash_totals t ON t.app = a.app AND t.scope = '${scope}' AND t.range = '\${range}'`;
   const charts = readCard('charts.js');
@@ -231,22 +238,22 @@ SELECT icon, title, sub, url, tone, count(*) OVER () AS total, CASE WHEN bool_or
   panels.push(
     card('crash-all', [L, y, half, 7], `
 SELECT a.app, (SELECT count(*) FROM grafana_crash_apps) > 1 AS many,
-       t.crash_free_users AS users, t.crash_free_sessions AS sessions, t.anr_rate AS anr, t.users AS people, ${rangeName} AS numbers_range,
+       t.crash_free_users AS users, t.crash_free_sessions AS sessions, t.anr_rate AS anr, t.users AS people,
        ${tone('t.crash_free_users', `t.crash_free_users > ${cfMin('a')}`)} AS users_tone,
        ${tone('t.crash_free_sessions', `t.crash_free_sessions > ${cfMin('a')}`)} AS sessions_tone,
        ${tone('t.anr_rate', `t.anr_rate <= ${anrMax('a')}`)} AS anr_tone,
        ${rangeSeries('all', 'crash_free_users')} AS users_series, ${rangeSeries('all', 'anr_rate')} AS anr_series, ${limits}, ${rangeText('all')} AS range_text,
-       ${issuesJson('all')} AS crashes
+       ${consoleLink(false)}
 FROM grafana_crash_apps a ${totalsJoin('all')} ORDER BY a.app`, 'crash-card.hbs', { title: 'Crashlytics · all versions', empty: 'No Crashlytics data yet.', afterRender: charts }),
     card('crash-release', [L + half, y, half, 7], `
 SELECT a.app, (SELECT count(*) FROM grafana_crash_apps) > 1 AS many,
        regexp_replace(a.version, '-[0-9a-f]{6,}$', '') AS version,
-       t.crash_free_users AS users, t.crash_free_sessions AS sessions, t.anr_rate AS anr, t.users AS people, ${rangeName} AS numbers_range,
+       t.crash_free_users AS users, t.crash_free_sessions AS sessions, t.anr_rate AS anr, t.users AS people,
        ${tone('t.crash_free_users', `t.crash_free_users > ${cfMin('a')}`)} AS users_tone,
        ${tone('t.crash_free_sessions', `t.crash_free_sessions > ${cfMin('a')}`)} AS sessions_tone,
        ${tone('t.anr_rate', `t.anr_rate <= ${anrMax('a')}`)} AS anr_tone,
        ${rangeSeries('release', 'crash_free_users')} AS users_series, ${rangeSeries('release', 'anr_rate')} AS anr_series, ${limits}, ${rangeText('release')} AS range_text,
-       ${issuesJson('top')} AS crashes, ${issuesJson('new')} AS fresh
+       ${consoleLink(true)}
 FROM grafana_crash_apps a ${totalsJoin('release')} WHERE a.version IS NOT NULL ORDER BY a.app`, 'crash-card.hbs', { title: 'Crashlytics · latest release', empty: 'No release data yet.', afterRender: charts }),
   );
   y += 7;

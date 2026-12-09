@@ -65,7 +65,7 @@
 .mdk .rng-cap b { font-weight: 600; color: var(--text); }
 @media (prefers-reduced-motion: reduce) { .mdk.rng.ready .rng-pill, .mdk .rng-seg { transition: none; } }
 
-/* Crashlytics cards: 4 numbers and 2 small graphs; the top crashes in the panel view */
+/* Crashlytics cards: 4 numbers, 2 small graphs and a link to the Firebase console */
 .mdk.cc { display: flex; flex-direction: column; gap: 8px; padding: 0 6px 2px; overflow-y: auto; }
 .mdk .cc-app { display: flex; flex-direction: column; gap: 8px; }
 .mdk .cc-grid { display: grid; grid-template-columns: repeat(4, minmax(0, max-content)); gap: 4px 28px; align-items: end; }
@@ -92,18 +92,11 @@
 .mdk .chart.anr .line { stroke: var(--warn); } .mdk .chart.anr .area { fill: var(--warn); }
 .mdk .chart-none { font-size: 12px; color: var(--muted); padding-top: 24px; }
 .mdk .cc-toggle { font-size: 12px; font-weight: 600; color: var(--link); }
-.mdk .cc-foot { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-top: auto; }
-.mdk .cc-foot .cap { margin-top: 0; }
+.mdk .cc-foot { display: flex; align-items: baseline; gap: 16px; margin-top: auto; }
 .mdk.cc.open { padding: 8px 16px; gap: 16px; }
 .mdk.cc.open .cc-grid { gap: 8px 48px; }
 .mdk.cc.open .big { font-size: 40px; } .mdk.cc.open .mid { font-size: 28px; }
 .mdk.cc.open .cc-charts { max-width: 1100px; gap: 32px; } .mdk.cc.open .chart { height: 180px; }
-.mdk .crashes { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; max-width: 1100px; }
-.mdk .crashes .lbl { margin-top: 10px; }
-.mdk .crash { display: grid; grid-template-columns: 28px minmax(0, 1fr) 110px 110px; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); }
-.mdk .crash a { display: block; font-weight: 600; font-size: 14px; }
-.mdk .rank { width: 24px; height: 24px; border-radius: 7px; background: var(--bad-bg); color: var(--bad-ink); display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 12px; }
-.mdk .cnt { font-size: 13px; color: var(--muted); text-align: right; }
 
 /* Pull requests. The card: my PRs and their problems on the left, the reviews I owe on the right.
    In the panel view: filter chips and a table per repo. */

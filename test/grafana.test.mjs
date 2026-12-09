@@ -83,12 +83,14 @@ test('the dashboard: the brief on the left, the sections on the right, no rows, 
   const chooser = top[1];
   assert.equal(chooser.title, '');
   assert.deepEqual([chooser.gridPos.x, chooser.gridPos.y, chooser.gridPos.w], [brief.w, 0, 24 - brief.w]);
-  // the 2 crash cards share one line, half each, under the chooser; they draw their graphs and link to their own panel view
+  // the 2 crash cards share one line, half each, under the chooser; they draw their graphs and link to the Firebase console
   const crash = top.filter((p) => p.title.startsWith('Crashlytics'));
   const crashY = chooser.gridPos.y + chooser.gridPos.h;
   assert.deepEqual(crash.map((c) => [c.gridPos.x, c.gridPos.y, c.gridPos.w]), [[brief.w, crashY, (24 - brief.w) / 2], [brief.w + (24 - brief.w) / 2, crashY, (24 - brief.w) / 2]]);
   for (const c of crash) {
-    assert.ok(c.options.content.includes(`(expanded ${c.id})`) && c.options.content.includes(`{{viewUrl ${c.id} true}}`), c.title);
+    assert.ok(c.options.content.includes('href="{{link}}"') && !c.options.content.includes(`{{viewUrl ${c.id} true}}`), c.title);
+    assert.ok(!/Top crashes|Numbers:/.test(c.options.content), c.title);
+    assert.match(c.targets[0].rawSql, /AS link/, c.title);
     assert.match(c.options.afterRender, /querySelectorAll\('\.mdk \.chart'\)/, c.title);
     assert.match(c.targets[0].rawSql, /AS users_series,[\s\S]*AS anr_series/, c.title);
     // one threshold from config.json (through the snapshot) for the colors and the red line
@@ -789,7 +791,8 @@ test('every dashboard query runs as grafana_ro, and grafana_ro cannot write', { 
   // Every crash query once per range value: the points and the step (hour or day) that the graphs get.
   // Android: all versions with 90 days, and a release of 3 days (young). iOS: a release of 40 days (not young).
   const clock = Date.now();
-  const android = retime(crash.apps[0], clock, { hours: 168, days: 90, young: { hours: 72, days: 3 } });
+  const consoleUrl = 'https://console.firebase.google.com/project/demo/crashlytics/app/android:com.example.app/issues';
+  const android = { ...retime(crash.apps[0], clock, { hours: 168, days: 90, young: { hours: 72, days: 3 } }), console: consoleUrl };
   const ios = { ...retime(crash.apps[0], clock, { hours: 168, days: 90, young: { hours: 168, days: 40 } }), label: 'iOS PROD' };
   sql(withData(store['Store Crashlytics'], { ...crash, generatedAt: new Date().toISOString(), apps: [android, ios] }));
   const dashboard = buildDashboard();
@@ -799,7 +802,7 @@ test('every dashboard query runs as grafana_ro, and grafana_ro cannot write', { 
   const expected = {
     // range: [all versions: points, step], [young release: points, step], [old release: points, step]
     '24h': [[24, 'hour'], [24, 'hour'], [24, 'hour']],
-    '7d': [[168, 'hour'], [72, 'hour'], [168, 'hour']],
+    '7d': [[7, 'day'], [3, 'day'], [7, 'day']],
     '30d': [[30, 'day'], [72, 'hour'], [30, 'day']],
     '90d': [[90, 'day'], [72, 'hour'], [40, 'day']],
   };
@@ -814,11 +817,17 @@ test('every dashboard query runs as grafana_ro, and grafana_ro cannot write', { 
       [release.find((r) => r.app === 'iOS PROD').users_series, old, `old release, ${range}`],
     ]) assert.deepEqual([series.length, stepOf(series)], want, what);
     assert.deepEqual(asJson("SELECT '${range}' AS range", range), [{ range }]);
+    // the links open the issues in the Firebase console for the range; the release card filters to the release
+    const time = { '24h': 'last-twenty-four-hours', '7d': 'last-seven-days', '30d': 'last-thirty-days', '90d': 'last-ninety-days' }[range];
+    const app = 'https://console.firebase.google.com/project/demo/crashlytics/app/android:com.example.app';
+    assert.equal(everything.link, `${app}/issues?state=open&time=${time}&types=crash`, `all versions link, ${range}`);
+    const rel = release.find((r) => r.app === 'Android PROD');
+    assert.equal(rel.link, `${app}/issues?state=open&time=${time}&types=crash&versions=${encodeURIComponent(`${android.latest.version} (${android.latest.build})`)}`, `release link, ${range}`);
     // the subtitle names the range and the step
     const text = (r) => r.range_text;
-    assert.equal(text(everything), { '24h': 'last 24 hours, hourly', '7d': 'last 7 days, hourly', '30d': 'last 30 days, daily', '90d': 'last 90 days, daily' }[range]);
-    assert.equal(text(release.find((r) => r.app === 'Android PROD')), { '24h': 'last 24 hours, hourly', '7d': 'last 7 days, hourly', '30d': 'last 30 days, hourly', '90d': 'last 90 days, hourly' }[range]);
-    assert.equal(text(release.find((r) => r.app === 'iOS PROD')), { '24h': 'last 24 hours, hourly', '7d': 'last 7 days, hourly', '30d': 'last 30 days, daily', '90d': 'last 90 days, daily' }[range]);
+    assert.equal(text(everything), { '24h': 'last 24 hours, hourly', '7d': 'last 7 days, daily', '30d': 'last 30 days, daily', '90d': 'last 90 days, daily' }[range]);
+    assert.equal(text(release.find((r) => r.app === 'Android PROD')), { '24h': 'last 24 hours, hourly', '7d': 'last 7 days, daily', '30d': 'last 30 days, hourly', '90d': 'last 90 days, hourly' }[range]);
+    assert.equal(text(release.find((r) => r.app === 'iOS PROD')), { '24h': 'last 24 hours, hourly', '7d': 'last 7 days, daily', '30d': 'last 30 days, daily', '90d': 'last 90 days, daily' }[range]);
   }
   assert.equal(sql("select count(*) from pg_class where relname = 'crash_metrics'"), '0');
 
