@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Incidents Card Mocks</title>
 <style>
-  /* Page around the mocks (Grafana-like background) */
+  /* Page around the mocks (board-like background) */
   :root { --page: #f4f5f5; --panel: #ffffff; --panel-line: #e4e6ea; --ink: #1b1d21; --sub: #5f6672; }
   body.dark { --page: #111217; --panel: #181b1f; --panel-line: #2a2e35; --ink: #e9ebef; --sub: #9aa3af; }
   body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.45 Inter, -apple-system, 'Segoe UI', Roboto, sans-serif; }
@@ -21,12 +21,12 @@
   .notes h2 { font-size: 17px; margin: 0 0 6px; }
   .notes p, .notes li { color: var(--sub); font-size: 13px; margin: 0 0 6px; }
   .notes ul { padding-left: 18px; margin: 0; }
-  /* The Grafana panel: 8 of 24 columns and 5 rows high (about 520 x 182 px) */
+  /* The card: 8 of 24 columns and 5 rows high (about 520 x 182 px) */
   .gpanel { width: var(--w, 520px); max-width: 100%; height: 182px; background: var(--panel); border: 1px solid var(--panel-line); border-radius: 6px; display: flex; flex-direction: column; overflow: hidden; }
   .gpanel-h { height: 32px; flex: none; display: flex; align-items: center; padding: 0 10px; font-size: 14px; font-weight: 500; }
   .gpanel-b { flex: 1; min-height: 0; padding: 0 8px 8px; }
 
-  /* Tokens and base classes from grafana/cards/cards.css */
+  /* Tokens and base classes from board/cards/cards.css */
   .mdk { box-sizing: border-box; height: 100%; font-size: 13px; line-height: 1.35; color: var(--text); font-variant-numeric: tabular-nums; }
   .mdk * { box-sizing: border-box; }
   .mdk a { color: var(--text); text-decoration: none; }
@@ -112,9 +112,9 @@
 <body>
 <main>
   <h1>Incidents card: 3 mocks for the board</h1>
-  <p class="intro">The board card is 8 of 24 columns wide and 5 rows high, as in <code>scripts/grafana.mjs</code>. All data is made up.
+  <p class="intro">The board card is 8 of 24 columns wide and 5 rows high, as in <code>scripts/cards.mjs</code>. All data is made up.
     In all 3 mocks I have 6 incidents: 3 in progress, 2 to do, 1 waiting for the customer (SLA paused). 1 is breached and 2 are due in less than 24 h.
-    The queue has 41 open incidents for all teams, and 4 are unassigned. A click on a number opens the panel view.</p>
+    The queue has 41 open incidents for all teams, and 4 are unassigned. A click on a number opens the expanded view.</p>
   <div class="bar">
     <button data-theme="light" aria-pressed="true">Light</button>
     <button data-theme="dark" aria-pressed="false">Dark</button>
@@ -181,7 +181,7 @@
       <p>The 3 counts are equal at the top. The bar below shows only the time limit.</p>
       <ul>
         <li>Mine, Unassigned and All teams are 3 tiles. The Mine tile shows how many are in progress. The other states are in its tooltip.</li>
-        <li>The bar puts my incidents in 4 groups: breached, less than 24 h, ok and paused. A click on a group opens the panel view with that filter.</li>
+        <li>The bar puts my incidents in 4 groups: breached, less than 24 h, ok and paused. A click on a group opens the expanded view with that filter.</li>
         <li>The line above the bar names the next deadline.</li>
       </ul>
     </div>

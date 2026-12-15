@@ -1,7 +1,7 @@
 // Builds the Pipelines card data from the Azure DevOps builds (config.json → pipelines), and returns it.
 // The Store pipelines node saves it in Postgres.
 //   result: succeeded and partiallySucceeded count as succeeded (partial is marked), failed is failed,
-//           canceled is listed but not counted. Failure rate = failed / (succeeded + failed); Grafana computes it.
+//           canceled is listed but not counted. Failure rate = failed / (succeeded + failed); the board computes it.
 const CONFIG = __CONFIG__;
 const LIMIT = 5000; // $top of the request: a project with more runs in 90 days is cut
 const cfg = CONFIG.pipelines;

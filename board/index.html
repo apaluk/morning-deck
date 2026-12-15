@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Morning Deck</title>
+<link rel="stylesheet" href="/vendor/gridstack.css">
+<link rel="stylesheet" href="/cards/cards.css">
+<link rel="stylesheet" href="/board.css">
+</head>
+<body>
+<!-- The slim header: the title, the range chooser (the card `range`), and the buttons -->
+<header class="hdr" id="hdr">
+  <span class="hdr-title">Morning Deck</span>
+  <div class="hdr-range" id="range-host"></div>
+  <span class="hdr-sp"></span>
+  <a class="hbtn" id="setup" target="_blank" rel="noopener" title="Open the setup page: panels, their settings and the cards of this board">⚙ Setup</a>
+  <button class="hbtn" id="refresh" type="button" title="Refresh the board">↻ Refresh</button>
+  <button class="hbtn" id="edit" type="button" aria-pressed="false" title="Move, resize and remove cards">✥ Edit layout</button>
+</header>
+<div class="editbar" id="editbar" hidden>
+  <span class="muted">Drag a card to move it, drag a corner to resize it, select ✕ to remove it.</span>
+  <button class="hbtn" id="reset" type="button">Reset layout</button>
+  <span class="removed">
+    <button class="hbtn" id="removed" type="button" aria-expanded="false">Show removed cards (0)</button>
+    <div class="removed-list" id="removed-list" hidden></div>
+  </span>
+</div>
+<div class="err" id="err" role="alert" hidden></div>
+<main class="page">
+  <div class="grid-stack" id="grid"></div>
+  <div id="full" hidden></div>
+</main>
+<script src="/vendor/handlebars.js"></script>
+<script src="/vendor/gridstack-all.js"></script>
+<script type="module" src="/board.js"></script>
+</body>
+</html>

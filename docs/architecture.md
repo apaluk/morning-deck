@@ -19,7 +19,7 @@ flowchart TB
 
   subgraph pg["Postgres"]
     state[("panel_state<br/><i>latest snapshot per panel,<br/>with the Crashlytics history</i>")]
-    views[["grafana_* views<br/><i>jsonb to columns</i>"]]
+    views[["board_* views<br/><i>jsonb to columns</i>"]]
     state --> views
   end
 
@@ -27,9 +27,9 @@ flowchart TB
     action["POST …/action<br/>Prepare action → Call DevOps"]
   end
 
-  subgraph graf["Grafana"]
-    init["grafana-init<br/><i>schema, views, grafana_ro</i>"]
-    dash["Morning Deck dashboard<br/><i>brief, cards</i>"]
+  subgraph brd["Board"]
+    init["db-init<br/><i>schema, views, board_ro</i>"]
+    board["board service<br/><i>brief, cards, Gridstack layout</i>"]
   end
 
   you(("You"))
@@ -37,8 +37,8 @@ flowchart TB
   ado & fcr & jsm & gp & hc --> panels
   store -- "save" --> state
   init -. "each start" .-> views
-  views -- "SELECT as grafana_ro" --> dash
-  dash -- ":3000" --> you
+  views -- "SELECT as board_ro" --> board
+  board -- ":3000" --> you
   you -. "Rerun / Rebuild / Run build" .-> action
   action -. "retry or queue a build" .-> ado
 
@@ -50,14 +50,14 @@ flowchart TB
   class ado,fcr,jsm,gp,hc ext
   class trig,panels,store,action flow
   class state,views db
-  class init,dash gr
+  class init,board gr
   class you user
   classDef group fill:none,stroke:#9aa0a8,stroke-dasharray:4 3,color:#7a808a
-  class apis,collect,pg,serve,graf group
+  class apis,collect,pg,serve,brd group
 ```
 
-Solid lines show the data, dotted lines the build buttons and the Grafana start. Only the hourly run (or a POST to
-`…/refresh`) calls the APIs. Grafana reads the data from Postgres. n8n does not serve a page.
+Solid lines show the data, dotted lines the build buttons and the start of the board. Only the hourly run (or a POST to
+`…/refresh`) calls the APIs. The board reads the data from Postgres. n8n does not serve a page.
 
 ## Workflow
 
@@ -66,12 +66,12 @@ Solid lines show the data, dotted lines the build buttons and the Grafana start.
 - The panels do not depend on each other. Each ends with a *Store* node that saves its snapshot. After the last panel,
   *Collect snapshots* (`workflow/collect.js`) builds the answer of the refresh webhook.
 - The HTTP and Postgres nodes continue on errors. A broken credential shows as an error of that source only, in the
-  view `grafana_errors` (the brief shows it as *No fresh data*).
+  view `board_errors` (the brief shows it as *No fresh data*).
 - Manual test runs in the n8n editor also write to the database.
 - The morning message (`message.enabled`) is a second, small chain in the same workflow: *Message time* (cron, Monday
   to Friday at `message.time`) or *Message webhook* (`…/message`, the **Send a test message** button of the setup page) →
   *Message items* (Postgres) → *Build message* (`workflow/message.js`) → *Send to Teams*. *Message items* runs the SQL
-  of the brief card (`@sql:brief` in the template is `messageSql()` of `scripts/grafana.mjs`, with the default range),
+  of the brief card (`@sql:brief` in the template is `messageSql()` of `scripts/cards.mjs`, with the default range),
   so the message and the dashboard show the same list. *Build message* returns nothing on a date in
   `message.skipDates` or when no item is red or amber, and then *Send to Teams* does not run. It makes an Adaptive
   Card. *Send to Teams* posts it to `message.webhookUrl`; the `sig` value of that address comes from the n8n credential
@@ -102,118 +102,115 @@ loses it on the next run.
 
 The *Store* nodes send the snapshot as one parameter (`$1`), so the SQL text never contains data.
 
-## Grafana
+## Board
 
-Grafana is the `grafana` service in `docker-compose.yml`. It shows the dashboard at http://localhost:3000.
+The board is the `board` service in `docker-compose.yml`. It shows the dashboard at http://localhost:3000
+(`BOARD_PORT` in `.env`).
 
-- `grafana-init` runs at each start. It applies `db/schema.sql` and `db/grafana.sql`: the tables, the `grafana_*` views
-  and the role `grafana_ro` (password `GRAFANA_DB_PASSWORD`). Grafana starts only after it succeeds.
-- `grafana_ro` is read-only and can read only the views. The views turn the `jsonb` snapshots into
-  columns. If a snapshot changes its shape, change the view, not the dashboard.
-- The dashboard is generated: edit `scripts/grafana.mjs` and run `npm run grafana`. A test checks that the JSON is up
-  to date and runs every query as `grafana_ro` against demo data. Other settings are constants in the same file
-  (`ACTION_URL` and others).
-- Grafana does not load the dashboard from the file. The service `setup` puts it into Grafana through the HTTP API
-  (`scripts/grafana-sync.mjs`): at its start, when the file changes, and when the setup page opens. See *The layout of
-  the user* below.
+- `db-init` runs at each start, before the board. It applies `db/schema.sql` and `db/board.sql`: the tables, the
+  `board_*` views and the role `board_ro` (password `BOARD_DB_PASSWORD`). The board starts only after it succeeds.
+  `db/board.sql` also drops the names of the old Grafana dashboard (the views `grafana_*`, the function
+  `grafana_array` and the role `grafana_ro`) when a database still has them. An `.env` from before the rename has the
+  password as `GRAFANA_DB_PASSWORD`: `docker-compose.yml` and `npm run setup` still accept that name.
+- `board_ro` is read-only and can read only the views. The views turn the `jsonb` snapshots into
+  columns. If a snapshot changes its shape, change the view, not the card.
+- **Server** (`scripts/board-server.mjs`, `node:http`, the npm package `postgres`). It runs the card SQL as `board_ro`
+  and sends the rows to the page. Each card query runs on its own, so a broken query breaks only its own card.
+  `${range}` and `${platform}` are replaced only with the values of the lists `RANGES` and `PLATFORMS`: any other
+  value gives HTTP 400. Numbers are sent as numbers and JSON columns as text. The server sends only the files of a
+  fixed list (`STATIC`). No other path is a file.
+- **Cards** (`scripts/cards.mjs`). It has the SQL, the place and the template of each card. `buildBoard({ enabled })`
+  returns the cards with `key`, `id`, `name`, `pos`, `sql`, `template`, `emptyTemplate` and `script`. Edit that file to
+  change a query or the places. A test runs every query as `board_ro` against demo data. Other settings are constants
+  in the same file (`ACTION_URL` and others). The templates, CSS and scripts are in `board/cards`.
+  A panel that is off (not in `page.panels`) has no cards: the server reads `config.json` (mounted read-only) and reads
+  it again when it changes. The cards that stay fill its place.
+- **Page** (`board/index.html`, `board.js`, `board.css`). Handlebars (from `node_modules`, no CDN, no build step)
+  draws each card with the helpers of `board/cards/helpers.js`. Then the script of the card runs. `board.js` gives
+  each script a `context`: `element`, `handlebars`, `data` (the rows), `board.theme.isDark` (`prefers-color-scheme`),
+  `board.refresh()`, `board.setVars()` (the range and platform go into the address as `var-range` and `var-platform`)
+  and `board.replaceVariables()` (`${action_url}`, `${setup_url}`, `${range}`, `${platform}`). The board refreshes
+  every 5 minutes, and the **Refresh** button refreshes at once.
+- **Header.** 32 px: the title, the range chooser (`range.hbs`), **⚙ Setup**, **↻ Refresh** and **✥ Edit layout**.
+  The brief template has the same Setup and Refresh buttons. The board hides them (`board.css`).
+- **Layout** (Gridstack, 24 columns): the brief on the left, the cards on the right. The range chooser is in the
+  header, not in the grid. The screen part is 23 grid rows high: the brief, and on the right the Crashlytics cards
+  (7), pull requests, pipelines and incidents (5), the Google Play *Release Rollout* card and the Sprint card side by
+  side, half each (6), and the Honeycomb cards (5). A card opens its expanded view for more: the PR table per repo,
+  the runs of the pipelines or the incident lists.
+- **The layout of the user.** **Edit layout** turns drag and resize on; **✕** removes a card; **Show removed cards**
+  brings it back at the bottom; **Reset layout** deletes the saved layout. The layout is saved by `PUT /api/layout` in
+  `/data/layout.json` (the volume `board_data`). It is not in `config.json`. A write needs the Origin of the page of
+  the board (as the setup page) and a JSON body, and the places are checked. The rules of `mergeLayout`
+  (`board/layout-merge.js`, pure): a card that you removed stays away, a new card goes to the bottom, and a layout that
+  you never changed follows the new default places.
+- Each card has a key (the first argument of `card('<key>', …)` in `scripts/cards.mjs`). The saved layout uses the keys.
+  Do not change the key of a card.
+- **Expanded view.** `?viewPanel=panel-<id>` shows one card on the whole page, with the "← Back to the board" link
+  first (a test checks that).
+- **Phone and tablet.** Below 1100 px the cards stack (CSS grid, one column up to 768 px, two columns above), each as
+  high as its content. Edit layout is for the desktop.
 - The Crashlytics thresholds come from `config.json` (`crashlytics.crashFreeMin` and `anrMax`), through the snapshot
-  (columns `crash_free_min` and `anr_max` of `grafana_crash_apps`). One threshold is used for the color of the
+  (columns `crash_free_min` and `anr_max` of `board_crash_apps`). One threshold is used for the color of the
   numbers, the red line of the graphs and the alerts of the brief. For the Google Play bad-behavior limits, set
   `crashFreeMin` to 98.91 and `anrMax` to 0.47.
-- The cards are [Business Text](https://grafana.com/grafana/plugins/marcusolsson-dynamictext-panel/) panels
-  (version 6.1.0, installed from its GitHub release, because some networks block the Grafana catalog). The templates,
-  CSS and scripts are in `grafana/cards`. Each template becomes one line, because it goes through Markdown.
-- The dashboard has the cards of all panels. A panel that is off (not in `page.panels`) has no data, and its cards
-  say so. The user can hide such cards.
-- The layout: the brief on the left, the cards on the right. There are no detail tables. The screen part is 24 grid
-  rows high (`H` in `scripts/grafana.mjs`): the brief, and on the right the range chooser (1), the Crashlytics cards
-  (7), pull requests and incidents (5), the Google Play *Release Rollout* card and the Sprint card side by side, half
-  each (6), and the Honeycomb cards (5). A card opens its panel view (`viewPanel=panel-<id>`) for more: the PR table
-  per repo, the runs of the pipelines or the incident lists.
-- The cards have no Grafana title. Each card has its own **title bar** (`ttl-bar` in `cards.css`, the `title` option
-  of `card()` in `scripts/grafana.mjs`): the title on the left (16 px, bold) and the links to other tools on the right
+- Each card has its own **title bar** (`ttl-bar` in `cards.css`, the `title` option of `card()` in
+  `scripts/cards.mjs`): the title on the left (14 px) and the links to other tools on the right
   (*Crashlytics ↗*, *DevOps ↗*, *Jira ↗*, *Play Console ↗*). It looks the same on every card. The links are in
   the title bar only, not in the card. The brief and the range chooser have no title bar.
 - The brief has **no health banner**. The query still gives the column `verdict` over all brief items, also those cut
   by the limit of 8 (window functions before the `LIMIT`): any `bad` item gives `bad`, else any `warn` item gives
   `warn`, else `good`. Only the Teams morning message uses it ("Overall health").
 - The **top line of the brief** (helper `dataTime`) shows the date and the time of the data: the newest save of
-  `grafana_updates` (column `upd_ms` of the brief query), for example "data from 16:45 (4 min ago)". When one source
+  `board_updates` (column `upd_ms` of the brief query), for example "data from 16:45 (4 min ago)". When one source
   is more than 10 minutes older (`old_panel`, `old_ms`), the line names it, for example "Google Play from 15:00". The
   empty brief has no query rows, so it shows the date and the clock.
 - A **brief item** has the color of its tone on the title. The column `view` of the brief query names the card that
   shows the item: `prs`, `pipelines`, `incidents`, `crash-all` or `crash-release` (`BRIEF_VIEWS` in
-  `scripts/grafana.mjs`). A click on the title opens the panel view of that card (helper `briefView`). The build puts a
-  map from card keys to panel ids into `brief.hbs` (`__VIEWS__`), only for the cards that are on the board. An item
-  without a card opens its `url` from the title. An item with a `url` (Jira, Azure DevOps, Firebase, Google Play,
-  Honeycomb) also has a ↗ button that opens it.
-- The **icon of a brief item** is a Lucide SVG (ISC license, `grafana/cards/icons/`, with its `LICENSE`). The column
-  `ico` of the brief query is the file name without `.svg`. Grafana sanitizes the HTML of a card and removes every
-  `<svg>`. So `brief.hbs` has the text icon and the name (`data-ico`), and the afterRender script `brief-icons.js`
-  puts in the SVG after the render, as `charts.js` does with the graphs. The build (`briefIcons` in
-  `scripts/grafana.mjs`) turns each shape into a `<path d>`, one path for each shape, and puts the map into the script.
-  `cards.css` gives the stroke, in the color of the tone. If no file has the name, the card shows the text icon of the column `icon`. The Teams
-  message still uses the text icon. To change an icon, put the Lucide file into `grafana/cards/icons/`, change the
-  name in the query and delete the old file (a test finds unused files).
-- The card graphs are SVG from `charts.js`, because a Grafana graph cannot be inside a card and always zooms. The data
-  fills at least 40 % of the height. The red bad-behaviour line shows only when that rule still holds.
-- The build buttons (`pr-actions.js`) send the column `action` of `grafana_prs` to the n8n webhook `<path>/action`
-  (the hidden variable `action_url`).
-- The control bar is hidden. The board refreshes every 5 minutes, and the brief has a *Refresh* button (`refresh.js`).
-  It calls the n8n webhook `<path>/refresh` (the variable `action_url`, with `/refresh` in place of `/action`). That
-  webhook runs the whole workflow and answers when the run is done, about 20 to 60 seconds. Then the button runs the
-  queries of the board again. While it waits, it says "Fetching new data…". If n8n fails or does not answer in 3
-  minutes, the board shows the data in the database, and the button says "Refresh failed" (its title says why).
-- The **range chooser** (`range.hbs`, `range.js`) is a card above the Crashlytics cards: a segmented control with
-  24h, 7d, 30d and 90d. It sets the hidden dashboard variable `range` (`24h`, `7d`, `30d`, `90d`; the default is 7d)
-  with `locationService.partial`, so the panels run again without a page reload. A link with `var-range=30d` works too.
-  The Crashlytics graphs and the 4 numbers on each card show that range (see below). The Pipelines card and the
-  pipeline alerts of the brief use it too.
+  `scripts/cards.mjs`). A click on the title opens the expanded view of that card (helper `briefView`). The server
+  puts a map from card keys to card ids into `brief.hbs` (`__VIEWS__`), only for the cards that are on the board. An
+  item without a card opens its `url` from the title. An item with a `url` (Jira, Azure DevOps, Firebase, Google
+  Play, Honeycomb) also has a ↗ button that opens it.
+- The **icon of a brief item** is a Lucide SVG (ISC license, `board/cards/icons/`, with its `LICENSE`). The column
+  `ico` of the brief query is the file name without `.svg`. `brief.hbs` has the text icon and the name (`data-ico`),
+  and the script `brief-icons.js` puts in the SVG after the render, as `charts.js` does with the graphs. The server
+  (`briefIcons` in `scripts/cards.mjs`) turns each shape into a `<path d>`, one path for each shape, and puts the map
+  into the script. `cards.css` gives the stroke, in the color of the tone. If no file has the name, the card shows the
+  text icon of the column `icon`. The Teams message still uses the text icon. To change an icon, put the Lucide file
+  into `board/cards/icons/`, change the name in the query and delete the old file (a test finds unused files).
+- The card graphs are small SVG graphs from `charts.js`, without zoom. The data fills at least 40 % of the height. The
+  red bad-behaviour line shows only when that rule still holds.
+- The build buttons (`pr-actions.js`) send the column `action` of `board_prs` to the n8n webhook `<path>/action`
+  (the variable `action_url`).
+- The brief has a *Refresh* button (`refresh.js`). It calls the n8n webhook `<path>/refresh` (the variable
+  `action_url`, with `/refresh` in place of `/action`). That webhook runs the whole workflow and answers when the run
+  is done, about 20 to 60 seconds. Then the button runs the queries of the board again. While it waits, it says
+  "Fetching new data…". If n8n fails or does not answer in 3 minutes, the board shows the data in the database, and
+  the button says "Refresh failed" (its title says why).
+- The **range chooser** (`range.hbs`, `range.js`) is in the header: a segmented control with 24h, 7d, 30d and 90d. It
+  sets the variable `range` (`24h`, `7d`, `30d`, `90d`; the default is 7d) with `board.setVars`, so the cards run
+  again without a page reload. A link with `var-range=30d` works too. The Crashlytics graphs and the 4 numbers on each
+  card show that range (see below). The Pipelines card and the pipeline alerts of the brief use it too.
 - The **Google Play** card (*Release Rollout*, the left half of its line; the Sprint card is the right half) is only
-  in Grafana (see Google Play below). The brief shows the halted releases, the stalled and
-  the other production rollouts. The release log is in the view `grafana_play_log` (no table on the dashboard).
-
-### The layout of the user
-
-The user can change the dashboard in Grafana: **Edit**, then drag a card, drag its corner or remove it, then **Save
-dashboard**. A removed card comes back from the versions of the dashboard in Grafana (**Settings → Versions**).
-
-- Grafana keeps the layout in its own database (the volume `grafana_data`). It is not in `config.json`.
-- A dashboard that comes from a file (provisioning) is replaced each time the file changes. So the layout would be lost
-  with each update of this repo. This is why the service `setup` saves the dashboard through the API instead.
-- `mergeDashboard` takes the cards from the generated JSON and their places from the dashboard in Grafana. A card that
-  the user removed stays away. A new card goes under the other cards. A layout that the user never changed follows
-  the new default layout.
-- Each card has a key (`mdk.key` in the JSON, from `card('<key>', …)` in `scripts/grafana.mjs`). The hidden variable
-  `mdk_layout` of the saved dashboard holds, for each key, the panel id and the default place at the last save, and a
-  hash of the generated JSON. Do not change the key of a card.
-- Without a change of the generated JSON, the sync saves nothing. So it does not disturb a user who
-  is editing in Grafana.
-- The sync logs in as `admin` with `GRAFANA_ADMIN_PASSWORD` from `.env`. If the user changed that password in
-  Grafana, the new one must be in `.env`.
-- Until the first sync, the start page of Grafana shows the file as it is
-  (`GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH`). After it, the start page is the saved dashboard.
-- `grafana/provisioning/dashboards/morning-deck.yml` reads an empty folder. Earlier versions loaded the dashboard from
-  the file, and Grafana does not let anybody save such a dashboard. With this provider, Grafana deletes that old
-  dashboard at its next start, and the sync creates the new one. `npm run setup` restarts Grafana when it is needed.
+  on the board (see Google Play below). The brief shows the halted releases, the stalled and
+  the other production rollouts. The release log is in the view `board_play_log` (no table on the board).
 
 ## Setup and deploy
 
 - `scripts/setup.mjs` starts the setup. The first steps run in the terminal, and only when they are necessary: n8n, the
   API key and the database. Then it starts the setup page.
 - The setup page is `scripts/setup-ui.mjs` and `scripts/setup-ui.html`. It turns panels on and off, sets their
-  settings, creates the n8n credentials, deploys, and puts the dashboard into Grafana. Tokens and keys go
+  settings, creates the n8n credentials and deploys. Tokens and keys go
   from the form into an n8n credential: they are not saved in a file and are never sent back to the page.
 - With Docker, the page is always on: the service `setup` of `docker-compose.yml` runs
   `node scripts/setup-ui.mjs --serve` in a Node container, with this folder mounted. Its address is
   `http://localhost:5680` (`SETUP_PORT`), published on `127.0.0.1` only. The **Setup** button of the brief opens it
-  (the hidden variable `setup_url`). `npm run setup` starts the service again, so it runs the current code.
+  (the variable `setup_url`). `npm run setup` starts the service again, so it runs the current code.
   - The always-on page has no token, because its address is fixed. Each `/api` request must have the header
     `X-Setup-Token`, the `Host` must be this server, and an `Origin` must be this server. A browser does not let
     another web page send such a request. A program on this computer can call the page, as it can call the n8n
     webhooks.
-  - In the container, n8n and Grafana have other addresses than in the browser: `N8N_INTERNAL_URL` and
-    `GRAFANA_INTERNAL_URL` (set in `docker-compose.yml`).
+  - In the container, n8n has another address than in the browser: `N8N_INTERNAL_URL` (set in `docker-compose.yml`).
 - Without Docker (an n8n of your own), the page runs in the terminal of `npm run setup`, on a random port. Each
   request then needs the token of that run, which is in the page link.
 - The form of a panel comes from `panels/<name>/panel.json` → `setup`, with functions in `panels/<name>/setup.mjs`.
@@ -242,7 +239,7 @@ Rules (see `panels/prs/save-snapshot.js` and its tests):
 - **Need my review**: in *To review* and not a draft.
 - **Expired build**: the build policy says expired or not current, or the build ran before the last push.
 
-The brief has these items for my PRs (limits are constants at `BRIEF_MAX` in `scripts/grafana.mjs`):
+The brief has these items for my PRs (limits are constants at `BRIEF_MAX` in `scripts/cards.mjs`):
 
 - *Merge conflict: <PR>*: red. The PR is not a draft and has conflicts. The sub text is the repo and the target branch.
 - *N pull requests have had no push for 5 days*: amber, severity 3. The PR is not a draft, has no approval and no
@@ -273,7 +270,7 @@ For all versions and for the latest release, the workflow asks for 2 series: hou
 requests per app, and 8 when the app has ANR (Android) because the ANR users come from their own requests. 90 days is the limit of the API. The snapshot keeps them as
 `history: { hour: [points], day: [points] }` (for the release in `latest.history`, with `young`). A point is
 `{ t, crashFreeUsers, crashFreeSessions, users, sessions, anrRate }`. The ANR rate of a point is the ANR users ÷ all
-users of that point. The view `grafana_crash_history` turns the points into rows.
+users of that point. The view `board_crash_history` turns the points into rows.
 
 | Range | Step | Points | Series |
 |---|---|---|---|
@@ -282,7 +279,7 @@ users of that point. The view `grafana_crash_history` turns the points into rows
 | 30 days | day | 30 | daily |
 | 90 days | day | 90 | daily |
 
-Grafana cuts the series to the range. A release that is less than 7 days old has fewer than 7 daily points
+The board cuts the series to the range. A release that is less than 7 days old has fewer than 7 daily points
 (`young`). In the 30- and 90-day views its graph uses the hourly points, which cover its whole life, so the graph is
 full.
 
@@ -295,16 +292,16 @@ that is longer than 1.5 steps, so the summary is not a point.
 The 4 numbers on each card (crash-free users and sessions, ANR rate, users) follow the range chooser. They are
 totals of the whole range: users are distinct users, not a sum of the points, because one person can be in many
 points. The snapshot keeps them as `totals: { '24h', '7d', '30d', '90d' }` (for the release in `latest.totals`), and the
-view `grafana_crash_totals` turns them into rows.
+view `board_crash_totals` turns them into rows.
 
 - 7 d and 90 d: the summary entry of the hourly and daily history.
 - 24 h and 30 d: their own `appSummary` requests with no granularity (`total24h`, `total30d`, and the same with ANR and
   for the release). That is 2 to 4 more requests per scope and app.
 
-The brief still uses the `days` window of `config.json` (`grafana_crash_apps`) for its crash-free and ANR alerts.
+The brief still uses the `days` window of `config.json` (`board_crash_apps`) for its crash-free and ANR alerts.
 It has two more items:
 
-- *New crash in <version>: <title>*: a new issue of the latest release (`grafana_crash_issues`, kind `new`) with at
+- *New crash in <version>: <title>*: a new issue of the latest release (`board_crash_issues`, kind `new`) with at
   least `NEW_CRASH_USERS` (10) users. It is amber, and red from `NEW_CRASH_BAD` (100) users. The version has no hash
   and no build code. The sub text is the app and the number of users.
 - *Crash-free users at X%, near Y%*: amber, severity 3. The rate is above `crashFreeMin`, but not more than `CF_NEAR`
@@ -322,7 +319,7 @@ paused.
 
 The brief shows *N unassigned incidents* as a blue item, severity 3.
 
-The card on the board (`grafana/cards/sla.hbs`, helper `incCard`) has the title bar of every card: "Incidents" on the
+The card on the board (`board/cards/sla.hbs`, helper `incCard`) has the title bar of every card: "Incidents" on the
 left and a "Jira ↗" link to the queue on the right. Under it, the card shows:
 
 - my count, with a bar and a legend by status: in progress (blue), to do (grey, the Jira status category `new`) and
@@ -332,13 +329,13 @@ left and a "Jira ↗" link to the queue on the right. Under it, the card shows:
 - a tile with the unassigned incidents (and how many of them are at the time limit) and the total of all teams in the
   queue.
 
-A click on the card opens the panel view (`incLists`): the queue line and 2 lists, mine and unassigned, with the
-status, the priority and the time to resolution. The query starts from `grafana_incident_queue`, so the card shows
+A click on the card opens the expanded view (`incLists`): the queue line and 2 lists, mine and unassigned, with the
+status, the priority and the time to resolution. The query starts from `board_incident_queue`, so the card shows
 the total of all teams also when no incident is mine or unassigned.
 
 ## Google Play
 
-The Google Play panel (`panels/googleplay/`, key `googleplay` in `page.panels`) has n8n nodes and Grafana cards. Data
+The Google Play panel (`panels/googleplay/`, key `googleplay` in `page.panels`) has n8n nodes and board cards. Data
 comes from the Google Play Android Developer API with the credential `credentials.googlePlay` (scope
 `https://www.googleapis.com/auth/androidpublisher`). Base:
 `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/{package}/edits`.
@@ -400,14 +397,14 @@ back to an earlier state (halted, then in progress again) gets a new row.
 `googleplay.stalledDays` (default 3, `config.example.json`) goes through *Play config* and *Play snapshot* into the
 snapshot as `apps[].stalledDays`.
 
-The view `grafana_play_releases` has one row per release: `app`, `package_name`, `track`, `version_name` (the first
+The view `board_play_releases` has one row per release: `app`, `package_name`, `track`, `version_name` (the first
 version code when the release has no name), `version_codes`, `status`, `rollout_pct`, `console_url`, `generated_at`,
 `version_code` (the first version code), `first_seen` and `baseline` from the release log (empty for a release that is
-not logged, such as a draft), and `status_since` and `status_baseline` from the latest row of the rollout log. The view `grafana_play_log` has one row per logged release, newest first: `app` (the label in
+not logged, such as a draft), and `status_since` and `status_baseline` from the latest row of the rollout log. The view `board_play_log` has one row per logged release, newest first: `app` (the label in
 the latest snapshot, else the package name), `package_name`, `track`, `version_code`, `version_name`, `first_seen`,
-`baseline`. Play errors go into `grafana_errors`, and its update time into `grafana_updates`.
+`baseline`. Play errors go into `board_errors`, and its update time into `board_updates`.
 
-The view `grafana_play_process` has one row per app of the latest snapshot (unknown values are NULL, never invented):
+The view `board_play_process` has one row per app of the latest snapshot (unknown values are NULL, never invented):
 
 | Column | Meaning |
 |---|---|
@@ -416,11 +413,11 @@ The view `grafana_play_process` has one row per app of the latest snapshot (unkn
 | `rollout_version`, `rollout_version_code`, `rollout_pct`, `rollout_status`, `rollout_since`, `rollout_days`, `rollout_baseline` | The release in rollout (below) and since when it has its status and percent (rollout log). |
 | `stalled`, `stalled_days_limit` | `inProgress` at the same percent for `stalledDays` days or more. A halted rollout is never stalled (it is red anyway); false when there is no rollout. |
 
-The days are whole days up to `now()`. All the views are granted to `grafana_ro`; the tables are not. The history of
+The days are whole days up to `now()`. All the views are granted to `board_ro`; the tables are not. The history of
 both logs starts at the deploy of the version that added them: nothing older is known, so the first numbers are
 baselines ("at least") and the lead time needs releases that came out after the deploy.
 
-In Grafana (under Pull requests and Incidents, above the Honeycomb cards):
+On the board (under Pull requests and Incidents, above the Honeycomb cards):
 
 Production can hold two releases at once, because Google Play rolls a release out in stages:
 
@@ -430,7 +427,7 @@ Production can hold two releases at once, because Google Play rolls a release ou
   newer (a higher version code) than the stable one. When it reaches 100%, Play marks it `completed` and it becomes the
   stable release. An older `inProgress` or `halted` release, or a newer draft, is not in rollout.
 
-- *Release Rollout – Google Play* (`play-card.hbs`, 9 columns: [6, 13, 9, 6]): the title bar has the Play logo (drawn by `play-logo.js`, because Grafana removes `<svg>` from the card HTML), the title and a
+- *Release Rollout – Google Play* (`play-card.hbs`, 9 columns: [6, 12, 9, 6]): the title bar has the Play logo (drawn by `play-logo.js`), the title and a
   *Play Console ↗* link (when there is one link). One band per app (the app name only when
   there are more apps; then the bands are compact, and the card scrolls when they do not fit). On the left, the release
   in rollout when there is one, else the stable release. When production has neither (a new app, or only a draft), the
@@ -477,7 +474,7 @@ Rules (see the tests):
 - A query keeps its rows (the breakdown values) and the `TOTAL` row. The `OTHER` row is kept only when it is not 0.
 - Counts are estimates when the dataset is sampled: Honeycomb multiplies them by the sample rate.
 
-In Grafana (views `grafana_honeycomb_slos`, `grafana_honeycomb_queries` and `grafana_honeycomb_rows`):
+On the board (views `board_honeycomb_slos`, `board_honeycomb_queries` and `board_honeycomb_rows`):
 
 - The card *Honeycomb · SLOs* shows the 4 worst SLOs: red with a burn alert, orange when out of budget.
 - The card *Honeycomb · queries* shows each query with its total and its top 3 groups.
@@ -492,8 +489,8 @@ Build (Read).
 
 `GET https://dev.azure.com/{org}/{project}/_apis/build/builds?definitions=1,2&statusFilter=completed&minTime=…&queryOrder=finishTimeDescending&$top=5000&api-version=7.1`
 is one request per project. `minTime` is 90 days ago, the longest range. At 5000 runs the snapshot says `truncated`.
-The snapshot keeps `runs` (one entry per run, newest first) and `pipelines`. The views `grafana_pipeline_runs` and
-`grafana_pipelines` turn them into rows.
+The snapshot keeps `runs` (one entry per run, newest first) and `pipelines`. The views `board_pipeline_runs` and
+`board_pipelines` turn them into rows.
 
 Details of the newest runs: *Pick run details* takes the 25 newest runs and the 25 newest failed runs. For each one,
 `_apis/build/builds/{id}/changes?$top=1` gives the last commit (SHA, message, author, link). For each failed one,
@@ -515,7 +512,7 @@ Rules:
   in the center, the failure rate and the last failure (age and failed step). The title bar has the pipeline names and
   a link *DevOps ↗* to the page of each pipeline. The ring fills the space under the title bar and scales with it (a
   CSS size container). A segment has a tooltip with its
-  run and opens the run in Azure DevOps. A click on the rest of the card opens the panel view: the pipeline names, the
+  run and opens the run in Azure DevOps. A click on the rest of the card opens the expanded view: the pipeline names, the
   chips *All*, *Succeeded* and *Failed* (buttons, handled in `pipeline-filter.js` without a reload) and one line per
   run, newest first: branch, run, last commit, finished, duration, and for a failed run the failed step and the error.
 
@@ -540,7 +537,6 @@ the numbers of each filter (`summary.all`, `android`, `ios`, `bff`, `mine`).
 - **Brief**: when the sprint of *All* ends in `SPRINT_END_DAYS` (2) days or less and tickets are not done, the brief has
   a blue item, severity 4: "Sprint ends in N days: X SP not done" (hours when less than 1 day is left). The sub text
   is the sprint name and the number of tickets not done.
-- **Grafana**: the views `grafana_sprint` (a row per ticket) and `grafana_sprint_summary` (a row per filter: `all`,
+- **Board**: the views `board_sprint` (a row per ticket) and `board_sprint_summary` (a row per filter: `all`,
   `android`, `ios`, `bff`, `mine`). The *Sprint* card shows the five stages with tickets and SP, and the SP bar. Its chips (All, Android, iOS, BFF, Mine) set
-  the hidden variable `platform` (like the range chooser sets `range`); the table *Sprint tickets* in the collapsed row
-  *Sprint details* follows the same chip.
+  the variable `platform` (like the range chooser sets `range`).

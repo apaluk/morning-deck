@@ -1,0 +1,7 @@
+# The build context of board/Dockerfile is this folder. Keep secrets and big folders out of it.
+.git
+.env
+config.json
+config.json.bak
+dist
+node_modules

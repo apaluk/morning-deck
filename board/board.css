@@ -1,0 +1,82 @@
+/* The page of the board: the slim header, the Gridstack grid and the card frames. The cards have their own styles
+   (cards.css, the same file for the cards). The colours below are the ones of cards.css (.mdk.light and .mdk.dark),
+   light and dark by prefers-color-scheme. */
+:root { color-scheme: light dark; --page: #f2f2f7; --card: #ffffff; --line: #e6e6ef; --text: #202020; --muted: #797979; --link: #0073ff; --bad: #df0100; }
+@media (prefers-color-scheme: dark) {
+  :root { --page: #0f0f0f; --card: #202020; --line: #363636; --text: #ffffff; --muted: #a6a6a6; --link: #53a1ff; --bad: #f0635c; }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--page); color: var(--text); font: 13px/1.35 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; }
+.muted { color: var(--muted); }
+
+/* The header: 32 px. Title, range chooser, then Setup, Refresh and Edit layout on the right. */
+.hdr { display: flex; align-items: center; gap: 16px; height: 32px; padding: 0 8px; }
+.hdr-title { font-size: 14px; font-weight: 600; white-space: nowrap; }
+.hdr-sp { flex: 1; }
+/* The range card is a card: it needs a box of a fixed width (cards.css makes its box a container) */
+.hdr-range { width: 236px; height: 28px; flex: none; }
+.hdr-range:empty { display: none; }
+.hdr-range .mdk.rng { justify-content: flex-start; padding: 0; }
+.hbtn { font: inherit; font-size: 12px; font-weight: 600; color: var(--link); background: none; border: 0; padding: 2px 0; cursor: pointer; text-decoration: none; user-select: none; white-space: nowrap; }
+.hbtn:hover { text-decoration: underline; }
+.hbtn:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; border-radius: 2px; }
+.hbtn.busy { opacity: 0.6; }
+.hbtn[aria-pressed="true"] { color: var(--text); }
+/* The Setup and Refresh buttons of the brief are hidden: the header has them. */
+.mdk .brief-btns { display: none; }
+
+.editbar { display: flex; align-items: center; gap: 16px; padding: 4px 8px; flex-wrap: wrap; }
+.removed { position: relative; }
+.removed-list { position: absolute; z-index: 20; top: 100%; left: 0; min-width: 200px; background: var(--card); border: 1px solid var(--line); border-radius: 4px; padding: 4px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2); }
+.removed-list button { display: block; width: 100%; text-align: left; font: inherit; color: var(--text); background: none; border: 0; padding: 6px 8px; border-radius: 3px; cursor: pointer; }
+.removed-list button:hover { background: var(--page); }
+.removed-list .muted { padding: 6px 8px; }
+.err { margin: 4px 12px; padding: 6px 10px; border: 1px solid var(--bad); border-radius: 4px; color: var(--bad); }
+[hidden] { display: none !important; }
+
+.page { padding: 4px 4px 16px; }
+
+/* A card: a frame with 8 px inside, . The brief has no frame. */
+.grid-stack > .grid-stack-item > .grid-stack-item-content, .full-card { background: var(--card); border: 1px solid var(--line); border-radius: 4px; padding: 8px; overflow: hidden; }
+.grid-stack > .grid-stack-item.transparent > .grid-stack-item-content { background: none; border-color: transparent; }
+.card-box { height: 100%; overflow: auto; }
+.card-box .card-row { height: 100%; }
+.card-err { margin-top: 6px; font-size: 12px; color: var(--bad); }
+/* The expanded view: one card on the whole page. The back link is the first thing in the card. */
+.full-card { max-width: 1400px; margin: 8px auto; padding: 12px 16px; }
+.full-card .card-box { height: auto; overflow: visible; }
+.full-card .card-row, .full-card .mdk { height: auto; }
+body.full .hdr, body.full .editbar { display: none; }
+
+/* Edit layout: the cards can be moved. Their content does not react to a click. */
+.rm-btn { display: none; position: absolute; z-index: 5; top: 4px; right: 4px; width: 24px; height: 24px; border: 0; border-radius: 12px; background: var(--page); color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+.rm-btn:hover { color: var(--bad); }
+body.editing .rm-btn { display: block; }
+body.editing .grid-stack > .grid-stack-item > .grid-stack-item-content { outline: 1px dashed var(--muted); outline-offset: -1px; }
+body.editing .card-box { pointer-events: none; }
+
+/* Tablet and phone: no drag grid. The cards stack, each as high as its content (the grid is a CSS grid).
+   Up to 768 px one column; 769 to 1099 px two columns, the brief and the incidents span both. Gridstack sets
+   inline places on the items: !important wins. */
+@media (max-width: 1099.98px) {
+  #edit, #editbar { display: none !important; }
+  .hdr { height: auto; flex-wrap: wrap; padding: 6px 8px; row-gap: 4px; }
+  .hdr-sp { display: none; }
+  #grid.grid-stack { display: grid !important; gap: 8px; height: auto !important; min-height: 0 !important; padding-bottom: 8px; align-items: stretch; }
+  #grid.grid-stack > .grid-stack-item { position: relative !important; left: auto !important; top: auto !important; width: auto !important; height: auto !important; transform: none !important; }
+  #grid.grid-stack > .grid-stack-item > .grid-stack-item-content { position: relative !important; inset: auto !important; margin: 0 !important; height: auto !important; overflow: visible !important; }
+  .card-box { height: auto; overflow: visible; }
+  .card-box .card-row { height: auto !important; }
+  .mdk:not(.pipes) { height: auto !important; overflow: visible !important; }
+  /* the ring of the pipelines scales with its card: a fixed height */
+  #grid.grid-stack > .grid-stack-item:has(.mdk.pipes:not(.open):not(.empty)) { height: 200px !important; }
+  #grid.grid-stack > .grid-stack-item:has(.mdk.pipes:not(.open):not(.empty)) .card-box, #grid.grid-stack > .grid-stack-item:has(.mdk.pipes:not(.open):not(.empty)) .card-row { height: 100% !important; }
+}
+@media (max-width: 768.98px) { #grid.grid-stack { grid-template-columns: minmax(0, 1fr); } }
+@media (min-width: 769px) and (max-width: 1099.98px) {
+  #grid.grid-stack { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #grid.grid-stack > .grid-stack-item:has(.mdk.brief, .mdk.sla) { grid-column: 1 / -1; }
+  /* the PR card without the Pipelines card (off): alone before the incidents, so as wide as they are */
+  #grid.grid-stack > .grid-stack-item:has(.mdk.prs):has(+ .grid-stack-item .mdk.sla) { grid-column: 1 / -1; }
+}

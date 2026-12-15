@@ -1,6 +1,6 @@
 // Finds each app's newest release (first group of the releaseVersions report) and builds the
 // top-crashes / new-crashes requests filtered to that version. Falls back to all versions if none is known.
-// With a known version it also asks for the top crashes of all versions (key topAll), for the Grafana board, and for
+// With a known version it also asks for the top crashes of all versions (key topAll), for the board, and for
 // the history of the release (hourly and daily, keys releaseHour, releaseDay, releaseHourAnr, releaseDayAnr) and its
 // totals of 24 h and 30 d (keys releaseTotal24h, releaseTotal30d and their Anr keys).
 const reqs = $('Crashlytics config').all().map((x) => x.json);

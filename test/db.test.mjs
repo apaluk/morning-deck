@@ -79,34 +79,34 @@ test('store and load queries keep the latest panel data; the old crash_metrics t
   assert.deepEqual(rows.map((r) => r.split('|')[0]).sort(), ['crash', 'incidents', 'pipelines', 'prs']);
   assert.equal(JSON.parse(sql("select data from panel_state where panel = 'crash'")).generatedAt, last.generatedAt);
 
-  // The view grafana_crash_history (db/grafana.sql, after db/schema.sql): one row per point
-  sql(readFileSync(join(ROOT, 'db', 'schema.sql'), 'utf8') + '\n' + readFileSync(join(ROOT, 'db', 'grafana.sql'), 'utf8'), ['-v', 'grafana_password=ro-test']);
-  assert.equal(sql("select scope || ':' || granularity || ':' || young || ':' || count(*) from grafana_crash_history where app = $$App's a1$$ group by scope, granularity, young order by scope, granularity"),
+  // The view board_crash_history (db/board.sql, after db/schema.sql): one row per point
+  sql(readFileSync(join(ROOT, 'db', 'schema.sql'), 'utf8') + '\n' + readFileSync(join(ROOT, 'db', 'board.sql'), 'utf8'), ['-v', 'board_password=ro-test']);
+  assert.equal(sql("select scope || ':' || granularity || ':' || young || ':' || count(*) from board_crash_history where app = $$App's a1$$ group by scope, granularity, young order by scope, granularity"),
     'all:day:false:3\nall:hour:false:2\nrelease:day:true:1\nrelease:hour:true:1');
-  assert.equal(sql("select count(*) from grafana_crash_history where app = $$App's a2$$"), '0', 'an app without history has no rows');
-  assert.equal(sql("select string_agg(coalesce(version, '-'), ',' order by scope) from (select distinct scope, version from grafana_crash_history) v"), '-,2.0.0');
-  assert.equal(sql("select concat_ws('|', t at time zone 'utc', crash_free_users, crash_free_sessions, anr_rate, users, sessions) from grafana_crash_history where scope = 'all' and granularity = 'hour' order by t limit 1"),
+  assert.equal(sql("select count(*) from board_crash_history where app = $$App's a2$$"), '0', 'an app without history has no rows');
+  assert.equal(sql("select string_agg(coalesce(version, '-'), ',' order by scope) from (select distinct scope, version from board_crash_history) v"), '-,2.0.0');
+  assert.equal(sql("select concat_ws('|', t at time zone 'utc', crash_free_users, crash_free_sessions, anr_rate, users, sessions) from board_crash_history where scope = 'all' and granularity = 'hour' order by t limit 1"),
     '2026-01-01 10:00:00|99|99.5|0.5|10|50');
-  assert.equal(sql("select count(*) from grafana_crash_history where scope = 'all' and granularity = 'day' and anr_rate is null"), '1', 'a missing ANR rate stays empty');
+  assert.equal(sql("select count(*) from board_crash_history where scope = 'all' and granularity = 'day' and anr_rate is null"), '1', 'a missing ANR rate stays empty');
 
-  // The views grafana_pipeline_runs and grafana_pipelines: partial is succeeded, a missing start time gives no duration
-  assert.equal(sql("select string_agg(result || ':' || partial || ':' || coalesce(duration_s::text, 'none'), ',' order by run_id) from grafana_pipeline_runs"), 'succeeded:true:150,failed:false:none');
-  assert.equal(sql("select concat_ws('|', pipeline, fail_warn, fail_bad, project_url) from grafana_pipelines"), "Pipe's CI|0.2|0.5|https://dev.azure.com/org/My%20Proj/_build");
-  assert.equal(sql("select panel || ': ' || message from grafana_errors where panel = 'Pipelines'"), 'Pipelines: org/proj: HTTP 401');
+  // The views board_pipeline_runs and board_pipelines: partial is succeeded, a missing start time gives no duration
+  assert.equal(sql("select string_agg(result || ':' || partial || ':' || coalesce(duration_s::text, 'none'), ',' order by run_id) from board_pipeline_runs"), 'succeeded:true:150,failed:false:none');
+  assert.equal(sql("select concat_ws('|', pipeline, fail_warn, fail_bad, project_url) from board_pipelines"), "Pipe's CI|0.2|0.5|https://dev.azure.com/org/My%20Proj/_build");
+  assert.equal(sql("select panel || ': ' || message from board_errors where panel = 'Pipelines'"), 'Pipelines: org/proj: HTTP 401');
 
-  // The view grafana_crash_totals: one row per scope and range, for the card numbers
-  assert.equal(sql("select string_agg(scope || ':' || range || ':' || users, ',' order by scope, users) from grafana_crash_totals where app = $$App's a1$$"),
+  // The view board_crash_totals: one row per scope and range, for the card numbers
+  assert.equal(sql("select string_agg(scope || ':' || range || ':' || users, ',' order by scope, users) from board_crash_totals where app = $$App's a1$$"),
     'all:24h:300,all:7d:1500,all:30d:4000,all:90d:9000,release:7d:40');
-  assert.equal(sql("select concat_ws('|', crash_free_users, crash_free_sessions, anr_rate, sessions) from grafana_crash_totals where scope = 'all' and range = '90d'"), '99.4|99.6|0.3|54000');
-  assert.equal(sql("select coalesce(anr_rate::text, 'null') from grafana_crash_totals where scope = 'all' and range = '30d'"), 'null');
-  assert.equal(sql("select count(*) from grafana_crash_totals where app = $$App's a2$$"), '0', 'an app without totals has no rows');
+  assert.equal(sql("select concat_ws('|', crash_free_users, crash_free_sessions, anr_rate, sessions) from board_crash_totals where scope = 'all' and range = '90d'"), '99.4|99.6|0.3|54000');
+  assert.equal(sql("select coalesce(anr_rate::text, 'null') from board_crash_totals where scope = 'all' and range = '30d'"), 'null');
+  assert.equal(sql("select count(*) from board_crash_totals where app = $$App's a2$$"), '0', 'an app without totals has no rows');
 });
 
-// Runs after the test above, in the same container (db/grafana.sql is already loaded). Asserts as grafana_ro.
-test('the view grafana_play_releases has one row per release; Play errors and updates are listed', { skip: !available && 'Docker is not available' }, (t) => {
+// Runs after the test above, in the same container (db/board.sql is already loaded). Asserts as board_ro.
+test('the view board_play_releases has one row per release; Play errors and updates are listed', { skip: !available && 'Docker is not available' }, (t) => {
   if (!started) return t.skip('postgres did not start');
-  const asRo = (text) => sql(text, ['-U', 'grafana_ro']);
-  assert.equal(asRo('select current_user'), 'grafana_ro');
+  const asRo = (text) => sql(text, ['-U', 'board_ro']);
+  assert.equal(asRo('select current_user'), 'board_ro');
   sql(withData(queries()['Store Play'], {
     generatedAt: '2026-01-03T08:00:00Z',
     apps: [
@@ -124,22 +124,22 @@ test('the view grafana_play_releases has one row per release; Play errors and up
     errors: ['googleplay: no apps configured'],
   }));
 
-  assert.equal(asRo('select count(*) from grafana_play_releases'), '3', 'one row per release');
-  assert.equal(asRo("select concat_ws('|', app, package_name, track, version_name, version_codes, status, rollout_pct, console_url, generated_at at time zone 'utc') from grafana_play_releases where status = 'inProgress'"),
+  assert.equal(asRo('select count(*) from board_play_releases'), '3', 'one row per release');
+  assert.equal(asRo("select concat_ws('|', app, package_name, track, version_name, version_codes, status, rollout_pct, console_url, generated_at at time zone 'utc') from board_play_releases where status = 'inProgress'"),
     "App's prod|com.example.app|production|3.4.1|341|inProgress|20|https://example.com/console|2026-01-03 08:00:00");
-  assert.equal(asRo("select concat_ws('|', version_name, version_codes, coalesce(rollout_pct::text, 'null')) from grafana_play_releases where status = 'draft'"),
+  assert.equal(asRo("select concat_ws('|', version_name, version_codes, coalesce(rollout_pct::text, 'null')) from board_play_releases where status = 'draft'"),
     '352|352, 353|null', 'a draft without a name shows its first code and no rollout');
-  assert.equal(asRo("select count(*) from grafana_play_releases where app in ('Broken', 'Empty')"), '0', 'an app without tracks has no rows');
-  assert.equal(asRo("select string_agg(panel || ':' || coalesce(source, 'null') || ':' || message, ',' order by source nulls first) from grafana_errors where panel = 'Google Play'"),
+  assert.equal(asRo("select count(*) from board_play_releases where app in ('Broken', 'Empty')"), '0', 'an app without tracks has no rows');
+  assert.equal(asRo("select string_agg(panel || ':' || coalesce(source, 'null') || ':' || message, ',' order by source nulls first) from board_errors where panel = 'Google Play'"),
     'Google Play:null:googleplay: no apps configured,Google Play:Broken:HTTP 403 (open edit)');
-  assert.equal(asRo("select count(*) from grafana_updates where panel = 'Google Play'"), '1');
+  assert.equal(asRo("select count(*) from board_updates where panel = 'Google Play'"), '1');
 });
 
 // The release log (play_release_log): Store Play adds each release the first time it is seen. Other packages than the
 // test above, so the two tests do not depend on each other. Runs in the same container.
 test('Store Play logs each release once: baseline on the first run of a package, the first-seen time of a later release', { skip: !available && 'Docker is not available' }, (t) => {
   if (!started) return t.skip('postgres did not start');
-  const asRo = (text) => sql(text, ['-U', 'grafana_ro']);
+  const asRo = (text) => sql(text, ['-U', 'board_ro']);
   const store = (generatedAt, apps) => sql(withData(queries()['Store Play'], { generatedAt, apps, errors: [] }));
   const app = (packageName, tracks) => ({ label: `Log ${packageName}`, packageName, consoleUrl: '#', errors: [], tracks });
   const prod = (...releases) => ({ track: 'production', releases });
@@ -167,17 +167,17 @@ test('Store Play logs each release once: baseline on the first run of a package,
   assert.equal(log('com.example.log'), 'beta:110:1.1.0:f:02-02 11,production:100:1.0.0:t:02-01 08,production:110:1.1.0:f:02-02 10');
   assert.equal(log('com.example.other'), 'production:500:5.0.0:t:02-02 10');
 
-  // the views, as grafana_ro: grafana_play_releases has first_seen and baseline; grafana_play_log is newest first
-  assert.equal(asRo("select string_agg(concat_ws(':', track, version_name, version_code, baseline, to_char(first_seen at time zone 'utc', 'MM-DD HH24')), ',') from grafana_play_releases"),
+  // the views, as board_ro: board_play_releases has first_seen and baseline; board_play_log is newest first
+  assert.equal(asRo("select string_agg(concat_ws(':', track, version_name, version_code, baseline, to_char(first_seen at time zone 'utc', 'MM-DD HH24')), ',') from board_play_releases"),
     'production:1.1.0:110:f:02-02 10,beta:1.1.0:110:f:02-02 11');
   // app: the label in the latest snapshot, else the package name (com.example.other is not in the latest snapshot)
-  assert.equal(asRo("select string_agg(concat_ws(':', app, track, version_code, baseline), ',' order by first_seen desc, package_name, track, version_code desc) from grafana_play_log where package_name in ('com.example.log', 'com.example.other')"),
+  assert.equal(asRo("select string_agg(concat_ws(':', app, track, version_code, baseline), ',' order by first_seen desc, package_name, track, version_code desc) from board_play_log where package_name in ('com.example.log', 'com.example.other')"),
     'Log com.example.log:beta:110:f,Log com.example.log:production:110:f,com.example.other:production:500:t,Log com.example.log:production:100:t');
-  const tableRead = docker(['exec', '-i', name, 'psql', '-U', 'grafana_ro', '-d', 'morning_deck', '-v', 'ON_ERROR_STOP=1', '-c', 'select count(*) from play_release_log']);
-  assert.notEqual(tableRead.status, 0, 'grafana_ro reads the views, not the table');
+  const tableRead = docker(['exec', '-i', name, 'psql', '-U', 'board_ro', '-d', 'morning_deck', '-v', 'ON_ERROR_STOP=1', '-c', 'select count(*) from play_release_log']);
+  assert.notEqual(tableRead.status, 0, 'board_ro reads the views, not the table');
   // a release that is not logged (a draft) has no first_seen and no baseline
   store('2026-02-03T08:00:00Z', [app('com.example.log', [prod(r(null, 120, 'draft', null))])]);
-  assert.equal(asRo("select concat_ws(':', version_name, coalesce(first_seen::text, 'none'), coalesce(baseline::text, 'none')) from grafana_play_releases"), '120:none:none');
+  assert.equal(asRo("select concat_ws(':', version_name, coalesce(first_seen::text, 'none'), coalesce(baseline::text, 'none')) from board_play_releases"), '120:none:none');
   assert.equal(sql('select count(*) from play_release_log where version_code = 120'), '0', 'a draft is not logged');
 });
 
@@ -215,13 +215,13 @@ test('Store Play logs rollout changes: baseline on the first run of a package, a
   store('2026-03-06T10:00:00Z', [app(pkg, [{ track: 'beta', releases: [r('2.0.0', 200, 'completed', 100)] }]), app('com.example.roll2', [prod(r('1.0.0', 100, 'completed', 100))])]);
   assert.match(log(pkg), /,beta:200:completed:100:f:03-06 10$/);
   assert.equal(log('com.example.roll2'), 'production:100:completed:100:t:03-06 10');
-  const tableRead = docker(['exec', '-i', name, 'psql', '-U', 'grafana_ro', '-d', 'morning_deck', '-v', 'ON_ERROR_STOP=1', '-c', 'select count(*) from play_rollout_log']);
-  assert.notEqual(tableRead.status, 0, 'grafana_ro reads the views, not the table');
+  const tableRead = docker(['exec', '-i', name, 'psql', '-U', 'board_ro', '-d', 'morning_deck', '-v', 'ON_ERROR_STOP=1', '-c', 'select count(*) from play_rollout_log']);
+  assert.notEqual(tableRead.status, 0, 'board_ro reads the views, not the table');
 });
 
-// The view grafana_play_process: lead time, days since the last production release and the rollout state, one row per
+// The view board_play_process: lead time, days since the last production release and the rollout state, one row per
 // app of the latest snapshot. Times relative to now, because the view counts days up to now().
-test('the view grafana_play_process: lead time, time since the last production release, stalled and halted rollouts', { skip: !available && 'Docker is not available' }, (t) => {
+test('the view board_play_process: lead time, time since the last production release, stalled and halted rollouts', { skip: !available && 'Docker is not available' }, (t) => {
   if (!started) return t.skip('postgres did not start');
   const DAY = 86400000;
   // one hour earlier than whole days, so a small clock difference between the host and the container moves no day
@@ -230,12 +230,12 @@ test('the view grafana_play_process: lead time, time since the last production r
   const app = (packageName, tracks, extra = {}) => ({ label: `Proc ${packageName}`, packageName, consoleUrl: 'https://example.com/play', errors: [], tracks, ...extra });
   const track = (name, ...releases) => ({ track: name, releases });
   const r = (name, code, status, rolloutPct = status === 'completed' ? 100 : null) => ({ name, versionCodes: [code], status, rolloutPct });
-  const asRo = (text) => sql(text, ['-U', 'grafana_ro']);
+  const asRo = (text) => sql(text, ['-U', 'board_ro']);
   const cols = "concat_ws('|', app, coalesce(round(extract(epoch FROM lead_time_last) / 86400, 2)::text, '-'), coalesce(round(extract(epoch FROM lead_time_median5) / 86400, 2)::text, '-'), "
     + "coalesce(last_release_version, '-'), coalesce(last_release_baseline::text, '-'), coalesce(days_since_release::text, '-'), "
     + "coalesce(rollout_version, '-'), coalesce(rollout_pct::text, '-'), coalesce(rollout_status, '-'), coalesce(rollout_days::text, '-'), "
     + "coalesce(rollout_baseline::text, '-'), coalesce(stalled::text, '-'), stalled_days_limit)";
-  const proc = (pkg) => asRo(`select ${cols} from grafana_play_process where package_name = '${pkg}'`);
+  const proc = (pkg) => asRo(`select ${cols} from board_play_process where package_name = '${pkg}'`);
 
   // com.example.proc: 1.0.0 and 1.1.0 were out at the first run (baseline); 1.1.0 reaches production later, but its first
   // sight is unknown, so it has no lead time. 1.2.0: internal -> production in 2 days; 1.3.0: 1 day; 1.4.0: 4 days.
@@ -254,7 +254,7 @@ test('the view grafana_play_process: lead time, time since the last production r
   store(at(0), now);
   assert.equal(proc(pkg), `Proc ${pkg}|4.00|2.00|1.3.0|false|19|1.4.0|20|inProgress|6|false|true|3`,
     'lead time of the last release and the median of 3; 19 days since 1.3.0; 1.4.0 stalled at 20% for 6 days');
-  assert.equal(asRo(`select concat_ws('|', console_url, to_char(last_release_at at time zone 'utc', 'YYYY-MM-DD'), to_char(rollout_since at time zone 'utc', 'YYYY-MM-DD')) from grafana_play_process where package_name = '${pkg}'`),
+  assert.equal(asRo(`select concat_ws('|', console_url, to_char(last_release_at at time zone 'utc', 'YYYY-MM-DD'), to_char(rollout_since at time zone 'utc', 'YYYY-MM-DD')) from board_play_process where package_name = '${pkg}'`),
     `https://example.com/play|${at(19).slice(0, 10)}|${at(6).slice(0, 10)}`);
   // the same run again changes nothing (idempotent)
   store(at(0), now);
@@ -295,8 +295,8 @@ test('the view grafana_play_process: lead time, time since the last production r
   assert.equal(proc(single), `Proc ${single}|2.00|-|2.0.0|false|3|-|-|-|-|-|false|3`, 'a single release: no median');
   assert.equal(proc(base), `Proc ${base}|-|-|3.0.0|true|12|3.1.0|5|inProgress|12|true|false|14`, 'baseline: at least 12 days');
   assert.equal(proc('com.example.broken'), 'Broken|-|-|-|-|-|-|-|-|-|-|false|3');
-  assert.equal(asRo("select string_agg(app, ',' order by app) from grafana_play_process"), `Broken,Proc ${base},Proc ${single}`, 'one row per app of the latest snapshot');
+  assert.equal(asRo("select string_agg(app, ',' order by app) from board_play_process"), `Broken,Proc ${base},Proc ${single}`, 'one row per app of the latest snapshot');
   // the halted release of the releases view knows since when it is halted (for the brief)
-  assert.equal(asRo(`select concat_ws('|', status, status_baseline::text, to_char(status_since at time zone 'utc', 'YYYY-MM-DD')) from grafana_play_releases where package_name = '${base}' and version_code = 310`),
+  assert.equal(asRo(`select concat_ws('|', status, status_baseline::text, to_char(status_since at time zone 'utc', 'YYYY-MM-DD')) from board_play_releases where package_name = '${base}' and version_code = 310`),
     `inProgress|true|${at(12).slice(0, 10)}`);
 });

@@ -152,35 +152,9 @@ function renderStatus() {
     row('Database', S.database, S.database ? 'Postgres has its n8n credential.' : 'Not set up. Run `npm run setup:cli` in the terminal.'),
     settingsRow(row),
     workflowRow(row),
-    row('Your dashboard', true, grafanaLogin()),
-    row('Layout', S.sync.ok, S.sync.ok
-      ? 'To move, resize or remove a card: select Edit at the top of the dashboard in Grafana, change it, and select Save dashboard. Your layout stays when Morning Deck gets an update.'
-      : h('span', { class: 'bad-text' }, 'The dashboard in Grafana is not up to date. ', S.sync.error)),
+    row('Your dashboard', true, h('a', { href: n.dashboard, target: '_blank', rel: 'noopener' }, n.dashboard)),
+    row('Layout', true, 'To move, resize or remove a card: select Edit layout in the header of the board. Your layout stays when Morning Deck gets an update.'),
   );
-}
-
-// The Grafana address and login. The password comes from .env only on a click, so it is not in the page before.
-function grafanaLogin() {
-  const g = S.grafana;
-  const link = h('a', { href: g.url, target: '_blank', rel: 'noopener' }, g.url);
-  if (!g.hasPassword) return h('span', {}, link, ' (Grafana: user admin, password GRAFANA_ADMIN_PASSWORD in .env)');
-  const msg = h('span', { class: 'muted' });
-  const shown = h('code', { style: 'user-select:all' });
-  const get = async () => (await call('POST', '/api/grafana-password')).password;
-  const copy = async () => {
-    try { await navigator.clipboard.writeText(await get()); msg.textContent = ' Copied. Paste it in the Grafana login.'; }
-    catch (e) { msg.textContent = ' Cannot copy (' + e.message + '). Select Show.'; }
-  };
-  const show = async (e) => {
-    try {
-      if (shown.textContent) { shown.textContent = ''; e.target.textContent = 'Show'; return; }
-      shown.textContent = await get(); e.target.textContent = 'Hide'; msg.textContent = '';
-    } catch (err) { msg.textContent = ' ' + err.message; }
-  };
-  return h('div', {},
-    h('div', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap' }, link, h('span', {}, 'User: ', h('code', { style: 'user-select:all' }, g.user)),
-      h('button', { type: 'button', class: 'small', onclick: copy }, 'Copy password'), h('button', { type: 'button', class: 'small', onclick: show }, 'Show'), shown, msg),
-    h('div', { class: 'muted', style: 'font-size:12px;margin-top:2px' }, 'Grafana asks for the login once and keeps you logged in. This is the password from .env: if you changed it in Grafana, use your own.'));
 }
 
 // Which config.json this run uses. Without one, the settings can come back from the workflow of an earlier deploy.

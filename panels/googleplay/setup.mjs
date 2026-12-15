@@ -1,5 +1,5 @@
 // Setup questions for the Google Play panel (used by scripts/setup.mjs).
-// The panel is shown only in Grafana. n8n reads the release state with the Google Play Android Developer API.
+// The panel is shown only on the board. n8n reads the release state with the Google Play Android Developer API.
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { createSign } from 'node:crypto';

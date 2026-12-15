@@ -4,7 +4,7 @@
 // The error of Open Play edit comes first: when it fails, Get Play tracks fails too (no edit id), with a less useful message.
 // n8n puts the HTTP status text in error.message ('Forbidden - perhaps check your credentials?') and Google's reason
 // in error.description: the text keeps both, cut to 200 characters.
-// stalledDays comes from Play config (googleplay.stalledDays, default 3): the view grafana_play_process reads it.
+// stalledDays comes from Play config (googleplay.stalledDays, default 3): the view board_play_process reads it.
 //   rolloutPct = userFraction × 100 with one decimal (0.001 → 0.1) for inProgress and halted, 100 for completed, null otherwise
 const apps = $('Play config').all();
 const opens = $('Open Play edit').all();

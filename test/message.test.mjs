@@ -60,7 +60,7 @@ test('"Send a test message" always sends, also with an empty brief and on a day 
 });
 
 test('a failed brief query is an error, not an empty message', () => {
-  assert.throws(() => atTime([{ error: { message: 'relation "grafana_prs" does not exist' } }]), /The brief query failed: relation/);
+  assert.throws(() => atTime([{ error: { message: 'relation "board_prs" does not exist' } }]), /The brief query failed: relation/);
 });
 
 test('without a dashboard address the card has no button', () => {

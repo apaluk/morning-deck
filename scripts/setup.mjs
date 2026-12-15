@@ -11,10 +11,10 @@
 //    (scripts/preflight.mjs), and finds a free port.
 // 2. Guides the user through the n8n owner account and the API key, and saves the key in .env (git-ignored).
 // 3. Starts Postgres next to n8n (docker-compose.yml) and creates its n8n credential. The password is in .env.
-//    Starts Grafana, which shows the dashboard of this data (docker-compose.yml).
 // 4. Asks which panels to show. Each panel asks its own questions (panels/<name>/setup.mjs) and creates its
 //    n8n credential. Tokens and keys go straight into n8n; this script does not save them anywhere.
-// 5. Writes config.json, creates or updates the workflow in n8n and publishes it.
+// 5. Writes config.json, starts the board (docker-compose.yml), which shows the dashboard of this data, creates or
+//    updates the workflow in n8n and publishes it.
 // You can run it again at any time: earlier answers are the defaults.
 import { readFileSync, writeFileSync, existsSync, copyFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -25,7 +25,7 @@ import { ROOT, n8nEnv, n8nApi, writeDotEnv, readDotEnv, listCredentials, createC
 import { createPrompt } from './prompt.mjs';
 import { basicGet as http } from './http.mjs';
 import { ensureDocker, needsOwner, nodeProblem, openUrl, portFree, run } from './preflight.mjs';
-import { writeLiveDashboard } from './grafana.mjs';
+import { boardUrl } from './board.mjs';
 
 const CONFIG_FILE = join(ROOT, 'config.json');
 // The terminal questions start only when they are necessary: readline would keep the setup page from stopping.
@@ -68,6 +68,7 @@ async function page() {
     p = null;
     say = (s = '') => console.log(s);
   }
+  boardStep();
   await openSetupPage();
 }
 
@@ -88,11 +89,6 @@ async function openSetupPage() {
       for (let i = 0; i < 60; i++) {
         const ping = await fetch(`${url}/api/ping`, { signal: AbortSignal.timeout(20000) }).then((r) => (r.ok ? r.json() : null), () => null);
         if (ping) {
-          // After an update from a version that loaded the dashboard from a file: Grafana drops that dashboard at a start
-          if (ping.restart) {
-            say('Restarting Grafana one time, so that the dashboard can be changed in Grafana.');
-            run('docker', ['compose', 'restart', 'grafana'], { cwd: ROOT, stdio: 'inherit', timeout: 0 });
-          }
           say(`The setup page: ${url}\nIt stays on. The Setup button of the dashboard opens it too.`);
           openUrl(url);
           return;
@@ -107,7 +103,7 @@ async function openSetupPage() {
   await startSetupUi();
 }
 
-/** Steps 1 to 3: n8n, the API key, the database and Grafana. */
+/** Steps 1 to 3: n8n, the API key and the database. */
 async function bootstrap() {
   const env = n8nEnv();
   const previous = existsSync(CONFIG_FILE) ? JSON.parse(readFileSync(CONFIG_FILE, 'utf8')) : null;
@@ -131,7 +127,6 @@ async function bootstrap() {
   title('3. Database');
   const previousCredentials = previous?.credentials ?? {};
   const dbCredential = await databaseStep(url, api, credentials, previousCredentials.postgres ?? example.credentials.postgres);
-  await grafanaStep();
   return { env, previous, example, url, api, credentials, dbCredential };
 }
 
@@ -172,8 +167,8 @@ async function main() {
   title('5. Workflow');
   if (previous) copyFileSync(CONFIG_FILE, CONFIG_FILE + '.bak');
   writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2) + '\n');
-  writeLiveDashboard(config);
   say(`Saved config.json${previous ? ' (the earlier version is config.json.bak)' : ''}.`);
+  boardStep();
 
   let workflowId = env.workflowId;
   if (workflowId) {
@@ -202,10 +197,10 @@ async function main() {
   } catch (e) {
     say(`The refresh did not finish (${e.message}). The workflow fetches the data again at the next scheduled run.`);
   }
-  const grafana = `http://localhost:${readDotEnv().GRAFANA_PORT || '3000'}`;
-  say(`\nYour dashboard: ${grafana}\n${grafanaLogin()}`);
+  const dashboard = boardUrl(readDotEnv());
+  say(`\nYour dashboard: ${dashboard}`);
   say('To change a setting later, run `npm run setup` (the setup page), or edit config.json and run `npm run deploy`.');
-  if (await yes('Open the dashboard in the browser now?', true)) openUrl(grafana);
+  if (await yes('Open the dashboard in the browser now?', true)) openUrl(dashboard);
 }
 
 async function healthy(url) {
@@ -260,17 +255,10 @@ async function startN8n(url) {
 }
 
 /**
- * The passwords of Postgres and Grafana are in .env (git-ignored). docker-compose.yml needs them.
- * Generates the missing ones. Returns the Postgres password.
+ * The passwords of Postgres and of the read-only database role of the board are in .env (git-ignored).
+ * docker-compose.yml needs them. Generates the missing ones. Returns the Postgres password.
+ * An .env from before the rename has GRAFANA_DB_PASSWORD: it counts as BOARD_DB_PASSWORD (docker-compose.yml reads both).
  */
-/** The Grafana login as text for the terminal. The password is the one of .env (the first start of Grafana). */
-function grafanaLogin() {
-  const password = readDotEnv().GRAFANA_ADMIN_PASSWORD;
-  return password
-    ? `  User: admin\n  Password: ${password}\n  (Grafana asks once and keeps you logged in. If you changed the password in Grafana, use your own.)`
-    : '  User: admin. The password is GRAFANA_ADMIN_PASSWORD in .env.';
-}
-
 function ensurePasswords() {
   const env = readDotEnv();
   // Postgres takes the password only when it creates its data volume. The volume is the same in every checkout
@@ -283,10 +271,10 @@ function ensurePasswords() {
   }
   const missing = {
     POSTGRES_PASSWORD: randomBytes(24).toString('hex'),
-    GRAFANA_DB_PASSWORD: randomBytes(24).toString('hex'),
-    GRAFANA_ADMIN_PASSWORD: randomBytes(12).toString('hex'),
+    BOARD_DB_PASSWORD: randomBytes(24).toString('hex'),
   };
   for (const key of Object.keys(missing)) if (env[key]) delete missing[key];
+  if (env.GRAFANA_DB_PASSWORD) delete missing.BOARD_DB_PASSWORD;
   if (Object.keys(missing).length) {
     writeDotEnv(missing);
     say(`Generated ${Object.keys(missing).join(', ')}. They are saved in .env (git-ignored).`);
@@ -328,25 +316,24 @@ async function databaseStep(url, api, credentials, current) {
 }
 
 /**
- * Grafana shows the database in a dashboard (grafana/). It needs the Postgres of docker-compose.yml.
- * Starts it. Its passwords are in .env (ensurePasswords).
+ * The board: npm install (the packages of the tests and of `npm run board`), then the Docker service `board` (and the
+ * service `db-init` before it: the tables, the views and the read-only role). It reads config.json, so it starts after
+ * that file is written. A failure is a message, not the end of the setup.
  */
-async function grafanaStep() {
-  const compose = (...args) => run('docker', ['compose', ...args], { cwd: ROOT });
-  if (!compose('ps', '-q', 'postgres').out.trim()) {
-    say('Grafana needs the Postgres of docker-compose.yml. It does not run here, so the setup does not start Grafana.');
-    say('Point a Grafana of your own at your database: see db/grafana.sql and grafana/.');
-    return;
+function boardStep() {
+  const env = readDotEnv();
+  if (!existsSync(CONFIG_FILE) || !(env.BOARD_DB_PASSWORD || env.GRAFANA_DB_PASSWORD) || !run('docker', ['compose', 'version']).ok) return;
+  say('Installing the packages of the board (npm install).');
+  if (!run('npm', ['install', '--no-audit', '--no-fund'], { cwd: ROOT, stdio: 'inherit', timeout: 0, shell: process.platform === 'win32' }).ok) {
+    say('`npm install` failed. The board in Docker does not need it. The tests and `npm run board` do.');
   }
-  ensurePasswords();
-  say('Starting Grafana. The first start downloads the image and can take some minutes.');
-  writeLiveDashboard();
-  // `setup`: the always-on setup page. It also puts the dashboard into Grafana (scripts/grafana-sync.mjs).
-  if (!run('docker', ['compose', 'up', '-d', '--build', 'grafana', 'setup'], { cwd: ROOT, stdio: 'inherit', timeout: 0 }).ok) {
-    throw new Error('`docker compose up -d --build grafana setup` failed. Read the message above. Then run `npm run setup` again.');
+  say('Starting the board. The first start builds its image.');
+  // --remove-orphans: an install from before the board still runs the container `grafana`, which holds port 3000
+  if (run('docker', ['compose', 'up', '-d', '--build', '--remove-orphans', 'board'], { cwd: ROOT, stdio: 'inherit', timeout: 0 }).ok) {
+    say(`The board runs at ${boardUrl(env)}.`);
+  } else {
+    say('The board did not start. Read the message above. Then try `docker compose up -d --build --remove-orphans board`.');
   }
-  const port = readDotEnv().GRAFANA_PORT || '3000';
-  say(`Grafana runs at http://localhost:${port}.\n${grafanaLogin()}`);
 }
 
 async function keyWorks(url, key) {

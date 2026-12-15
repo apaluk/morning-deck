@@ -1,5 +1,5 @@
 // Builds the morning message for Microsoft Teams from the rows of the brief (Message items runs the brief query of
-// the dashboard, scripts/grafana.mjs → messageSql). Send to Teams posts the card to the webhook of a Teams workflow.
+// the dashboard, scripts/cards.mjs → messageSql). Send to Teams posts the card to the webhook of a Teams workflow.
 // - At the message time (Message time, Monday to Friday): no message on a day of message.skipDates, and no message
 //   on a quiet day (no red or amber item). No output item means that Send to Teams does not run.
 // - From the setup page (Message webhook, "Send a test message"): always a message, so the user sees that the webhook works.

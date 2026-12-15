@@ -1,6 +1,6 @@
 # Morning Deck
 
-A personal morning dashboard in [Grafana](https://grafana.com), with the data from [n8n](https://n8n.io). It shows the
+A personal morning dashboard (the board), with the data from [n8n](https://n8n.io). It shows the
 things that need your attention:
 
 - **Pull requests** (Azure DevOps): your PRs and the PRs that wait for your review, with reviewers, build, comments
@@ -15,9 +15,9 @@ things that need your attention:
 - **Pipelines** (Azure DevOps): how many runs of the pipelines you select failed and succeeded in the range you choose,
   with the failure rate, a list of the runs, and alerts in the brief when too many runs fail.
 
-n8n fetches the data every hour and saves it in Postgres. Grafana shows it at http://localhost:3000: the urgent items
-on the left, cards with small graphs on the right, light or dark with the Grafana theme. Log in as `admin`: the
-setup page (`npm run setup`) copies or shows the password, which is `GRAFANA_ADMIN_PASSWORD` in `.env`.
+n8n fetches the data every hour and saves it in Postgres. The board shows it at http://localhost:3000: the urgent items
+on the left, cards with small graphs on the right, light or dark with the theme of your system. It has no login: it
+listens only on this computer.
 
 Optional: a **morning message** in Microsoft Teams. Monday to Friday at the time you choose, a chat gets the list of
 the brief (what needs you, most urgent first). See [docs/setup.md](docs/setup.md#morning-message-microsoft-teams).
@@ -32,16 +32,45 @@ You need [Node.js](https://nodejs.org) 20 or later. Then run:
 npm run setup
 ```
 
-The first time, the setup asks some questions in the terminal: it starts n8n, Postgres and Grafana in Docker (it
+The first time, the setup asks some questions in the terminal: it starts n8n, Postgres and the board in Docker (it
 installs Docker if needed) and gets an n8n API key. Then it opens the **setup page** in your browser. There you turn
 panels on and off, fill in their settings and deploy. Tokens go straight
 into n8n credentials, never into a file. The setup page stays on at http://localhost:5680: the **⚙ Setup** button of
 the dashboard opens it.
 
-To move, resize or remove a card, select **Edit** in Grafana, change it, and select **Save dashboard**.
-Your layout stays when Morning Deck gets an update.
+The board has a slim header with the range chooser, **⚙ Setup**, **↻ Refresh** and **✥ Edit layout**. Edit layout lets
+you drag, resize and remove cards (the layout is saved in the Docker volume `board_data`). Your layout stays when
+Morning Deck gets an update. **Reset layout** puts the cards back, and **Show removed cards** brings a removed card back.
+The port is `BOARD_PORT` in `.env` (default 3000). `npm run setup` starts the board. To start it yourself, run
+`docker compose up -d --build board`.
 
 [docs/setup.md](docs/setup.md) tells what to prepare for each panel, and how to set up without the wizard.
+
+## Upgrade from the Grafana version
+
+Earlier versions showed the cards in Grafana. The board replaces it. To update an install from that time, run these
+commands in the Morning Deck folder, in this order:
+
+```bash
+git pull
+npm install
+docker compose up -d --build --remove-orphans db-init board setup
+npm run deploy
+```
+
+- `--remove-orphans` stops and removes the old `grafana` container. It holds port 3000, so the board cannot start
+  while it runs.
+- `db-init` renames the database parts: the views `grafana_*` become `board_*`, and the role `grafana_ro` becomes
+  `board_ro`.
+- `npm run deploy` is necessary. Until it runs, the n8n workflow still reads the old `grafana_*` views, so the morning
+  message fails.
+- Your `.env` keeps working. `GRAFANA_DB_PASSWORD` is used when there is no `BOARD_DB_PASSWORD`. The board uses
+  `BOARD_PORT` (default 3000), not `GRAFANA_PORT`: if you changed the Grafana port, set `BOARD_PORT` to it. You can
+  delete `GRAFANA_ADMIN_PASSWORD`, `GRAFANA_PORT` and `GRAFANA_VERSION`.
+- Old dashboard links (`/d/morning-deck/…`) open the board.
+- The board does not take the card places that you saved in Grafana. Use **✥ Edit layout** to arrange the cards again.
+- The Grafana data stays in the Docker volume `morning-deck_grafana_data`. When you do not need it, delete it with
+  `docker volume rm morning-deck_grafana_data`. You cannot get it back.
 
 ## Development
 
@@ -49,7 +78,7 @@ Your layout stays when Morning Deck gets an update.
 npm test          # all tests, with fixture data
 npm run build     # dist/morning-deck.workflow.json
 npm run deploy    # build, write into your n8n workflow and publish (-- --dry for a summary)
-npm run grafana   # build the Grafana dashboard JSON from scripts/grafana.mjs (and the live board of your panels)
+npm run board     # the board server on this computer (needs PGHOST, PGUSER, PGPASSWORD and PGDATABASE; in Docker: the service `board`)
 ```
 
 To change a rule (for example, what counts as "ready to merge"), edit the source in `panels/`, add a test, and run
@@ -62,10 +91,10 @@ config.example.json    settings: repos, apps, queue, pipelines, thresholds, cred
 workflow/              template.json (n8n nodes, with %%config%% and @file: placeholders), collect.js and load.sql
                        (the answer of the refresh webhook)
 panels/<name>/         one folder per panel: panel.json (nodes and setup fields), setup.mjs, Code node sources, store.sql
-db/                    schema.sql (tables), grafana.sql (read-only role and views)
-grafana/               provisioning (the data source), the built dashboard, cards/ (templates, styles, scripts; layout.js:
-                       the phone and tablet layout) and the Dockerfile with theme/patch.mjs (the app colours in the Grafana interface)
-scripts/               setup wizard, build, deploy, grafana
+db/                    schema.sql (tables), board.sql (read-only role and views)
+board/                 the board: index.html, board.js, board.css, layout-merge.js, the Dockerfile, and cards/
+                       (templates, styles and scripts of the cards)
+scripts/               setup wizard, build, deploy, board (board-server.mjs: the server; board.mjs and cards.mjs: the cards)
 test/                  node:test tests and fixtures (made-up data only)
 ```
 
@@ -73,8 +102,9 @@ test/                  node:test tests and fixtures (made-up data only)
 
 - API tokens stay in n8n credentials. `config.json` (logins, project names) and `.env` (API key, passwords) are
   git-ignored.
-- n8n, Grafana and the setup page listen only on `127.0.0.1`. Postgres has no published port. Grafana needs a login
-  and reads the database as the read-only role `grafana_ro`.
+- n8n, the board and the setup page listen only on `127.0.0.1`. Postgres has no published port.
+- The board has no login. It reads the database as the read-only role `board_ro` and accepts a change of its layout
+  only from its own page.
 - The setup page has no login. It accepts requests only from its own page, not from other web pages. A program on
-  this computer can call it. It can show the Grafana password of `.env` and change the settings.
+  this computer can call it. It can change the settings.
 - The n8n webhooks (refresh and build actions) have no login. Anyone who can reach n8n can start a fetch or a build.
