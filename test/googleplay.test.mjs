@@ -165,3 +165,12 @@ test('snapshot: the rollout percent has one decimal, so a small rollout is not 0
   assert.equal(pct(0.005), 0.5);
   assert.equal(pct(0.0123), 1.2);
 });
+
+test('the Play API calls retry: a short 503 from Google does not empty the rollout card', async () => {
+  const { readFileSync } = await import('node:fs');
+  const nodes = JSON.parse(readFileSync(new URL('../workflow/template.json', import.meta.url), 'utf8')).nodes;
+  for (const name of ['Open Play edit', 'Get Play tracks', 'Close Play edit']) {
+    const n = nodes.find((x) => x.name === name);
+    assert.deepEqual([n.retryOnFail, n.maxTries, n.waitBetweenTries, n.onError], [true, 3, 5000, 'continueRegularOutput'], name);
+  }
+});

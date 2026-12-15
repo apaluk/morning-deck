@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { buildWorkflow } from '../scripts/build.mjs';
-import { buildDashboard, dashboardJson, DASHBOARD_FILE } from '../scripts/grafana.mjs';
+import { briefIcons, buildDashboard, dashboardJson, DASHBOARD_FILE } from '../scripts/grafana.mjs';
 import { ROOT, exampleConfig } from './harness.mjs';
 
 const HOUR = 3600000;
@@ -86,7 +86,7 @@ test('the dashboard: the brief on the left, the sections on the right, no rows, 
   assert.ok(top.every((p) => p.title === ''), 'no Grafana titles');
   for (const p of top.slice(2)) {
     assert.match(p.options.content, /<div class="ttl-bar">/, `${cardName(p)}: the title bar`);
-    assert.match(p.options.defaultContent, /<div class="ttl-bar">(<svg[^]*?<\/svg>)?<span class="ttl one">[^<{]+<\/span>/, `${cardName(p)}: the empty card has the title bar`);
+    assert.match(p.options.defaultContent, /<div class="ttl-bar">(<span class="pl-logo" aria-hidden="true"><\/span>)?<span class="ttl one">[^<{]+<\/span>/, `${cardName(p)}: the empty card has the title bar`);
     // the links are in the title bar, not in the card
     assert.doesNotMatch(p.options.content, /class="(cc-foot|ring-foot|inc-head|pl-top|cc-head)"|Open in Jira/, cardName(p));
   }
@@ -327,6 +327,124 @@ test('the dashboard reads only the Grafana views', () => {
 });
 
 // The helpers of the cards (grafana/cards/helpers.js) with a stub of the Business Text context
+test('the brief top line: the date and the time of the data, and an older source', () => {
+  const brief = buildDashboard().panels[0];
+  assert.match(brief.options.content, /<span class="muted" title="The time of the last n8n run">\{\{dataTime data\}\}<\/span>/);
+  const { dataTime } = cardHelpers(brief.options.helpers);
+  const date = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+  const at = (ms) => new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  const now = Date.now();
+  const row = (upd, oldPanel, old) => ({ upd_ms: String(upd), old_panel: oldPanel, old_ms: String(old) });
+  assert.equal(dataTime([row(now - 4 * 60000, 'Crashlytics', now - 5 * 60000)]), `${date} · data from ${at(now - 4 * 60000)} (4 min ago)`);
+  assert.equal(dataTime([row(now - 10000, 'Crashlytics', now - 10000)]), `${date} · data from ${at(now - 10000)} (just now)`);
+  // a source more than 10 minutes older than the newest is named
+  assert.equal(dataTime([row(now - 60000, 'Google Play', now - 3 * 3600000)]), `${date} · data from ${at(now - 60000)} (1 min ago) · Google Play from ${at(now - 3 * 3600000)}`);
+  // no data time (no rows, or no runs yet): the date and the clock, never NaN
+  for (const r of [[], undefined, [{ upd_ms: null }]]) {
+    const t = dataTime(r);
+    assert.ok(t.startsWith(date + ' · ') && !/NaN|undefined|null/.test(t), t);
+  }
+});
+
+test('the Refresh button runs n8n (webhook <path>/refresh), then the queries of the board', async () => {
+  const brief = buildDashboard().panels[0];
+  const script = readFileSync(join(ROOT, 'grafana', 'cards', 'refresh.js'), 'utf8');
+  assert.ok(brief.options.afterRender.includes(script));
+  for (const c of [brief.options.content, brief.options.defaultContent]) assert.match(c, /<span class="refresh" title="Fetch new data with n8n and refresh the board">↻ Refresh<\/span>/);
+  const run = async (fetchImpl) => {
+    const classes = new Set();
+    const button = { textContent: '↻ Refresh', title: '', classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c), contains: (c) => classes.has(c) },
+      addEventListener: (e, f) => { button.click = f; }, removeEventListener: () => {} };
+    const root = { querySelector: (q) => (q === '.mdk .refresh' ? button : null) };
+    const calls = [];
+    let refreshed = 0;
+    const vars = { '${action_url}': 'http://n8n.test/webhook/demo/action', '${setup_url}': 'http://setup.test' };
+    const g = { fetch: globalThis.fetch, console: globalThis.console };
+    globalThis.fetch = (url, opts) => { calls.push([url, opts.method, String(opts.body)]); return fetchImpl(); };
+    globalThis.console = { ...console, error: () => {} };
+    try {
+      const cleanup = new Function('context', script)({ element: root, grafana: { replaceVariables: (v) => vars[v] ?? v, refresh: () => { refreshed += 1; } } });
+      assert.equal(typeof cleanup, 'function');
+      const p = button.click();
+      assert.ok(classes.has('busy'));
+      assert.equal(button.textContent, '↻ Fetching new data…');
+      await button.click(); // a second click while busy does nothing
+      await p;
+    } finally { Object.assign(globalThis, g); }
+    return { calls, refreshed, classes, button };
+  };
+  const ok = await run(async () => ({ ok: true, status: 200 }));
+  assert.deepEqual(ok.calls, [['http://n8n.test/webhook/demo/refresh', 'POST', 'from=board']]);
+  assert.equal(ok.refreshed, 1);
+  assert.deepEqual([...ok.classes], []);
+  assert.equal(ok.button.textContent, '↻ Refresh');
+  // n8n fails: the board still runs its queries, and the button says what failed
+  const bad = await run(async () => ({ ok: false, status: 500 }));
+  assert.equal(bad.refreshed, 1);
+  assert.deepEqual([...bad.classes], ['fail']);
+  assert.equal(bad.button.textContent, '↻ Refresh failed');
+  assert.match(bad.button.title, /http:\/\/n8n\.test\/webhook\/demo\/refresh failed \(HTTP 500\)/);
+});
+
+test('no card HTML has <svg>: Grafana sanitizes it away, so SVG must come from an afterRender script', () => {
+  // Grafana (textUtil.sanitize) removes every <svg> from the HTML of a Business Text card, with no error. The brief icons
+  // (brief-icons.js), the Play logo (play-logo.js) and the graphs (charts.js) are drawn after the render.
+  for (const p of buildDashboard().panels.filter((x) => x.type === 'marcusolsson-dynamictext-panel')) {
+    for (const part of ['content', 'defaultContent', 'helpers']) assert.doesNotMatch(p.options[part] ?? '', /<svg/i, `${p.title || p.mdk?.key}: ${part}`);
+  }
+  const play = buildDashboard().panels.find((p) => p.mdk?.key === 'play');
+  assert.match(play.options.content, /<span class="pl-logo" aria-hidden="true"><\/span>/);
+  assert.match(play.options.defaultContent, /<span class="pl-logo" aria-hidden="true"><\/span>/);
+  assert.ok(play.options.afterRender.includes(readFileSync(join(ROOT, 'grafana', 'cards', 'play-logo.js'), 'utf8')));
+  // run the logo script: 4 coloured paths, once only
+  const node = (tag) => ({ tag, attrs: {}, kids: [], setAttribute(k, v) { this.attrs[k] = v; }, appendChild(c) { this.kids.push(c); } });
+  const span = { firstChild: null, kids: [], appendChild(c) { this.kids.push(c); this.firstChild = c; } };
+  const run = () => new Function('context', 'document', readFileSync(join(ROOT, 'grafana', 'cards', 'play-logo.js'), 'utf8'))(
+    { element: { querySelectorAll: () => [span] } }, { createElementNS: (ns, tag) => node(tag) });
+  run(); run();
+  assert.equal(span.kids.length, 1);
+  assert.deepEqual(span.kids[0].kids.map((k) => k.attrs.fill), ['#2196f3', '#34a853', '#fbbc04', '#ea4335']);
+});
+
+test('the brief icons: a Lucide SVG for each item (column ico), inline, with the text icon as fallback', () => {
+  const brief = buildDashboard().panels[0];
+  const icons = briefIcons();
+  const used = [...brief.targets[0].rawSql.matchAll(/'[^']+'(?: AS icon)?, '([a-z-]+)'(?: AS ico)?,/g)].map((m) => m[1]);
+  assert.equal(used.length, 26, 'each brief item has an icon');
+  for (const n of used) assert.ok(icons[n], `grafana/cards/icons/${n}.svg exists`);
+  assert.deepEqual(Object.keys(icons).sort(), [...new Set(used)].sort(), 'no unused icon files');
+  assert.ok(readFileSync(join(ROOT, 'grafana', 'cards', 'icons', 'LICENSE'), 'utf8').startsWith('ISC License'));
+  // Grafana sanitizes card HTML: only <svg viewBox> and <path d> are safe (as the Google Play logo), the stroke is in CSS
+  for (const [n, paths] of Object.entries(icons)) {
+    assert.ok(paths.length > 0, n);
+    for (const d of paths) assert.match(d, /^[MmLlHhVvCcSsQqTtAaZz0-9 .,-]+$/, `${n}: path data only`);
+  }
+  // a circle becomes 2 arcs, a line M L, a rounded rect a closed path
+  assert.ok(icons['circle-x'].includes('M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0'));
+  assert.ok(icons['circle-pause'].includes('M10 15L10 9'));
+  assert.ok(icons['battery-low'].some((d) => d.startsWith('M4 6h12a2 2 0 0 1 2 2v8') && d.endsWith('z')));
+  // Grafana removes every <svg> from the card HTML: the template keeps the text icon and the name (data-ico), and the
+  // afterRender script brief-icons.js (before refresh.js, which can return early) draws the SVG
+  assert.match(brief.options.content, /<span class="ico \{\{tone\}\}" data-ico="\{\{ico\}\}">\{\{icon\}\}<\/span>/);
+  assert.doesNotMatch(brief.options.content + brief.options.helpers, /briefIcon|BRIEF_ICONS|<svg/);
+  const script = readFileSync(join(ROOT, 'grafana', 'cards', 'brief-icons.js'), 'utf8').replace('__BRIEF_ICONS__', JSON.stringify(icons));
+  const after = brief.options.afterRender;
+  assert.ok(after.includes(script) && after.indexOf(script) < after.indexOf('const button'), 'the icon script runs before the refresh button');
+  assert.ok(!buildDashboard().panels.slice(1).some((p) => p.options?.afterRender?.includes('__BRIEF_ICONS__') || p.options?.afterRender?.includes('"circle-pause"')));
+  // run the script on 2 items: one with a known icon, one without
+  const node = (tag) => ({ tag, attrs: {}, kids: [], setAttribute(k, v) { this.attrs[k] = v; }, appendChild(c) { this.kids.push(c); } });
+  const known = { dataset: { ico: 'circle-pause' }, kids: ['‖'], replaceChildren(...c) { this.kids = c; } };
+  const unknown = { dataset: { ico: 'nope' }, kids: ['?'], replaceChildren(...c) { this.kids = c; } };
+  const element = { querySelectorAll: (q) => { assert.equal(q, '.mdk.brief .ico[data-ico]'); return [known, unknown]; } };
+  new Function('context', 'document', script)({ element }, { createElementNS: (ns, tag) => node(tag) });
+  const [svg] = known.kids;
+  assert.equal(svg.tag, 'svg');
+  assert.equal(svg.attrs.viewBox, '0 0 24 24');
+  assert.deepEqual(svg.kids.map((k) => [k.tag, k.attrs.d]), icons['circle-pause'].map((d) => ['path', d]));
+  assert.deepEqual(unknown.kids, ['?'], 'no icon file: the text icon stays');
+  assert.ok(brief.options.styles.includes('.mdk .ico svg { width: 16px; height: 16px; display: block; fill: none; stroke: currentColor; stroke-width: 2;'));
+});
+
 function cardHelpers(source) {
   const helpers = {};
   new Function('context', source)({ grafana: { theme: { isDark: false } }, handlebars: { registerHelper: (n, f) => { helpers[n] = f; } } });
@@ -358,8 +476,9 @@ test('the Google Play card: the query, the track order, the empty card and the t
   assert.equal(c.title, '');
   for (const t of [c.options.content, c.options.defaultContent]) {
     assert.match(t, /^<div class="mdk play \{\{mode\}\}">/);
-    assert.match(t, /<svg class="pl-logo"[^>]*>(<path fill="#[0-9a-f]{6}"[^>]*\/>){4}<\/svg>/, 'the Play logo: 4 coloured parts');
-    assert.match(t, /<div class="ttl-bar"><svg class="pl-logo"[^]*<\/svg>\n?<span class="ttl one">Release Rollout – Google Play<\/span>/);
+    // the Play logo: an empty span that play-logo.js fills (Grafana removes <svg> from the card HTML)
+    assert.match(t, /<span class="pl-logo" aria-hidden="true"><\/span>/, 'the Play logo');
+    assert.match(t, /<div class="ttl-bar"><span class="pl-logo" aria-hidden="true"><\/span>\n?<span class="ttl one">Release Rollout – Google Play<\/span>/);
   }
   assert.match(c.options.defaultContent, /No Google Play data yet\./);
   assert.match(c.options.content, /\{\{#with \(playHead data\)\}\}[^]*\{\{#if url\}\}<a class="ttl-link" href="\{\{url\}\}"[^>]*>Play Console ↗<\/a>\{\{\/if\}\}/);
@@ -504,35 +623,50 @@ test('the Google Play helper: one band per app, errors as red lines, the console
   assert.deepEqual(playHead([]), { url: '', many: false, anyRelease: false });
 });
 
-test('the health banner: a verdict over all brief items, as one word, and Healthy on the empty brief', () => {
+test('the brief has no health banner; the query still gives the verdict over all items (for the Teams message)', () => {
   const brief = buildDashboard().panels[0];
-  const { health } = cardHelpers(brief.options.helpers);
-  // the verdict columns come from the query, computed over all items before the limit
-  assert.match(brief.targets[0].rawSql, /count\(\*\) OVER \(\) AS total, CASE WHEN bool_or\(tone = 'bad'\) OVER \(\) THEN 'bad' WHEN bool_or\(tone = 'warn'\) OVER \(\) THEN 'warn' ELSE 'good' END AS verdict FROM items ORDER BY sev, ord, title LIMIT 8$/);
-  const row = (verdict, tone = 'good') => ({ icon: '✓', title: 'x', sub: '', url: null, tone, total: 9, verdict });
-  assert.deepEqual(health([row('bad')]), { tone: 'bad', ok: false, word: 'Needs attention' });
-  assert.deepEqual(health([row('warn')]), { tone: 'warn', ok: false, word: 'Watch' });
-  assert.deepEqual(health([row('good')]), { tone: 'good', ok: true, word: 'Healthy' });
-  // the shown rows are good, but an item cut by the limit is a warning: the verdict counts it
-  assert.deepEqual(health([row('warn', 'good'), row('warn', 'info')]).word, 'Watch');
-  // no rows or no verdict column: healthy, never null or undefined
-  assert.deepEqual(health([]), { tone: 'good', ok: true, word: 'Healthy' });
-  assert.equal(health(undefined).word, 'Healthy');
-  // the template: the banner on top of the items, with a big check or alert icon (inline SVG); the empty brief is Healthy
+  assert.match(brief.targets[0].rawSql, /count\(\*\) OVER \(\) AS total, CASE WHEN bool_or\(tone = 'bad'\) OVER \(\) THEN 'bad' WHEN bool_or\(tone = 'warn'\) OVER \(\) THEN 'warn' ELSE 'good' END AS verdict, view, ico,\n/);
+  assert.match(brief.targets[0].rawSql, /\n  \(SELECT round\(extract\(epoch FROM max\(generated_at\)\) \* 1000\) FROM grafana_updates\) AS upd_ms,\n  \(SELECT panel FROM grafana_updates ORDER BY generated_at LIMIT 1\) AS old_panel,\n  \(SELECT round\(extract\(epoch FROM min\(generated_at\)\) \* 1000\) FROM grafana_updates\) AS old_ms\nFROM items ORDER BY sev, ord, title LIMIT 8$/);
+  assert.equal(cardHelpers(brief.options.helpers).health, undefined, 'no health helper');
   const c = brief.options.content;
-  assert.match(c, /\{\{#with \(health data\)\}\}<div class="health \{\{tone\}\}"><span class="hl-ico">\{\{#if ok\}\}<svg[^]*?<\/svg>\{\{else\}\}<svg[^]*?<\/svg>\{\{\/if\}\}<\/span>/);
-  // the word only: the items under the banner are the reasons
-  assert.match(c, /<div class="hl-word">\{\{word\}\}<\/div><\/div>/);
-  assert.doesNotMatch(c + brief.options.defaultContent, /hl-why/);
-  assert.ok(c.indexOf('class="health ') < c.indexOf('{{#each data}}'), 'the banner is above the items');
   const e = brief.options.defaultContent;
-  assert.match(e, /<div class="health good"><span class="hl-ico"><svg[^]*?<\/svg><\/span>[^]*<div class="hl-word">Healthy<\/div><\/div>/);
   for (const t of [c, e]) {
+    assert.doesNotMatch(t, /class="health|hl-ico|hl-word|Healthy/, 'no health banner');
     assert.match(t, /class="refresh"/, 'the refresh button stays');
     assert.match(t, /\{\{greeting\}\}/, 'the greeting stays');
     assert.doesNotMatch(t, /<img|<link|<script|https?:\/\//);
   }
-  for (const cls of ['.mdk .health', '.mdk .health.good', '.mdk .health.warn', '.mdk .health.bad', '.hl-ico', '.hl-word']) assert.ok(brief.options.styles.includes(cls), cls);
+  assert.doesNotMatch(brief.options.styles, /\.health|\.hl-/, 'no health styles');
+  // an item title has the ink of its tone, also as a link; an item with a URL has the ↗ button to its console
+  for (const t of ['bad', 'warn', 'good', 'info']) assert.ok(brief.options.styles.includes(`.mdk .todo.${t} .todo-t { color: var(--`), t);
+  assert.match(c, /\{\{#if url\}\}<a class="todo-go" href="\{\{url\}\}" target="_blank" rel="noopener" title="Open in the console">↗<\/a>\{\{\/if\}\}/);
+});
+
+test('the brief title opens the panel view of its card (column view), else the console URL', () => {
+  const d = buildDashboard();
+  const brief = d.panels[0];
+  const c = brief.options.content;
+  // the map from card keys to panel ids replaces __VIEWS__: the 5 cards with a panel view
+  assert.doesNotMatch(c, /__VIEWS__/);
+  const map = JSON.parse(/\{\{#if \(briefView view '([^']+)'\)\}\}/.exec(c)[1]);
+  const idOf = (key) => d.panels.find((p) => p.mdk?.key === key).id;
+  assert.deepEqual(map, Object.fromEntries(['prs', 'pipelines', 'incidents', 'crash-all', 'crash-release'].map((k) => [k, idOf(k)])));
+  assert.match(c, /\{\{#if \(briefView view '[^']+'\)\}\}<a class="todo-t" href="\{\{briefView view '[^']+'\}\}" title="Open the card">\{\{title\}\}<\/a>\{\{else if url\}\}<a class="todo-t" href="\{\{url\}\}" target="_blank" rel="noopener">/);
+  // a board with only some panels on: only their cards are in the map
+  const live = buildDashboard({ enabled: ['prs', 'incidents'] });
+  assert.deepEqual(Object.keys(JSON.parse(/briefView view '([^']+)'/.exec(live.panels[0].options.content)[1])).sort(), ['incidents', 'prs']);
+  // the helper: the panel view URL of the card, '' without a view or for a card that is not on the board
+  const { briefView } = cardHelpers(brief.options.helpers);
+  const saved = globalThis.window;
+  globalThis.window = { location: { pathname: '/d/morning-deck', search: '?orgId=1&var-range=7d' } };
+  try {
+    assert.equal(briefView('prs', JSON.stringify(map)), `/d/morning-deck?orgId=1&var-range=7d&viewPanel=panel-${idOf('prs')}`);
+    assert.equal(briefView(null, JSON.stringify(map)), '');
+    assert.equal(briefView('sprint', JSON.stringify(map)), '');
+    assert.equal(briefView('prs', '{}'), '');
+  } finally {
+    globalThis.window = saved;
+  }
 });
 
 const docker = (args, input) => spawnSync('docker', args, { encoding: 'utf8', input, timeout: 120000 });
@@ -649,6 +783,10 @@ test('every dashboard query runs as grafana_ro, and grafana_ro cannot write', { 
   assert.deepEqual([all.all_tickets, all.android_tickets, all.ios_tickets, all.bff_tickets], [15, 6, 6, 3], 'the chips show the count of each platform');
   assert.equal(sprintCard('ios').sp_planned, 16, 'the card follows the platform');
   assert.match(all.end_text, /^16 Dec$/);
+  // the brief has a sprint item from 2 days before the end: move the end far away, so that the brief below does not
+  // depend on today's date
+  const sprintEnding = (endDate) => sql(withData(store['Store sprint'], { ...sprint, generatedAt: now, sprint: { ...sprint.sprint, endDate } }));
+  sprintEnding(iso(Date.now() + 90 * 86400000));
 
   assert.deepEqual(sql(brief(), 'grafana_ro').split('\n').map((l) => l.split('|')[1]), [
     'SD-1210 breached its SLA', 'Android CI: 33% of runs failed', 'Build failed: Fix crash when the route has no waypoints', 'No fresh data: Pull requests',
@@ -656,10 +794,24 @@ test('every dashboard query runs as grafana_ro, and grafana_ro cannot write', { 
   ], 'the brief: most urgent first, at most 8; pipelines by failure rate (7 days: Android 3 of 9, iOS 1 of 10)');
   assert.match(sql(brief(), 'grafana_ro'), /\|3 of 9 runs · last 7 days\|/);
   assert.match(sql(brief(), 'grafana_ro'), /\|1 of 10 runs · last 7 days\|/);
-  assert.equal(sql(brief(), 'grafana_ro').split('\n')[0].split('|')[5], '15', 'the brief counts all items');
-  // the health banner: total, verdict, the most urgent item and the count of bad and warn items (also the ones not shown)
-  assert.deepEqual(sql(brief(), 'grafana_ro').split('\n').map((l) => l.split('|').slice(5)),
-    Array(8).fill(['15', 'bad']), 'the same verdict columns on every row');
+  assert.equal(sql(brief(), 'grafana_ro').split('\n')[0].split('|')[5], '17', 'the brief counts all items');
+  // total and verdict (for the Teams message): the same on every row, over all items (also the ones not shown)
+  assert.deepEqual(sql(brief(), 'grafana_ro').split('\n').map((l) => l.split('|').slice(5, 7)),
+    Array(8).fill(['17', 'bad']), 'the same verdict columns on every row');
+  // the card of each item (column view): the SLA, Android CI, the build, the broken repo, the Play halt and the SLO
+  // (no panel view), iOS CI, the comments
+  assert.deepEqual(sql(brief(), 'grafana_ro').split('\n').map((l) => l.split('|')[7]),
+    ['incidents', 'pipelines', 'prs', 'prs', '', '', 'pipelines', 'prs']);
+  // the icon of each item (column ico, a Lucide SVG of grafana/cards/icons)
+  assert.deepEqual(sql(brief(), 'grafana_ro').split('\n').map((l) => l.split('|')[8]),
+    ['siren', 'circle-x', 'package-x', 'refresh-cw-off', 'circle-pause', 'flame', 'circle-x', 'message-square-more']);
+  // the time of the data (columns upd_ms, old_panel, old_ms): the same on every row, newest >= oldest
+  const times = sql(brief(), 'grafana_ro').split('\n').map((l) => l.split('|').slice(9, 12));
+  assert.ok(times.every((t) => t.join() === times[0].join()), 'the same data time on every row');
+  assert.match(times[0][0], /^\d{13}$/);
+  assert.match(times[0][2], /^\d{13}$/);
+  assert.ok(Number(times[0][0]) >= Number(times[0][2]));
+  assert.ok(['Pull requests', 'Crashlytics', 'Incidents', 'Google Play', 'Honeycomb', 'Sprint', 'Pipelines'].includes(times[0][1]), times[0][1]);
 
   // ---- Google Play: the card and the brief -------------------------------------------------------------------
   const playSql = rolloutCard().targets[0].rawSql;
@@ -709,8 +861,8 @@ test('every dashboard query runs as grafana_ro, and grafana_ro cannot write', { 
   const items = fullBrief().filter((r) => /Rollout|Rolling|2\.1\.0|1\.8\.0/.test(r[1] + r[2]));
   assert.deepEqual(items.map((r) => r.slice(0, 5)), [
     ['‖', 'Rollout halted: Demo closed 2.0.0', 'Google Play', 'https://example.com/play', 'bad'],
-    ['↗', 'Rolling out 1.9.0 at 10%', 'Demo · production', 'https://example.com/play', 'warn'],
-  ], 'the halted release (red) and the production rollout (amber); no item for the internal rollout');
+    ['↗', 'Rolling out 1.9.0 at 10%', 'Demo · production', 'https://example.com/play', 'info'],
+  ], 'the halted release (red) and the production rollout (blue); no item for the internal rollout');
   // com.example.app is already in the log: a new release is not a baseline, and the card says when it came out
   const demo1 = helpers.playApps(playRows())[0];
   assert.deepEqual([demo1.app, demo1.version, demo1.pill, demo1.caption], ['Demo', '1.9.0', 'Rolling out', 'Released just now']);
@@ -737,12 +889,71 @@ test('every dashboard query runs as grafana_ro, and grafana_ro cannot write', { 
     ['‖', 'Rollout halted: Stall closed 1.2.0', '30% · halted for 4 days · Google Play', 'https://example.com/stall', 'bad'],
     ['⧗', 'Rollout stalled: Stall 1.1.0 at 20%', '5 days at 20% · Google Play', 'https://example.com/stall', 'warn'],
   ], 'the halted release says for how long; the stalled rollout replaces its "Rolling out" item');
-  // the health banner: the verdict over all items
-  const verdict = (limit) => sql(brief().replace(/LIMIT \d+$/, `LIMIT ${limit}`), 'grafana_ro').split('\n').map((l) => l.split('|').slice(5));
-  // (6 bad and 7 warn items: the SLA, Android CI, the build, the broken repo, the halt, the SLO burn alert; iOS CI, ANR,
-  // the due SLA, the reviews, the stall, the unresolved comments, the changes asked by a reviewer)
-  assert.deepEqual(verdict(1), [['15', 'bad']], 'one row shown, all 15 items counted');
-  assert.deepEqual(verdict(8)[0], ['15', 'bad']);
+  // the verdict (for the Teams message) over all items
+  const verdict = (limit) => sql(brief().replace(/LIMIT \d+$/, `LIMIT ${limit}`), 'grafana_ro').split('\n').map((l) => l.split('|').slice(5, 7));
+  // (6 bad and 8 warn items: the SLA, Android CI, the build, the broken repo, the halt, the SLO burn alert; iOS CI, ANR,
+  // the due SLA, the reviews, the stall, the unresolved comments, the changes asked by a reviewer, the SLO out of budget;
+  // and 3 blue items: the unassigned incidents, the old draft, the rollout)
+  assert.deepEqual(verdict(1), [['17', 'bad']], 'one row shown, all 17 items counted');
+  assert.deepEqual(verdict(8)[0], ['17', 'bad']);
+  // the new items of the demo data: an SLO out of budget (not the one that burns), a draft older than 14 days
+  const newItems = fullBrief().filter((r) => /out of budget|older than/.test(r[1])).map((r) => r.slice(0, 5));
+  assert.deepEqual(newItems[0], ['▽', 'SLO out of budget: Shop: Catalog endpoints available and fast', 'Budget left: -64.5% · Honeycomb', '#', 'warn']);
+  assert.deepEqual([newItems[1][0], newItems[1][1], newItems[1][4]], ['✎', '1 draft older than 14 days', 'info']);
+  assert.match(newItems[1][2], /^Experiment: new trip summary screen · \d+ days old$/, 'the demo PRs are from Nov 2026');
+
+  // ---- the other brief items: each with its own stored data, then the demo data again ------------------------
+  const only = (re) => fullBrief().filter((r) => re.test(r[1])).map((r) => r.slice(0, 5));
+  const storePrs = (edit) => sql(withData(store['Store PRs'], { ...prs, generatedAt: now, repos: [...prs.repos.map((repo) => ({ ...repo, mine: repo.mine.map(edit) })), { label: 'Broken', error: 'HTTP 401', mine: [], review: [] }] }));
+  const storeCrash = (edit) => sql(withData(store['Store Crashlytics'], { ...crash, generatedAt: now, apps: crash.apps.map((a, i) => retime(i === 0 ? edit(a) : a, Date.now())) }));
+  const storePipes = (runs) => sql(withData(store['Store pipelines'], { ...pipelines, generatedAt: now, runs: runs.map((r) => ({ ...r, startedAt: move(r.startedAt), finishedAt: move(r.finishedAt) })) }));
+  // a merge conflict: red, only for my PRs that are not drafts
+  const pr101 = prs.repos[0].mine.find((p) => p.prId === 101);
+  storePrs((p) => ({ ...p, hasConflicts: true, targetBranch: 'develop' }));
+  assert.deepEqual(only(/^Merge conflict/).map((r) => [r[0], r[1], r[2], r[4]]), [
+    ['⚠', 'Merge conflict: Fix crash when the route has no waypoints', 'Android · develop', 'bad'],
+    ['⚠', `Merge conflict: ${pr101.title}`, 'Android · develop', 'bad'],
+  ]);
+  assert.ok(!only(/^Merge conflict/).some((r) => /Experiment/.test(r[1])), 'the draft PR 103 has no conflict item');
+  // a stale PR: no approval, no changes asked, no push for 5 days. A draft, an approved PR and a PR with asked changes are not stale.
+  const longAgo = iso(Date.now() - 10 * 86400000);
+  const stale = (fn) => storePrs((p) => fn({ ...p, lastPushAt: longAgo }));
+  const staleItem = () => only(/no push for/).map((r) => [r[1], r[2], r[4]]);
+  stale((p) => (p.prId === 101 ? { ...p, reviewers: [] } : p));
+  assert.deepEqual(staleItem(), [['1 pull request has had no push for 5 days', `Oldest: ${pr101.title}`, 'warn']], 'approved (101), changes asked (102) and draft (103) are not stale');
+  stale((p) => p);
+  assert.deepEqual(staleItem(), [], 'all PRs approved, with asked changes or drafts');
+  storePrs((p) => (p.prId === 101 ? { ...p, reviewers: [], lastPushAt: iso(Date.now() - 86400000) } : p));
+  assert.deepEqual(staleItem(), [], 'a push yesterday');
+  // a new crash: 5 users no item, 50 users amber, 150 users red; the version without the hash and the code
+  const newCrash = (users) => { storeCrash((a) => ({ ...a, issuesVersion: '3.4.0-1a2b3c4d (30400)', fresh: [{ title: 'Boom.run', subtitle: 'x', users, events: users, url: 'https://example.com/boom' }] })); return only(/^New crash/); };
+  assert.deepEqual(newCrash(5), []);
+  assert.deepEqual(newCrash(50), [['↯', 'New crash in 3.4.0: Boom.run', 'Android PROD · 50 users', 'https://example.com/boom', 'warn']]);
+  assert.deepEqual(newCrash(150), [['↯', 'New crash in 3.4.0: Boom.run', 'Android PROD · 150 users', 'https://example.com/boom', 'bad']]);
+  // crash-free users within 0.1 points above the minimum (90): only with 1000 users or more
+  const near = (users, crashFreeUsers = 90.05) => { storeCrash((a) => ({ ...a, users, crashFreeUsers })); return only(/^Crash-free users at/); };
+  assert.deepEqual(near(500), []);
+  assert.deepEqual(near(5000), [['↯', 'Crash-free users at 90.05%, near 90%', 'Android PROD · 5000 users', '', 'warn']]);
+  assert.deepEqual(near(5000, 90.3), [], 'not near');
+  assert.deepEqual(near(5000, 89.9)[0].slice(1, 3), ['Crash-free users at 89.90%', 'Android PROD · below 90%'], 'at or below the minimum is the red item');
+  // a pipeline without finished runs in the range; a canceled run is a run
+  const noRuns = () => only(/: no runs$/).map((r) => [r[1], r[2], r[4]]);
+  storePipes([]);
+  assert.deepEqual(noRuns(), [['Android CI: no runs', 'No finished run in the last 7 days', 'warn'], ['iOS CI: no runs', 'No finished run in the last 7 days', 'warn']]);
+  storePipes(pipelines.runs.filter((r) => r.pipeline === 'Android CI' && r.result === 'canceled'));
+  assert.deepEqual(noRuns(), [['iOS CI: no runs', 'No finished run in the last 7 days', 'warn']], 'a canceled run counts as a run');
+  // the sprint ends in 20 hours, in 2 days, and later or earlier (no item)
+  const sprintItem = (ms) => { sprintEnding(iso(Date.now() + ms)); return only(/^Sprint ends/).map((r) => [r[1], r[2], r[4]]); };
+  assert.deepEqual(sprintItem(20 * 3600000), [['Sprint ends in 20 hours: 36 SP not done', 'Sprint 25 · 12 tickets not done', 'info']]);
+  assert.deepEqual(sprintItem(30 * 3600000)[0][0], 'Sprint ends in 2 days: 36 SP not done');
+  assert.deepEqual(sprintItem(3 * 86400000), [], 'more than 2 days left');
+  assert.deepEqual(sprintItem(-3600000), [], 'the sprint is over');
+  // the demo data again
+  sprintEnding(iso(Date.now() + 90 * 86400000));
+  storePrs((p) => p);
+  storePipes(pipelines.runs);
+  sql(withData(store['Store Crashlytics'], { ...crash, generatedAt: now, apps: crash.apps.map((a) => retime(a, Date.now())) }));
+  assert.equal(sql(brief(), 'grafana_ro').split('\n')[0].split('|')[5], '17', 'the demo brief is back');
   // a staged rollout through the query: stable 2.8.1 with 2.9.0 at 20%, then only 2.9.0 (completed), then production
   // with only a draft (the internal release instead)
   const stage = (releases, others = []) => sql(withData(store['Store Play'], { generatedAt: now, errors: [], apps: [{ label: 'Stage', packageName: 'com.example.stage', consoleUrl: '#', errors: [],

@@ -1,23 +1,16 @@
 <div class="mdk brief {{mode}}">
 <div class="brief-h">
-<div class="brief-top"><span class="muted">{{today}}</span><span class="brief-btns"><a class="setup" target="_blank" rel="noopener" title="Open the setup page: panels, their settings and the cards of this board">⚙ Setup</a><span class="refresh" title="Refresh the board">↻ Refresh</span></span></div>
+<div class="brief-top"><span class="muted" title="The time of the last n8n run">{{dataTime data}}</span><span class="brief-btns"><a class="setup" target="_blank" rel="noopener" title="Open the setup page: panels, their settings and the cards of this board">⚙ Setup</a><span class="refresh" title="Fetch new data with n8n and refresh the board">↻ Refresh</span></span></div>
 <div class="hello">{{greeting}}<br>{{things (lookup (first data) "total")}}</div>
 </div>
-{{#with (health data)}}
-<div class="health {{tone}}">
-<span class="hl-ico">{{#if ok}}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5 10 17l8.5-9.5" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>{{else}}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v7.5" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/><circle cx="12" cy="18" r="1.7" fill="currentColor"/></svg>{{/if}}</span>
-<div class="hl-main">
-<div class="hl-word">{{word}}</div>
-</div>
-</div>
-{{/with}}
 {{#each data}}
 <div class="todo {{tone}}">
-<span class="ico {{tone}}">{{icon}}</span>
+<span class="ico {{tone}}" data-ico="{{ico}}">{{icon}}</span>
 <div>
-{{#if url}}<a class="todo-t" href="{{url}}" target="_blank" rel="noopener">{{title}}</a>{{else}}<div class="todo-t">{{title}}</div>{{/if}}
+{{#if (briefView view '__VIEWS__')}}<a class="todo-t" href="{{briefView view '__VIEWS__'}}" title="Open the card">{{title}}</a>{{else if url}}<a class="todo-t" href="{{url}}" target="_blank" rel="noopener">{{title}}</a>{{else}}<div class="todo-t">{{title}}</div>{{/if}}
 <div class="todo-s one">{{sub}}</div>
 </div>
+{{#if url}}<a class="todo-go" href="{{url}}" target="_blank" rel="noopener" title="Open in the console">↗</a>{{/if}}
 </div>
 {{/each}}
 {{#if (notShown data)}}<div class="brief-more">+{{notShown data}} more, less urgent</div>{{/if}}
