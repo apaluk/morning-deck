@@ -9,6 +9,19 @@ hb.registerHelper('mode', () => (dark ? 'dark' : 'light'));
 hb.registerHelper('greeting', () => (hour < 12 ? 'Good morning.' : hour < 18 ? 'Good afternoon.' : 'Good evening.'));
 hb.registerHelper('today', () => new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })
   + ' · ' + new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }));
+// The top line of the brief: the date and the time of the data (the last n8n run, columns upd_ms, old_panel and old_ms
+// of the brief query). When one source is more than 10 minutes older than the newest, the line names it too.
+const clock = (ms) => new Date(Number(ms)).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+const DATA_OLD_MS = 10 * 60000;
+hb.registerHelper('dataTime', (rows) => {
+  const date = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+  const r = rows && rows.length ? rows[0] : {};
+  if (!Number(r.upd_ms)) return date + ' · ' + clock(Date.now());
+  const since = ago(r.upd_ms);
+  let text = date + ' · data from ' + clock(r.upd_ms) + ' (' + (since === 'now' ? 'just now' : since + ' ago') + ')';
+  if (r.old_panel && Number(r.upd_ms) - Number(r.old_ms) > DATA_OLD_MS) text += ' · ' + r.old_panel + ' from ' + clock(r.old_ms);
+  return text;
+});
 hb.registerHelper('things', (n) => (Number(n) === 1 ? '1 thing needs you.' : n + ' things need you.'));
 hb.registerHelper('pct', (v) => (v === null || v === undefined || v === '' ? '–' : Number(v).toFixed(2) + '%'));
 hb.registerHelper('first', (rows) => (rows && rows.length ? rows[0] : {}));
@@ -336,21 +349,21 @@ hb.registerHelper('playHead', (rows) => {
   return { url: urls.length === 1 ? urls[0] : '', many: apps.length > 1, anyRelease: apps.some((a) => a.hasRelease) };
 });
 
-// The health banner of the brief: the verdict of the query (computed over all items, also those the brief does not
-// show) as one word. No reason: the items under the banner are the reasons.
-hb.registerHelper('health', (rows) => {
-  const r = rows && rows.length ? rows[0] : {};
-  const tone = r.verdict === 'bad' || r.verdict === 'warn' ? r.verdict : 'good';
-  return { tone, ok: tone === 'good', word: tone === 'bad' ? 'Needs attention' : tone === 'warn' ? 'Watch' : 'Healthy' };
-});
-
 // The panel view: Grafana shows one panel on the whole screen when the URL has viewPanel=panel-<id>.
 // A card shows more (the top crashes) in the panel view.
 const params = () => new URLSearchParams(window.location.search);
 hb.registerHelper('expanded', (id) => params().get('viewPanel') === 'panel-' + id);
-hb.registerHelper('viewUrl', (id, open) => {
+const viewUrl = (id, open) => {
   const p = params();
   if (open) p.set('viewPanel', 'panel-' + id);
   else p.delete('viewPanel');
   return window.location.pathname + '?' + p.toString();
+};
+hb.registerHelper('viewUrl', viewUrl);
+// A brief item: the panel view of its card (column view), or '' when the item has none or the card is not on the board.
+// views: a JSON map from card keys to panel ids (scripts/grafana.mjs puts it into brief.hbs).
+hb.registerHelper('briefView', (view, views) => {
+  let ids = {};
+  try { ids = JSON.parse(views); } catch { /* no map */ }
+  return view && ids[view] ? viewUrl(ids[view], true) : '';
 });

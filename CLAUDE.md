@@ -23,10 +23,14 @@ Read `README.md` and `docs/architecture.md` first. `docs/adding-a-panel.md` expl
   Use `config.example.json` and `.env.example` for placeholders.
 - Each expanded card view (`viewPanel`) has the "← Back to the board" link at the top left, before the content.
   A test in `test/grafana.test.mjs` checks this.
+- Grafana sanitizes the HTML of a card and removes every `<svg>`, with no error. Do not put `<svg>` in a template or
+  a helper. Draw SVG in an afterRender script (`charts.js`, `brief-icons.js`, `play-logo.js`). A test checks this.
 - Deploy each finished change to the live stack when `npm test` passes. Do not wait for the user to ask.
   For a change to the Grafana cards, the dashboard or `db/grafana.sql`, run `npm run grafana`, then `docker compose up -d --build grafana-init grafana setup`
   from the worktree that has the change. For a change to the n8n workflow, also run `npm run deploy`.
-  Then check the live result.
+  Then check the live result in the browser pane: open http://localhost:3000/d/morning-deck and read the DOM of the
+  changed card (`javascript_tool`), for example that the new elements are there and visible. The sign-in stays in the
+  pane; if Grafana asks for it, ask the user to sign in there. A passing test or a sync log is not a live check.
 - Commit and push only when the user asks.
 - Never commit sensitive data. Before each commit, run `npm test` and read the staged diff (`git diff --cached`).
   Look for tokens, keys, passwords, emails, real names, org or project names and real IDs. Only placeholders and

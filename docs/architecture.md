@@ -134,17 +134,36 @@ Grafana is the `grafana` service in `docker-compose.yml`. It shows the dashboard
   of `card()` in `scripts/grafana.mjs`): the title on the left (16 px, bold) and the links to other tools on the right
   (*Crashlytics ↗*, *DevOps ↗*, *Jira ↗*, *Play Console ↗*). It looks the same on every card. The links are in
   the title bar only, not in the card. The brief and the range chooser have no title bar.
-- The **health banner** is the top of the brief (`brief.hbs`, helper `health`): a big icon, the verdict and a reason.
-  The verdict counts all brief items, also those cut by the limit of 8 (window functions in the query, before the
-  `LIMIT`): any `bad` item gives red *Needs attention*, else any `warn` item gives amber *Watch*, else green *Healthy*.
-  `good` and `info` items (a PR to merge, unassigned incidents) do not count. The reason is the title of the most urgent
-  bad or warn item, with "+N more" when more items need attention; when green it is "All key metrics are within
-  expected range". The empty brief (`brief-empty.hbs`) shows *Healthy*.
+- The brief has **no health banner**. The query still gives the column `verdict` over all brief items, also those cut
+  by the limit of 8 (window functions before the `LIMIT`): any `bad` item gives `bad`, else any `warn` item gives
+  `warn`, else `good`. Only the Teams morning message uses it ("Overall health").
+- The **top line of the brief** (helper `dataTime`) shows the date and the time of the data: the newest save of
+  `grafana_updates` (column `upd_ms` of the brief query), for example "data from 16:45 (4 min ago)". When one source
+  is more than 10 minutes older (`old_panel`, `old_ms`), the line names it, for example "Google Play from 15:00". The
+  empty brief has no query rows, so it shows the date and the clock.
+- A **brief item** has the color of its tone on the title. The column `view` of the brief query names the card that
+  shows the item: `prs`, `pipelines`, `incidents`, `crash-all` or `crash-release` (`BRIEF_VIEWS` in
+  `scripts/grafana.mjs`). A click on the title opens the panel view of that card (helper `briefView`). The build puts a
+  map from card keys to panel ids into `brief.hbs` (`__VIEWS__`), only for the cards that are on the board. An item
+  without a card opens its `url` from the title. An item with a `url` (Jira, Azure DevOps, Firebase, Google Play,
+  Honeycomb) also has a ↗ button that opens it.
+- The **icon of a brief item** is a Lucide SVG (ISC license, `grafana/cards/icons/`, with its `LICENSE`). The column
+  `ico` of the brief query is the file name without `.svg`. Grafana sanitizes the HTML of a card and removes every
+  `<svg>`. So `brief.hbs` has the text icon and the name (`data-ico`), and the afterRender script `brief-icons.js`
+  puts in the SVG after the render, as `charts.js` does with the graphs. The build (`briefIcons` in
+  `scripts/grafana.mjs`) turns each shape into a `<path d>`, one path for each shape, and puts the map into the script.
+  `cards.css` gives the stroke, in the color of the tone. If no file has the name, the card shows the text icon of the column `icon`. The Teams
+  message still uses the text icon. To change an icon, put the Lucide file into `grafana/cards/icons/`, change the
+  name in the query and delete the old file (a test finds unused files).
 - The card graphs are SVG from `charts.js`, because a Grafana graph cannot be inside a card and always zooms. The data
   fills at least 40 % of the height. The red bad-behaviour line shows only when that rule still holds.
 - The build buttons (`pr-actions.js`) send the column `action` of `grafana_prs` to the n8n webhook `<path>/action`
   (the hidden variable `action_url`).
 - The control bar is hidden. The board refreshes every 5 minutes, and the brief has a *Refresh* button (`refresh.js`).
+  It calls the n8n webhook `<path>/refresh` (the variable `action_url`, with `/refresh` in place of `/action`). That
+  webhook runs the whole workflow and answers when the run is done, about 20 to 60 seconds. Then the button runs the
+  queries of the board again. While it waits, it says "Fetching new data…". If n8n fails or does not answer in 3
+  minutes, the board shows the data in the database, and the button says "Refresh failed" (its title says why).
 - The **range chooser** (`range.hbs`, `range.js`) is a card above the Crashlytics cards: a segmented control with
   24h, 7d, 30d and 90d. It sets the hidden dashboard variable `range` (`24h`, `7d`, `30d`, `90d`; the default is 7d)
   with `locationService.partial`, so the panels run again without a page reload. A link with `var-range=30d` works too.
@@ -223,6 +242,14 @@ Rules (see `panels/prs/save-snapshot.js` and its tests):
 - **Need my review**: in *To review* and not a draft.
 - **Expired build**: the build policy says expired or not current, or the build ran before the last push.
 
+The brief has these items for my PRs (limits are constants at `BRIEF_MAX` in `scripts/grafana.mjs`):
+
+- *Merge conflict: <PR>*: red. The PR is not a draft and has conflicts. The sub text is the repo and the target branch.
+- *N pull requests have had no push for 5 days*: amber, severity 3. The PR is not a draft, has no approval and no
+  asked changes, and its last push is older than `STALE_DAYS` (5). The sub text names the oldest PR.
+- *N drafts older than 14 days*: blue, severity 4. The draft is older than `DRAFT_DAYS` (14). The sub text names the
+  oldest draft and its age.
+
 ## Crashlytics
 
 Data comes from the Crashlytics Reports API:
@@ -275,6 +302,14 @@ view `grafana_crash_totals` turns them into rows.
   for the release). That is 2 to 4 more requests per scope and app.
 
 The brief still uses the `days` window of `config.json` (`grafana_crash_apps`) for its crash-free and ANR alerts.
+It has two more items:
+
+- *New crash in <version>: <title>*: a new issue of the latest release (`grafana_crash_issues`, kind `new`) with at
+  least `NEW_CRASH_USERS` (10) users. It is amber, and red from `NEW_CRASH_BAD` (100) users. The version has no hash
+  and no build code. The sub text is the app and the number of users.
+- *Crash-free users at X%, near Y%*: amber, severity 3. The rate is above `crashFreeMin`, but not more than `CF_NEAR`
+  (0.1) points above it, and the app has at least `CF_NEAR_USERS` (1000) users. At or below `crashFreeMin`, the red
+  item shows instead.
 
 ## Incidents
 
@@ -284,6 +319,8 @@ The brief still uses the `days` window of `config.json` (`grafana_crash_apps`) f
 
 The time left is `ongoingCycle.remainingTime` of the SLA field: red when breached, amber under 24 hours, grey when
 paused.
+
+The brief shows *N unassigned incidents* as a blue item, severity 3.
 
 The card on the board (`grafana/cards/sla.hbs`, helper `incCard`) has the title bar of every card: "Incidents" on the
 left and a "Jira ↗" link to the queue on the right. Under it, the card shows:
@@ -313,7 +350,8 @@ comes from the Google Play Android Developer API with the credential `credential
 | Close Play edit | `DELETE …/edits/{editId}`, so nothing stays open. Its result is ignored. |
 
 The edit is only read and then deleted; nothing is committed. An app whose edit cannot be opened has `errors` and no
-tracks; the other apps still work. *Play snapshot* (`play-snapshot.js`) saves the row `play` of `panel_state`:
+tracks; the other apps still work. The 3 HTTP nodes try again 2 times, 5 seconds apart (`retryOnFail`), because the
+API sometimes answers 503 for a short time. *Play snapshot* (`play-snapshot.js`) saves the row `play` of `panel_state`:
 
 ```json
 {
@@ -392,7 +430,7 @@ Production can hold two releases at once, because Google Play rolls a release ou
   newer (a higher version code) than the stable one. When it reaches 100%, Play marks it `completed` and it becomes the
   stable release. An older `inProgress` or `halted` release, or a newer draft, is not in rollout.
 
-- *Release Rollout – Google Play* (`play-card.hbs`, 9 columns: [6, 13, 9, 6]): the title bar has the Play logo, the title and a
+- *Release Rollout – Google Play* (`play-card.hbs`, 9 columns: [6, 13, 9, 6]): the title bar has the Play logo (drawn by `play-logo.js`, because Grafana removes `<svg>` from the card HTML), the title and a
   *Play Console ↗* link (when there is one link). One band per app (the app name only when
   there are more apps; then the bands are compact, and the card scrolls when they do not fit). On the left, the release
   in rollout when there is one, else the stable release. When production has neither (a new app, or only a draft), the
@@ -408,8 +446,8 @@ Production can hold two releases at once, because Google Play rolls a release ou
 - The brief: a halted release on any track is red ("Rollout halted: …", with "halted for N days" in the sub text when
   the rollout log knows it: not a baseline and at least one day). A stalled production rollout is amber ("⏳ Rollout
   stalled: <app> <version> at 20%", sub "5 days at 20% · Google Play", "At least …" for a baseline); it replaces the
-  "Rolling out" item of the same release. Another rollout under 100 % on the production track is amber ("Rolling out …
-  at …%"). Rollouts on other tracks are not in the brief.
+  "Rolling out" item of the same release. Another rollout under 100 % on the production track is blue, severity 4 ("Rolling out …
+  at …%"). It needs no action, so it does not make the verdict amber. Rollouts on other tracks are not in the brief.
 
 ## Honeycomb
 
@@ -443,7 +481,8 @@ In Grafana (views `grafana_honeycomb_slos`, `grafana_honeycomb_queries` and `gra
 
 - The card *Honeycomb · SLOs* shows the 4 worst SLOs: red with a burn alert, orange when out of budget.
 - The card *Honeycomb · queries* shows each query with its total and its top 3 groups.
-- The brief has an item for each SLO with a triggered burn alert.
+- The brief has an item for each SLO with a triggered burn alert (red). An SLO that is out of budget (budget left 0 % or
+  less) without a burn alert has an amber item, severity 2: "SLO out of budget: <name>".
 
 ## Pipelines
 
@@ -470,6 +509,8 @@ Rules:
   10 %. The card and the brief show percents. The rate is amber from `failWarn` and red from `failBad`.
 - **Brief**: one item for each pipeline with at least 1 failed run in the range and a rate of `failWarn` or more:
   severity 1 (red) from `failBad`, else severity 2 (amber). The pipeline with the higher rate comes first.
+  A pipeline with no finished run in the range (a canceled run counts as a run) has an amber item, severity 2:
+  "<pipeline>: no runs".
 - **Card**: a ring of the newest 60 runs (one segment per run, newest at the top, then clockwise) with *passed/counted*
   in the center, the failure rate and the last failure (age and failed step). The title bar has the pipeline names and
   a link *DevOps ↗* to the page of each pipeline. The ring fills the space under the title bar and scales with it (a
@@ -496,6 +537,9 @@ the numbers of each filter (`summary.all`, `android`, `ios`, `bff`, `mine`).
 - **Mine**: the tickets assigned to the owner of the Jira credential, on all platforms. The node *Get sprint user*
   (`GET /rest/api/3/myself`) gives the account ID. When it fails, *Mine* is empty and the card shows the error.
 - The Jira credential is the same as for the incidents.
+- **Brief**: when the sprint of *All* ends in `SPRINT_END_DAYS` (2) days or less and tickets are not done, the brief has
+  a blue item, severity 4: "Sprint ends in N days: X SP not done" (hours when less than 1 day is left). The sub text
+  is the sprint name and the number of tickets not done.
 - **Grafana**: the views `grafana_sprint` (a row per ticket) and `grafana_sprint_summary` (a row per filter: `all`,
   `android`, `ios`, `bff`, `mine`). The *Sprint* card shows the five stages with tickets and SP, and the SP bar. Its chips (All, Android, iOS, BFF, Mine) set
   the hidden variable `platform` (like the range chooser sets `range`); the table *Sprint tickets* in the collapsed row

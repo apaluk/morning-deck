@@ -30,25 +30,25 @@
 .mdk .brief-btns { display: flex; gap: 16px; flex: none; }
 .mdk .refresh, .mdk a.setup { font-size: 12px; font-weight: 600; color: var(--link); cursor: pointer; padding: 2px 0; user-select: none; }
 .mdk .refresh:hover, .mdk a.setup:hover { color: var(--link); text-decoration: underline; }
-.mdk .refresh.busy { opacity: 0.6; }
+.mdk .refresh.busy { opacity: 0.6; } .mdk .refresh.fail { color: var(--bad-ink); }
 .mdk .hello { font-size: 28px; font-weight: 600; line-height: 1.15; margin: 4px 0 0; }
 .mdk .todo { display: flex; gap: 10px; align-items: baseline; padding: 8px 2px; border-top: 1px solid var(--line); min-width: 0; flex: none; }
 .mdk .ico { width: 16px; flex: none; text-align: center; font-size: 14px; font-weight: 600; color: var(--muted); }
+/* a brief item: a Lucide SVG icon (brief-icons.js), on the first line of the title. The stroke is here, not in
+   the SVG: Grafana removes stroke attributes from the card HTML. */
+.mdk .todo .ico:has(> svg) { align-self: flex-start; height: 16px; margin-top: 2px; }
+.mdk .ico svg { width: 16px; height: 16px; display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .mdk .ico.bad { color: var(--bad); } .mdk .ico.warn { color: var(--warn); } .mdk .ico.good { color: var(--good); } .mdk .ico.info { color: var(--info); }
 .mdk .todo-t { font-size: 14px; font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+/* The title has the ink of its tone, also as a link (not the white or black of .mdk a). ↗ opens the item's console. */
+.mdk .todo.bad .todo-t { color: var(--bad-ink); } .mdk .todo.warn .todo-t { color: var(--warn-ink); }
+.mdk .todo.good .todo-t { color: var(--good-ink); } .mdk .todo.info .todo-t { color: var(--info); }
+.mdk a.todo-t:hover { text-decoration: underline; }
+.mdk a.todo-go { flex: none; align-self: center; font-size: 14px; font-weight: 600; color: var(--link); padding: 2px 6px; border-radius: 4px; }
+.mdk a.todo-go:hover { color: var(--link); background: var(--track); }
 .mdk .todo-s { font-size: 12px; color: var(--muted); margin-top: 1px; }
 .mdk .calm { color: var(--muted); font-size: 14px; padding: 0 2px; }
 .mdk .brief-more { font-size: 12px; color: var(--muted); padding: 2px 4px; }
-/* The health banner on top of the brief (like the "Application Health" tile of the mock-up): a big round icon, the
-   verdict and the reason. Green Healthy, amber Watch, red Needs attention. */
-.mdk .health { display: flex; align-items: center; gap: 10px; padding: 10px 12px; margin-bottom: 8px; border-radius: 6px; flex: none; min-width: 0; background: var(--hl-bg); }
-.mdk .health.good { --hl: var(--good); --hl-ink: var(--good-ink); --hl-bg: var(--good-bg); --hl-line: color-mix(in srgb, var(--good) 45%, transparent); }
-.mdk .health.warn { --hl: var(--warn); --hl-ink: var(--warn-ink); --hl-bg: var(--warn-bg); --hl-line: color-mix(in srgb, var(--warn) 50%, transparent); }
-.mdk .health.bad { --hl: var(--bad); --hl-ink: var(--bad-ink); --hl-bg: var(--bad-bg); --hl-line: color-mix(in srgb, var(--bad) 50%, transparent); }
-.mdk .hl-ico { width: 22px; height: 22px; flex: none; color: var(--hl); }
-.mdk .hl-ico svg { width: 22px; height: 22px; display: block; }
-.mdk .hl-main { display: flex; flex-direction: column; min-width: 0; }
-.mdk .hl-word { font-size: 14px; font-weight: 600; line-height: 1.2; color: var(--hl-ink); }
 
 /* Range chooser: a segmented control (24h, 7d, 30d, 90d) with a pill that slides to the choice (range.js) */
 /* The range card is 1 grid row (28 px inside) high: no padding around the bar, so it fits without a scrollbar */
@@ -199,12 +199,13 @@
 .mdk .left { font-size: 12px; font-weight: 600; text-align: right; white-space: nowrap; }
 .mdk .left.breached { color: var(--bad-ink); } .mdk .left.soon { color: var(--warn-ink); } .mdk .left.paused, .mdk .left.none { color: var(--muted); } .mdk .left.ok { color: var(--good-ink); }
 .mdk .more { font-size: 12px; }
-.mdk .todo > div { min-width: 0; }
+.mdk .todo > div { min-width: 0; flex: 1; }
 /* Google Play, Release Rollout: a header with the Play logo, then one band per app: the version, a status pill and the
    time on the left, a stepper of the 4 tracks on the right. --on-tone: the text on a solid pill. */
 .mdk.light { --on-tone: #ffffff; } .mdk.dark { --on-tone: #0f0f0f; }
 .mdk.play { display: flex; flex-direction: column; gap: 8px; padding: 2px 8px 2px; overflow-y: auto; }
 .mdk .pl-logo { width: 24px; height: 24px; flex: none; }
+.mdk .pl-logo svg { width: 24px; height: 24px; display: block; }
 /* centred in the free height; with more apps than fit, the card scrolls (auto margins, not justify-content: they never
    push the first band over the header) */
 .mdk .pl-bands { display: flex; flex-direction: column; gap: 8px; flex: 1 0 auto; padding-top: 12px; }
@@ -344,7 +345,7 @@
 /* a wide brief (tablet: the whole width): the items in two columns */
 @container (min-width: 640px) {
   .mdk.brief { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; align-content: start; }
-  .mdk.brief > .brief-h, .mdk.brief > .health, .mdk.brief > .calm, .mdk.brief > .brief-more { grid-column: 1 / -1; }
+  .mdk.brief > .brief-h, .mdk.brief > .calm, .mdk.brief > .brief-more { grid-column: 1 / -1; }
 }
 @container (max-width: 520px) { .mdk .rng-cap { display: none; } .mdk.rng { justify-content: center; } }
 /* The graphs below each other in a narrow card: only on a phone and a tablet, where the card grows with its content

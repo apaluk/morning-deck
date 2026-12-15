@@ -7,13 +7,13 @@
 // Edit this file, not the JSON: test/grafana.test.mjs checks that the JSON is up to date.
 // Layout (one 1440 x 900 screen): the brief (what needs you now), then the rows Crashlytics, Pull requests with
 // Pipelines and Incidents, Google Play (the rollout card) and Sprint side by side,
-// Honeycomb and Sprint. The brief starts with a health banner (a verdict over all its items). All panels are cards
+// Honeycomb and Sprint. All panels are cards
 // (Business Text panels): their templates, styles (light and dark) and helpers are in grafana/cards. The queries read
 // only the views of db/grafana.sql.
 // The range chooser (grafana/cards/range.hbs) sets the hidden variable `range`. The Crashlytics graphs show that
 // range: hourly points up to 7 days, daily points for 30 and 90 days (see rangeSeries).
 // Crashlytics thresholds: from config.json through the snapshot (see cfMin and anrMax below).
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ROOT } from './n8n.mjs';
@@ -30,6 +30,21 @@ const ANR_MAX = 1;
 const cfMin = (alias) => `COALESCE(${alias}.crash_free_min, ${CRASH_FREE_MIN})`;
 const anrMax = (alias) => `COALESCE(${alias}.anr_max, ${ANR_MAX})`;
 const BRIEF_MAX = 8;
+// The cards with a panel view that a brief item can open (column `view` of briefSql). brief.hbs has __VIEWS__: the
+// buildDashboard puts a JSON map from these keys to the panel ids there, only for the cards that are on the board.
+const BRIEF_VIEWS = ['prs', 'pipelines', 'incidents', 'crash-all', 'crash-release'];
+const BRIEF_VIEWS_MARK = '__VIEWS__';
+// The limits of the brief items. Days: a PR of mine without a push for STALE_DAYS days is stale; a draft is old after
+// DRAFT_DAYS days; the sprint item shows from SPRINT_END_DAYS days before the end. A new crash needs NEW_CRASH_USERS
+// users to show, and is red from NEW_CRASH_BAD users. Crash-free users within CF_NEAR points above the minimum is "near",
+// for an app with at least CF_NEAR_USERS users.
+const STALE_DAYS = 5;
+const DRAFT_DAYS = 14;
+const NEW_CRASH_USERS = 10;
+const NEW_CRASH_BAD = 100;
+const CF_NEAR = 0.1;
+const CF_NEAR_USERS = 1000;
+const SPRINT_END_DAYS = 2;
 // The range chooser: [value, name]. The value goes into `interval '${range}'` in SQL. 90 days is the limit of the
 // Crashlytics API.
 const RANGES = [['24h', 'Last 24 hours'], ['7d', 'Last 7 days'], ['30d', 'Last 30 days'], ['90d', 'Last 90 days']];
@@ -55,6 +70,36 @@ const panel = (type, title, [x, y, w, h], rest) => ({ id: nextId++, type, title,
 
 // ---- Business Text cards (grafana/cards) --------------------------------------------------------------------
 const CARDS = join(ROOT, 'grafana', 'cards');
+
+// The icons of the brief items: Lucide SVG files (ISC license, grafana/cards/icons/LICENSE), from
+// https://github.com/lucide-icons/lucide/tree/main/icons. The column ico of the brief query names the file.
+// Grafana sanitizes the HTML of a card and removes every <svg>, so brief-icons.js (afterRender of the brief) draws the
+// icons. The build turns each shape into a path (circle, ellipse, line and rect too; one path for each shape, because
+// a path that starts with m has relative points after it), and cards.css gives the stroke (.ico svg).
+const num = (el, name) => Number(new RegExp(`\\s${name}="([-\\d.]+)"`).exec(el)?.[1] ?? 0);
+const shapePath = (el) => {
+  const tag = /^<(\w+)/.exec(el)[1];
+  const n = (a) => num(el, a);
+  if (tag === 'path') return /\sd="([^"]*)"/.exec(el)[1].trim();
+  if (tag === 'line') return `M${n('x1')} ${n('y1')}L${n('x2')} ${n('y2')}`;
+  if (tag === 'circle' || tag === 'ellipse') {
+    const [rx, ry] = tag === 'circle' ? [n('r'), n('r')] : [n('rx'), n('ry')];
+    return `M${n('cx') - rx} ${n('cy')}a${rx} ${ry} 0 1 0 ${2 * rx} 0a${rx} ${ry} 0 1 0 ${-2 * rx} 0`;
+  }
+  if (tag === 'rect') {
+    const [x, y, w, h] = [n('x'), n('y'), n('width'), n('height')];
+    const r = Math.min(n('rx'), w / 2, h / 2);
+    return `M${x + r} ${y}h${w - 2 * r}a${r} ${r} 0 0 1 ${r} ${r}v${h - 2 * r}a${r} ${r} 0 0 1 ${-r} ${r}h${-(w - 2 * r)}a${r} ${r} 0 0 1 ${-r} ${-r}v${-(h - 2 * r)}a${r} ${r} 0 0 1 ${r} ${-r}z`;
+  }
+  throw new Error(`brief icon: unknown SVG element <${tag}>`);
+};
+export const briefIcons = () => {
+  const dir = join(CARDS, 'icons');
+  return Object.fromEntries(readdirSync(dir).filter((f) => f.endsWith('.svg')).sort().map((f) => {
+    const body = readFileSync(join(dir, f), 'utf8').replace(/^[^]*?<svg[^>]*>|<\/svg>[^]*$/g, '');
+    return [f.slice(0, -4), (body.match(/<\w+[^>]*>/g) ?? []).map(shapePath)];
+  }));
+};
 // LF only: with git core.autocrlf the files are CRLF on Windows, and the JSON must not depend on the platform.
 const readCard = (file) => readFileSync(join(CARDS, file), 'utf8').replace(/\r\n/g, '\n');
 // Templates go through Markdown: no indentation, no blank lines, or Markdown makes code blocks and paragraphs.
@@ -113,17 +158,20 @@ const daysAgo = (col) => `CASE WHEN now() - ${col} < interval '1 day' THEN 'toda
  * The query of the brief: what needs you now, most urgent first. The brief card of the dashboard runs it, and the
  * morning message of the n8n workflow runs the same query (messageSql), so the two always say the same.
  * It has the Grafana variable ${range} (the window of the pipeline runs).
+ * view: the key of the card whose panel view shows the item (prs, pipelines, incidents, crash-all, crash-release), or
+ * NULL. The brief opens that panel view from the title; url (the console) has the ↗ button. See BRIEF_VIEWS.
  */
 export const briefSql = () => `
 WITH latest AS (
-  SELECT app, crash_free_users, anr_rate, version AS latest_version, release_anr_rate AS latest_anr_rate,
+  SELECT app, users, crash_free_users, anr_rate, version AS latest_version, release_anr_rate AS latest_anr_rate,
          ${cfMin('a')} AS cf_min, ${anrMax('a')} AS anr_max FROM grafana_crash_apps a
 ), review AS (
   SELECT count(*) AS n, (array_agg(title ORDER BY created_at))[1] AS oldest, min(created_at) AS since
   FROM grafana_prs WHERE list = 'review' AND needs_me AND NOT is_draft
 ), pipes AS (
   SELECT p.pipeline, p.url, p.fail_warn, p.fail_bad,
-         count(*) FILTER (WHERE r.result = 'failed') AS failed, count(*) FILTER (WHERE r.result = 'succeeded') AS ok
+         count(*) FILTER (WHERE r.result = 'failed') AS failed, count(*) FILTER (WHERE r.result = 'succeeded') AS ok,
+         count(r.result) AS runs
   FROM grafana_pipelines p
   LEFT JOIN grafana_pipeline_runs r ON r.pipeline_id = p.pipeline_id AND r.pipeline = p.pipeline AND r.finished_at > now() - interval '\${range}'
   GROUP BY p.pipeline, p.pipeline_id, p.url, p.fail_warn, p.fail_bad
@@ -133,76 +181,121 @@ WITH latest AS (
 ), changes AS (
   SELECT count(*) AS n, (array_agg(title ORDER BY last_push_at))[1] AS oldest
   FROM grafana_prs WHERE list = 'mine' AND NOT is_draft AND changes_requested
+), stale AS (
+  SELECT count(*) AS n, (array_agg(title ORDER BY last_push_at))[1] AS oldest
+  FROM grafana_prs WHERE list = 'mine' AND NOT is_draft AND approvals = 0 AND NOT changes_requested
+    AND last_push_at < now() - interval '${STALE_DAYS} days'
+), drafts AS (
+  SELECT count(*) AS n, (array_agg(title ORDER BY created_at))[1] AS oldest, min(created_at) AS since
+  FROM grafana_prs WHERE list = 'mine' AND is_draft AND created_at < now() - interval '${DRAFT_DAYS} days'
 ), items AS (
-  SELECT 1 AS sev, '!' AS icon, key || ' breached its SLA' AS title, title || ' · ' || bucket AS sub, url, 'bad' AS tone, COALESCE(sla_remaining_ms, 0) AS ord
+  SELECT 1 AS sev, '!' AS icon, 'siren' AS ico, key || ' breached its SLA' AS title, title || ' · ' || bucket AS sub, url, 'bad' AS tone, COALESCE(sla_remaining_ms, 0) AS ord, 'incidents' AS view
   FROM grafana_incidents WHERE sla_state = 'breached'
   UNION ALL
-  SELECT 1, '✕', 'Build failed: ' || title, repo || ' · ' || COALESCE(failed_step, 'see the build'), COALESCE(build_url, url), 'bad', 0
+  SELECT 1, '✕', 'package-x', 'Build failed: ' || title, repo || ' · ' || COALESCE(failed_step, 'see the build'), COALESCE(build_url, url), 'bad', 0, 'prs'
   FROM grafana_prs WHERE list = 'mine' AND build_state = 'failed' AND NOT is_draft
   UNION ALL
-  SELECT 1, '?', 'No fresh data: ' || panel, CASE WHEN count(*) > 1 THEN count(*) || ' errors · ' ELSE '' END || min(COALESCE(source, '') || ' · ' || left(message, 90)), NULL, 'bad', 0
+  SELECT 1, '⚠', 'git-merge-conflict', 'Merge conflict: ' || title, concat_ws(' · ', repo, target_branch), url, 'bad', 0, 'prs'
+  FROM grafana_prs WHERE list = 'mine' AND has_conflicts AND NOT is_draft
+  UNION ALL
+  SELECT CASE WHEN users >= ${NEW_CRASH_BAD} THEN 1 ELSE 2 END, '↯', 'bug',
+         'New crash' || COALESCE(' in ' || regexp_replace(regexp_replace(version, ' \\(.*\\)$', ''), '-[0-9a-f]{6,}$', ''), '') || ': ' || title,
+         app || ' · ' || users || CASE WHEN users = 1 THEN ' user' ELSE ' users' END, url,
+         CASE WHEN users >= ${NEW_CRASH_BAD} THEN 'bad' ELSE 'warn' END, -users, 'crash-release'
+  FROM grafana_crash_issues WHERE kind = 'new' AND users >= ${NEW_CRASH_USERS}
+  UNION ALL
+  SELECT 1, '?', 'refresh-cw-off', 'No fresh data: ' || panel, CASE WHEN count(*) > 1 THEN count(*) || ' errors · ' ELSE '' END || min(COALESCE(source, '') || ' · ' || left(message, 90)), NULL, 'bad', 0, CASE panel WHEN 'Pull requests' THEN 'prs' WHEN 'Pipelines' THEN 'pipelines' WHEN 'Incidents' THEN 'incidents' WHEN 'Crashlytics' THEN 'crash-all' END
   FROM grafana_errors GROUP BY panel
   UNION ALL
-  SELECT 1, '?', 'No data yet', 'The n8n workflow has not saved any data. Run it once.', NULL, 'bad', 0
+  SELECT 1, '?', 'database', 'No data yet', 'The n8n workflow has not saved any data. Run it once.', NULL, 'bad', 0, NULL
   WHERE NOT EXISTS (SELECT 1 FROM grafana_updates)
   UNION ALL
-  SELECT 2, '◷', 'Old data: ' || panel, 'The last n8n run was ' || ${daysAgo('generated_at').replace("'today'", "extract(hour FROM now() - generated_at)::int || ' hours'")} || ' ago', NULL, 'warn', 0
+  SELECT 2, '◷', 'clock-fading', 'Old data: ' || panel, 'The last n8n run was ' || ${daysAgo('generated_at').replace("'today'", "extract(hour FROM now() - generated_at)::int || ' hours'")} || ' ago', NULL, 'warn', 0, CASE panel WHEN 'Pull requests' THEN 'prs' WHEN 'Pipelines' THEN 'pipelines' WHEN 'Incidents' THEN 'incidents' WHEN 'Crashlytics' THEN 'crash-all' END
   FROM grafana_updates WHERE generated_at < now() - interval '2 hours'
   UNION ALL
-  SELECT 1, '▲', 'SLO burn alert: ' || name, COALESCE('Budget left: ' || round(budget_remaining, 1) || '% · ', '') || COALESCE(burn_alerts, 'Honeycomb'), url, 'bad', 0
+  SELECT 1, '▲', 'flame', 'SLO burn alert: ' || name, COALESCE('Budget left: ' || round(budget_remaining, 1) || '% · ', '') || COALESCE(burn_alerts, 'Honeycomb'), url, 'bad', 0, NULL
   FROM grafana_honeycomb_slos WHERE state = 'triggered'
   UNION ALL
-  SELECT 1, '↯', 'Crash-free users at ' || round(crash_free_users, 2) || '%', app || ' · below ' || cf_min || '%', NULL, 'bad', 0
+  SELECT 1, '↯', 'shield-x', 'Crash-free users at ' || round(crash_free_users, 2) || '%', app || ' · below ' || cf_min || '%', NULL, 'bad', 0, 'crash-all'
   FROM latest WHERE crash_free_users <= cf_min
   UNION ALL
-  SELECT 2, '◷', key || ' is due in ' || sla_remaining, title || ' · ' || bucket, url, 'warn', sla_remaining_ms
+  SELECT 3, '↯', 'shield-half', 'Crash-free users at ' || round(crash_free_users, 2) || '%, near ' || cf_min || '%',
+         app || ' · ' || users || ' users', NULL, 'warn', 0, 'crash-all'
+  FROM latest WHERE crash_free_users > cf_min AND crash_free_users <= cf_min + ${CF_NEAR} AND users >= ${CF_NEAR_USERS}
+  UNION ALL
+  SELECT 2, '▽', 'battery-low', 'SLO out of budget: ' || name, concat_ws(' · ', 'Budget left: ' || round(budget_remaining, 1) || '%', 'Honeycomb'), url, 'warn', 0, NULL
+  FROM grafana_honeycomb_slos WHERE budget_remaining <= 0 AND state <> 'triggered'
+  UNION ALL
+  SELECT 2, '∅', 'circle-dashed', pipeline || ': no runs', 'No finished run in the ' || ${rangeName}, url, 'warn', 0, 'pipelines'
+  FROM pipes WHERE runs = 0
+  UNION ALL
+  SELECT 2, '◷', 'alarm-clock', key || ' is due in ' || sla_remaining, title || ' · ' || bucket, url, 'warn', sla_remaining_ms, 'incidents'
   FROM grafana_incidents WHERE sla_state = 'due soon'
   UNION ALL
-  SELECT 2, '↯', 'ANR rate is ' || round(anr_rate, 2) || '%, above ' || anr_max || '%',
-         app || COALESCE(' · release ' || regexp_replace(latest_version, '-[0-9a-f]{6,}$', '') || ' at ' || round(latest_anr_rate, 2) || '%', ''), NULL, 'warn', 0
+  SELECT 2, '↯', 'snail', 'ANR rate is ' || round(anr_rate, 2) || '%, above ' || anr_max || '%',
+         app || COALESCE(' · release ' || regexp_replace(latest_version, '-[0-9a-f]{6,}$', '') || ' at ' || round(latest_anr_rate, 2) || '%', ''), NULL, 'warn', 0, 'crash-all'
   FROM latest WHERE anr_rate > anr_max
   UNION ALL
-  SELECT CASE WHEN failed::numeric / (ok + failed) >= fail_bad THEN 1 ELSE 2 END, '✕',
+  SELECT CASE WHEN failed::numeric / (ok + failed) >= fail_bad THEN 1 ELSE 2 END, '✕', 'circle-x',
          pipeline || ': ' || round(failed * 100.0 / (ok + failed)) || '% of runs failed',
          failed || ' of ' || (ok + failed) || ' runs · ' || ${rangeName}, url,
-         CASE WHEN failed::numeric / (ok + failed) >= fail_bad THEN 'bad' ELSE 'warn' END, -round(failed * 1000.0 / (ok + failed))
+         CASE WHEN failed::numeric / (ok + failed) >= fail_bad THEN 'bad' ELSE 'warn' END, -round(failed * 1000.0 / (ok + failed)), 'pipelines'
   FROM pipes WHERE failed >= 1 AND failed::numeric / (ok + failed) >= fail_warn
   UNION ALL
-  SELECT 1, '‖', 'Rollout halted: ' || concat_ws(' ', app, track, version_name),
-         concat_ws(' · ', rollout_pct || '%', CASE WHEN NOT status_baseline AND now() - status_since >= interval '1 day' THEN 'halted for ' || ${dayCount(wholeDays('status_since'))} END, 'Google Play'), console_url, 'bad', 0
+  SELECT 1, '‖', 'circle-pause', 'Rollout halted: ' || concat_ws(' ', app, track, version_name),
+         concat_ws(' · ', rollout_pct || '%', CASE WHEN NOT status_baseline AND now() - status_since >= interval '1 day' THEN 'halted for ' || ${dayCount(wholeDays('status_since'))} END, 'Google Play'), console_url, 'bad', 0, NULL
   FROM grafana_play_releases WHERE status = 'halted'
   UNION ALL
-  SELECT 2, '⧗', 'Rollout stalled: ' || concat_ws(' ', app, rollout_version) || COALESCE(' at ' || rollout_pct || '%', ''),
-         concat_ws(' · ', CASE WHEN rollout_baseline THEN 'At least ' ELSE '' END || ${dayCount('rollout_days')} || COALESCE(' at ' || rollout_pct || '%', ''), 'Google Play'), console_url, 'warn', 0
+  SELECT 2, '⧗', 'hourglass', 'Rollout stalled: ' || concat_ws(' ', app, rollout_version) || COALESCE(' at ' || rollout_pct || '%', ''),
+         concat_ws(' · ', CASE WHEN rollout_baseline THEN 'At least ' ELSE '' END || ${dayCount('rollout_days')} || COALESCE(' at ' || rollout_pct || '%', ''), 'Google Play'), console_url, 'warn', 0, NULL
   FROM grafana_play_process WHERE stalled
   UNION ALL
-  SELECT 2, '↗', 'Rolling out ' || COALESCE(version_name || ' ', '') || 'at ' || rollout_pct || '%', concat_ws(' · ', app, 'production'), console_url, 'warn', 0
+  SELECT 4, '↗', 'rocket', 'Rolling out ' || COALESCE(version_name || ' ', '') || 'at ' || rollout_pct || '%', concat_ws(' · ', app, 'production'), console_url, 'info', 0, NULL
   FROM grafana_play_releases r WHERE status = 'inProgress' AND track = 'production' AND rollout_pct < 100
     AND NOT EXISTS (SELECT 1 FROM grafana_play_process p WHERE p.stalled AND p.package_name = r.package_name AND p.rollout_version_code = r.version_code)
   UNION ALL
-  SELECT 3, '✓', 'Merge “' || title || '”', repo || ' · ' || approvals || ' approvals', url, 'good', 0
+  SELECT 3, '✓', 'git-merge', 'Merge “' || title || '”', repo || ' · ' || approvals || ' approvals', url, 'good', 0, 'prs'
   FROM grafana_prs WHERE list = 'mine' AND ready
   UNION ALL
   -- Severities of the PR items: a failed build (1) blocks the merge. Changes asked by a reviewer, unresolved comments
   -- and a review request older than 2 days (2) wait for me. A newer review request and a PR ready to merge (3) can wait.
-  SELECT 2, '↺', CASE WHEN n = 1 THEN '1 pull request waits for your changes' ELSE n || ' pull requests wait for your changes' END,
-         'A reviewer asked for changes · oldest: ' || oldest, NULL, 'warn', 0
+  SELECT 2, '↺', 'pencil-line', CASE WHEN n = 1 THEN '1 pull request waits for your changes' ELSE n || ' pull requests wait for your changes' END,
+         'A reviewer asked for changes · oldest: ' || oldest, NULL, 'warn', 0, 'prs'
   FROM changes WHERE n > 0
   UNION ALL
-  SELECT 2, '✎', CASE WHEN n = 1 THEN '1 pull request has unresolved comments' ELSE n || ' pull requests have unresolved comments' END,
-         top || ' · ' || most || ' open', NULL, 'warn', 0
+  SELECT 2, '✎', 'message-square-more', CASE WHEN n = 1 THEN '1 pull request has unresolved comments' ELSE n || ' pull requests have unresolved comments' END,
+         top || ' · ' || most || ' open', NULL, 'warn', 0, 'prs'
   FROM comments WHERE n > 0
   UNION ALL
-  SELECT CASE WHEN since < now() - interval '2 days' THEN 2 ELSE 3 END, '◉',
+  SELECT CASE WHEN since < now() - interval '2 days' THEN 2 ELSE 3 END, '◉', 'eye',
          CASE WHEN n = 1 THEN '1 pull request waits for your review' ELSE n || ' pull requests wait for your review' END,
-         'Oldest: ' || oldest || ' · ' || ${daysAgo('since')}, NULL, 'warn', 0
+         'Oldest: ' || oldest || ' · ' || ${daysAgo('since')}, NULL, 'warn', 0, 'prs'
   FROM review WHERE n > 0
   UNION ALL
-  SELECT 4, '+', CASE WHEN count(*) = 1 THEN '1 unassigned incident' ELSE count(*) || ' unassigned incidents' END,
-         'Nobody owns them yet', NULL, 'info', 0
+  SELECT 3, '+', 'user-x', CASE WHEN count(*) = 1 THEN '1 unassigned incident' ELSE count(*) || ' unassigned incidents' END,
+         'Nobody owns them yet', NULL, 'info', 0, 'incidents'
   FROM grafana_incidents WHERE bucket = 'unassigned' HAVING count(*) > 0
+  UNION ALL
+  SELECT 3, '◷', 'clock', CASE WHEN n = 1 THEN '1 pull request has had no push for ${STALE_DAYS} days' ELSE n || ' pull requests have had no push for ${STALE_DAYS} days' END,
+         'Oldest: ' || oldest, NULL, 'warn', 0, 'prs'
+  FROM stale WHERE n > 0
+  UNION ALL
+  SELECT 4, '⚑', 'flag', 'Sprint ends in ' || CASE WHEN end_at - now() < interval '1 day'
+           THEN ceil(extract(epoch FROM end_at - now()) / 3600)::int || CASE WHEN end_at - now() <= interval '1 hour' THEN ' hour' ELSE ' hours' END
+           ELSE ceil(extract(epoch FROM end_at - now()) / 86400)::int || ' days' END
+         || ': ' || (sp_planned - sp_done)::float8 || ' SP not done',
+         sprint || ' · ' || (tickets - done_tickets) || CASE WHEN tickets - done_tickets = 1 THEN ' ticket' ELSE ' tickets' END || ' not done', sprint_url, 'info', 0, NULL
+  FROM grafana_sprint_summary WHERE platform = 'all' AND end_at > now() AND end_at <= now() + interval '${SPRINT_END_DAYS} days' AND tickets > done_tickets
+  UNION ALL
+  SELECT 4, '✎', 'git-pull-request-draft', CASE WHEN n = 1 THEN '1 draft older than ${DRAFT_DAYS} days' ELSE n || ' drafts older than ${DRAFT_DAYS} days' END,
+         oldest || ' · ' || ${dayCount(wholeDays('since'))} || ' old', NULL, 'info', 0, 'prs'
+  FROM drafts WHERE n > 0
 )
-SELECT icon, title, sub, url, tone, count(*) OVER () AS total, CASE WHEN bool_or(tone = 'bad') OVER () THEN 'bad' WHEN bool_or(tone = 'warn') OVER () THEN 'warn' ELSE 'good' END AS verdict FROM items ORDER BY sev, ord, title LIMIT ${BRIEF_MAX}`;
+SELECT icon, title, sub, url, tone, count(*) OVER () AS total, CASE WHEN bool_or(tone = 'bad') OVER () THEN 'bad' WHEN bool_or(tone = 'warn') OVER () THEN 'warn' ELSE 'good' END AS verdict, view, ico,
+  (SELECT round(extract(epoch FROM max(generated_at)) * 1000) FROM grafana_updates) AS upd_ms,
+  (SELECT panel FROM grafana_updates ORDER BY generated_at LIMIT 1) AS old_panel,
+  (SELECT round(extract(epoch FROM min(generated_at)) * 1000) FROM grafana_updates) AS old_ms
+FROM items ORDER BY sev, ord, title LIMIT ${BRIEF_MAX}`;
 /** The brief query for n8n: without Grafana variables. The range is the default of the range chooser. */
 export const messageSql = () => briefSql().trim().replaceAll('${range}', RANGE_DEFAULT);
 
@@ -219,13 +312,12 @@ export function buildDashboard({ enabled } = {}) {
   const H = 1 + 7 + 5 + PLAY_SPRINT_H + 5;
 
   // ---- The brief: always visible, on the left --------------------------------------------------------------
-  // The health banner on top (helper `health`) reads 3 columns that are the same on every row. They are window
-  // functions, so they see ALL items before the LIMIT: verdict ('bad' when any item is bad, else 'warn' when any is
-  // warn, else 'good'; good and info items do not count), reason (the title of the most urgent bad or warn item) and
-  // attention (how many items are bad or warn).
+  // The columns total and verdict are the same on every row. They are window functions, so they see ALL items before
+  // the LIMIT: total ('+N more' under the items) and verdict ('bad' when any item is bad, else 'warn' when any is warn,
+  // else 'good'; good and info items do not count). The card shows no verdict; the Teams message uses it.
   // Google Play: a halted release (red, 'halted for N days' when the rollout log knows it), a stalled production rollout
   // (amber, from grafana_play_process; it replaces the 'Rolling out' item of the same release) and a production rollout.
-  panels.push(card('brief', [0, 0, L, H], briefSql(), 'brief.hbs', { emptyFile: 'brief-empty.hbs', transparent: true, afterRender: readCard('refresh.js') }));
+  panels.push(card('brief', [0, 0, L, H], briefSql(), 'brief.hbs', { emptyFile: 'brief-empty.hbs', transparent: true, afterRender: readCard('brief-icons.js').replace('__BRIEF_ICONS__', () => JSON.stringify(briefIcons())) + '\n' + readCard('refresh.js') }));
 
   let y = 0;
 
@@ -349,7 +441,7 @@ FROM (SELECT app, track, version_name, version_codes, version_code, status, roll
       SELECT COALESCE(source, 'Google Play'), NULL, NULL, NULL, NULL, 'error', NULL, NULL, NULL, NULL, message, 1, row_number() OVER ()
       FROM grafana_errors WHERE panel = 'Google Play') r
 ORDER BY app, CASE track WHEN 'internal' THEN 0 WHEN 'alpha' THEN 1 WHEN 'closed' THEN 1 WHEN 'beta' THEN 2 WHEN 'open' THEN 2 WHEN 'production' THEN 3 ELSE 4 END, track, kind, n`;
-  panels.push(card('play', [L, y, half, PLAY_SPRINT_H], playSql, 'play-card.hbs', { source: 'googleplay', title: 'Release Rollout – Google Play', emptyFile: 'play-empty.hbs' }));
+  panels.push(card('play', [L, y, half, PLAY_SPRINT_H], playSql, 'play-card.hbs', { source: 'googleplay', title: 'Release Rollout – Google Play', emptyFile: 'play-empty.hbs', afterRender: readCard('play-logo.js') }));
 
   // ---- Sprint: the tickets of the current sprint by stage, and the story points. The chips set the variable `platform`
   // (a platform, or 'mine').
@@ -390,6 +482,11 @@ SELECT q.label, q.url, q.time_window, q.total, q.error,
 FROM grafana_honeycomb_queries q ORDER BY q.rank`, 'hc-queries.hbs', { source: 'honeycomb', title: 'Honeycomb · queries', empty: hcEmpty }));
   y += 5;
   if (enabled) pack(panels, enabled, L);
+  // The brief opens the panel view of a card (column `view` of briefSql): the ids of the cards that are on the board.
+  const views = Object.fromEntries(panels.filter((p) => p.mdk && BRIEF_VIEWS.includes(p.mdk.key)).map((p) => [p.mdk.key, p.id]));
+  for (const p of panels.filter((x) => x.mdk?.key === 'brief')) {
+    p.options.content = p.options.content.replaceAll(BRIEF_VIEWS_MARK, JSON.stringify(views));
+  }
 
   return {
     uid: 'morning-deck',

@@ -578,7 +578,10 @@
       "onError": "continueRegularOutput",
       "credentials": {
         "googleApi": "@credential:googlePlay"
-      }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
     },
     {
       "id": "b3bf3aff-7b53-47d9-a786-ec807ea8d1be",
@@ -598,7 +601,10 @@
       "onError": "continueRegularOutput",
       "credentials": {
         "googleApi": "@credential:googlePlay"
-      }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
     },
     {
       "id": "5c5f402c-ed75-4ab4-8aec-2b473bb72c7c",
@@ -620,7 +626,10 @@
       "alwaysOutputData": true,
       "credentials": {
         "googleApi": "@credential:googlePlay"
-      }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
     },
     {
       "id": "cd6b592a-4a00-44c1-80bf-9a7e58bdf54a",
