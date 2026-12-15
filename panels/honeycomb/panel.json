@@ -14,7 +14,7 @@
     "Store honeycomb"
   ],
   "setup": {
-    "intro": "The panel reads through the Honeycomb MCP server with a key that can only read.",
+    "intro": "The integration reads through the Honeycomb MCP server with a key that can only read.",
     "credential": {
       "key": "honeycomb",
       "defaultName": "Honeycomb MCP",
@@ -78,7 +78,7 @@
         "columns": [
           {
             "key": "label",
-            "label": "Label on the dashboard",
+            "label": "Label on the board",
             "help": "A short name, for example Android failing requests."
           },
           {
@@ -102,7 +102,7 @@
             "placeholder": "{ \"calculations\": [{ \"op\": \"COUNT\" }], \"breakdowns\": [\"http.url\"], \"filters\": [{ \"column\": \"http.status_code\", \"op\": \">=\", \"value\": 500 }] }"
           }
         ],
-        "help": "One row for each query on the card."
+        "help": "One row for each query on the widget."
       }
     ],
     "link": {

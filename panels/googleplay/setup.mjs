@@ -26,7 +26,7 @@ export function playApiProblem(status) {
 export default async function setup(ctx, { previous, defaults, credentials }) {
   const { ask, yes, say } = ctx;
 
-  say('If the wizard lists an existing Google credential, choose "Create a new credential": the Crashlytics credential '
+  say('If the setup lists an existing Google credential, choose "Create a new credential": the Crashlytics credential '
     + 'has another scope (cloud-platform), and Google Play answers it with HTTP 403.');
   const { ref, data } = await ctx.credential({
     type: 'googleApi',
@@ -88,7 +88,7 @@ async function testAccess(say, { email, privateKey }, apps) {
     token = await accessToken(email, privateKey);
   } catch (e) {
     say(`  Cannot get a Google token (${e.message}). Check that the key file is the one of this service account and is not deleted.`);
-    say('  The setup continues. The Google Play card shows the error until the access works.');
+    say('  The setup continues. The Google Play widget shows the error until the access works.');
     return;
   }
   for (const app of apps) {

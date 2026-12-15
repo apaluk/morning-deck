@@ -110,7 +110,7 @@ function card(key, [x, y, w, h], sql, file, { title = '', emptyTitle = title, em
   const c = {
     key,
     id,
-    name: emptyTitle || (key === 'brief' ? 'Brief' : key),
+    name: emptyTitle || (key === 'brief' ? 'Notification panel' : key),
     pos: { x, y, w, h },
     transparent,
     sql: sql.trim(),

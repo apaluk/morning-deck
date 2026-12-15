@@ -66,7 +66,7 @@ export function createBoardApp({ sql, getBoard = () => buildBoard(), dataDir, ro
     const { cards } = getBoard();
     const keys = cards.map((c) => c.key);
     const only = query.get('only') ? query.get('only').split(',') : keys;
-    if (only.some((k) => !keys.includes(k))) throw fail(400, 'Unknown card.');
+    if (only.some((k) => !keys.includes(k))) throw fail(400, 'Unknown widget.');
     const vars = { range: query.get('range') ?? undefined, platform: query.get('platform') ?? undefined };
     // an unknown value is an error of the request, not of one card
     fillQuery('', vars);
@@ -182,7 +182,7 @@ export async function connect(env = process.env) {
 export async function startBoard({ env = process.env, log = console.log } = {}) {
   const configFile = join(ROOT, 'config.json');
   let board = buildBoard({ enabled: readEnabled(configFile) });
-  const reload = () => { try { board = buildBoard({ enabled: readEnabled(configFile) }); log('config.json changed: the cards are updated.'); } catch (e) { log(`The cards are not updated: ${e.message}`); } };
+  const reload = () => { try { board = buildBoard({ enabled: readEnabled(configFile) }); log('config.json changed: the widgets are updated.'); } catch (e) { log(`The widgets are not updated: ${e.message}`); } };
   watchFile(configFile, { interval: 3000 }, (cur, prev) => { if (cur.mtimeMs !== prev.mtimeMs) reload(); });
   const dataDir = env.BOARD_DATA || '/data';
   const app = createBoardApp({ sql: await connect(env), getBoard: () => board, dataDir, env, log });

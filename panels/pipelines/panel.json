@@ -21,11 +21,11 @@
     "Store pipelines"
   ],
   "setup": {
-    "intro": "The panel shows the completed runs of the pipelines that you select. It can use the token of the pull requests panel.",
+    "intro": "The integration shows the completed runs of the pipelines that you select. It can use the token of the Pull requests integration.",
     "credential": {
       "key": "azureDevOps",
       "defaultName": "Azure DevOps",
-      "help": "Azure DevOps → User settings → Personal access tokens → New Token. Scope: Build (Read). The token of the pull requests panel also works.",
+      "help": "Azure DevOps → User settings → Personal access tokens → New Token. Scope: Build (Read). The token of the Pull requests integration also works.",
       "fields": [
         {
           "key": "pat",
@@ -42,7 +42,7 @@
         "key": "definitions",
         "label": "Pipelines",
         "type": "rows",
-        "help": "One row for each pipeline on the dashboard.",
+        "help": "One row for each pipeline on the board.",
         "columns": [
           {
             "key": "org",
@@ -64,7 +64,7 @@
           },
           {
             "key": "label",
-            "label": "Label on the dashboard",
+            "label": "Label on the board",
             "help": "A short name, for example Android CI."
           }
         ]
@@ -81,7 +81,7 @@
         "label": "Failure rate for an alert",
         "type": "number",
         "default": 0.25,
-        "help": "A fraction from 0 to 1, not less than the warning: 0.25 means 25 %. The rate is red and the brief has an alert from this value."
+        "help": "A fraction from 0 to 1, not less than the warning: 0.25 means 25 %. The rate is red and the notification panel has a notification from this value."
       }
     ],
     "link": {

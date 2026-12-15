@@ -81,8 +81,8 @@ a { color: var(--blue); }
   <h2>Data and message</h2>
   <section class="card" id="schedule"></section>
   <section class="card" id="message" style="margin-top:10px"></section>
-  <h2>Panels</h2>
-  <p class="muted" style="margin:0 0 10px">Turn a panel on to fetch its data for the dashboard. Changes go live with <b>Save and deploy</b>.</p>
+  <h2>Integrations</h2>
+  <p class="muted" style="margin:0 0 10px">Turn an integration on to sync its data for the board. Changes go live with <b>Save and deploy</b>.</p>
   <section id="panels"></section>
 </main>
 <div class="bar"><div><p class="msg" id="result"></p><button type="button" class="primary" id="deploy">Save and deploy</button></div></div>
@@ -152,8 +152,8 @@ function renderStatus() {
     row('Database', S.database, S.database ? 'Postgres has its n8n credential.' : 'Not set up. Run `npm run setup:cli` in the terminal.'),
     settingsRow(row),
     workflowRow(row),
-    row('Your dashboard', true, h('a', { href: n.dashboard, target: '_blank', rel: 'noopener' }, n.dashboard)),
-    row('Layout', true, 'To move, resize or remove a card: select Edit layout in the header of the board. Your layout stays when Morning Deck gets an update.'),
+    row('Your board', true, h('a', { href: n.dashboard, target: '_blank', rel: 'noopener' }, n.dashboard)),
+    row('Layout', true, 'To move, resize or remove a widget: select Edit layout in the header of the board. Your layout stays when Morning Deck gets an update.'),
   );
 }
 
@@ -183,14 +183,14 @@ function renderSchedule() {
       h('span', { class: 'badge ' + (f.dirty ? 'warn' : '') }, f.dirty ? 'Not saved' : label),
       h('button', { type: 'button', 'aria-expanded': String(f.open), onclick: () => { f.open = !f.open; renderSchedule(); } }, f.open ? 'Hide settings' : 'Settings')),
     f.open && h('div', { class: 'body' },
-      h('div', { class: 'field' }, h('label', { for: 'sched-choice' }, 'Fetch the data of all panels'),
+      h('div', { class: 'field' }, h('label', { for: 'sched-choice' }, 'Sync the data of all integrations'),
         h('select', { id: 'sched-choice', style: 'max-width:240px', onchange: (e) => { f.choice = e.target.value; f.dirty = true; f.note = null; renderSchedule(); } },
           TIMES.map(([m, text]) => h('option', { value: String(m), selected: String(f.choice) === String(m) }, 'Every ' + text.replace(/^1 /, ''))),
           h('option', { value: 'manual', selected: f.choice === 'manual' }, 'Manual only'),
           h('option', { value: 'custom', selected: f.choice === 'custom' }, 'Custom')),
         h('div', { class: 'help' }, f.choice === 'manual'
-          ? 'n8n does not fetch by itself. The data comes with the Refresh button of the dashboard, and with the sync before the morning message.'
-          : 'The Refresh button of the dashboard always fetches at once.')),
+          ? 'n8n does not sync by itself. The data comes with the Refresh button of the board, and with the sync before the morning message.'
+          : 'The Refresh button of the board always syncs at once.')),
       f.choice === 'custom' && h('div', { class: 'field' }, h('label', { for: 'sched-custom' }, 'Cron expression'),
         h('input', { id: 'sched-custom', type: 'text', value: f.custom, style: 'max-width:240px', placeholder: '*/20 7-18 * * 1-5', oninput: (e) => { f.custom = e.target.value; f.dirty = true; } }),
         h('div', { class: 'help' }, 'Five parts: minute, hour, day, month, day of the week. The example is every 20 minutes from 7:00 to 18:59, Monday to Friday. In the time zone of n8n (TZ in .env).')),
@@ -237,7 +237,7 @@ function renderMessage() {
       h('span', { class: 'badge ' + (f.dirty ? 'warn' : m.enabled ? 'ok' : '') }, f.dirty ? 'Not saved' : m.enabled ? `On · ${m.time}` : 'Off'),
       h('button', { type: 'button', 'aria-expanded': String(f.open), onclick: () => { f.open = !f.open; renderMessage(); } }, f.open ? 'Hide settings' : 'Settings')),
     f.open && h('div', { class: 'body' },
-      h('p', { class: 'help', style: 'margin:0 0 12px' }, 'Monday to Friday at the time below, Teams gets the same list as the brief of the dashboard: what needs you, most urgent first. There is no message on a quiet day (nothing red or amber).'),
+      h('p', { class: 'help', style: 'margin:0 0 12px' }, 'Monday to Friday at the time below, Teams gets the same list as the notification panel of the board: what needs you, most urgent first. There is no message on a quiet day (nothing red or amber).'),
       field('Webhook address of your Teams workflow', m.hasWebhook
         ? 'A webhook is saved. Leave this empty to keep it, or paste a new address to replace it.'
         : 'In Teams: open a group chat → ⋯ → Workflows → "Send webhook alerts to a chat" → Save. Copy the address that Teams then shows, and paste it here. It goes into n8n, not into a file.',
@@ -246,7 +246,7 @@ function renderMessage() {
         h('input', { id: 'msg-time', type: 'time', value: f.time, style: 'max-width:140px', oninput: (e) => { f.time = e.target.value; touch(); } })),
       h('div', { class: 'field', style: 'margin-bottom:12px' },
         check('msg-sync', f.syncFirst, 'Sync the data before the message', (e) => { f.syncFirst = e.target.checked; touch(); renderMessage(); }),
-        h('div', { class: 'help' }, 'n8n fetches the data of all panels first, so the message is up to date. The message comes about a minute later.'),
+        h('div', { class: 'help' }, 'n8n syncs the data of all integrations first, so the message is up to date. The message comes about a minute later.'),
         f.syncFirst && h('div', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px' },
           check('msg-skip-on', f.skipOn, 'Skip the sync when the data is younger than', (e) => { f.skipOn = e.target.checked; touch(); renderMessage(); }),
           h('select', { id: 'msg-skip-choice', 'aria-label': 'Age of the data', disabled: !f.skipOn, style: 'width:auto', onchange: (e) => { f.skipChoice = e.target.value; touch(); renderMessage(); } },
@@ -279,7 +279,7 @@ function settingsRow(row) {
   const offer = S.n8n.keyOk && missing > 0 && sources.map((w) => h('div', { style: 'display:flex;gap:10px;align-items:center;margin-top:6px' },
     h('button', { type: 'button', onclick: () => read(w) }, 'Read the settings from n8n'), `from the workflow "${w.name}" (${w.id}). Only missing settings are added.`));
   return row('Settings', c.exists, c.exists
-    ? (c.panels.length ? `${c.file} has the settings of: ${c.panels.join(', ')}.` : `${c.file} has no panel settings yet.`)
+    ? (c.panels.length ? `${c.file} has the settings of: ${c.panels.join(', ')}.` : `${c.file} has no integration settings yet.`)
     : `There is no ${c.file}. If you have one in another folder, run \`npm run setup\` there. Else the first Save creates it.`, offer);
 }
 
@@ -408,7 +408,7 @@ async function savePanel(name) {
   const f = forms[name];
   const res = await call('POST', '/api/panel', { panel: name, values: collect(p, f), credential: credentialToSend(f) });
   f.dirty = false;
-  f.msg = { ok: true, text: res.credentialSet ? 'Saved.' : 'Saved without a credential. The panel can be turned on when it has one.' };
+  f.msg = { ok: true, text: res.credentialSet ? 'Saved.' : 'Saved without a credential. The integration can be turned on when it has one.' };
   await load();
   if (!panel(name).problems.length) f.need = false;
 }
@@ -476,7 +476,7 @@ function panelBody(p, f) {
     h('div', { class: 'help' }, link.help),
     f.linkMsg && h('p', { class: 'msg ' + (f.linkMsg.ok ? 'ok-text' : 'bad-text'), role: 'status' }, f.linkMsg.text)));
   const notice = f.need && p.problems.length > 0 && h('div', { class: 'notice', role: 'alert' },
-    h('b', {}, 'This panel cannot be on yet.'), ' Fill in what is in red, then select Save. The switch works after that.',
+    h('b', {}, 'This integration cannot be on yet.'), ' Fill in what is in red, then select Save. The switch works after that.',
     h('ul', {}, p.problems.map((x) => h('li', {}, x))));
   const saveBtn = h('button', { type: 'button', class: 'primary', onclick: async (e) => {
     e.target.disabled = true;
@@ -535,7 +535,7 @@ function renderPanels() {
     const card = h('section', { class: 'card', 'aria-label': p.title, 'data-panel': name },
       h('div', { class: 'head' },
         h('label', { class: 'switch', title: p.enabled ? 'On: the workflow fetches its data' : 'Off' },
-          h('input', { type: 'checkbox', checked: p.enabled, 'aria-label': `Show the panel ${p.title}`, onchange: (e) => toggle(name, e.target.checked) }), h('span', {})),
+          h('input', { type: 'checkbox', checked: p.enabled, 'aria-label': `Show the integration ${p.title}`, onchange: (e) => toggle(name, e.target.checked) }), h('span', {})),
         h('h3', { class: 'grow' }, p.title),
         h('span', { class: 'badge ' + badge[0], 'data-badge': name, title: p.problems.join('\n') }, badge[1]),
         p.setup && h('button', { type: 'button', 'aria-expanded': String(f.open), onclick: () => { f.open = !f.open; render(); } }, f.open ? 'Hide settings' : 'Settings')),
@@ -558,7 +558,7 @@ function render() {
 function show(ok, text, link) {
   const el = document.getElementById('result');
   el.className = 'msg ' + (ok === null ? 'muted' : ok ? 'ok-text' : 'bad-text');
-  el.replaceChildren(text, link ? ' ' : '', link ? h('a', { href: link, target: '_blank', rel: 'noopener' }, 'Open your dashboard') : '');
+  el.replaceChildren(text, link ? ' ' : '', link ? h('a', { href: link, target: '_blank', rel: 'noopener' }, 'Open your board') : '');
 }
 
 document.getElementById('deploy').addEventListener('click', async (e) => {
@@ -579,7 +579,7 @@ document.getElementById('deploy').addEventListener('click', async (e) => {
     }
     show(null, 'Deploying the workflow and fetching the data. This can take a minute…');
     const res = await call('POST', '/api/deploy');
-    show(true, `Published "${res.name}" with ${res.panels.length} panel${res.panels.length === 1 ? '' : 's'}. ${res.note}`, res.dashboard);
+    show(true, `Published "${res.name}" with ${res.panels.length} integration${res.panels.length === 1 ? '' : 's'}. ${res.note}`, res.dashboard);
     await load();
   } catch (err) {
     show(false, err.message);

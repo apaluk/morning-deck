@@ -58,7 +58,7 @@ async function page() {
   if (!ready) {
     usePrompt();
     say('Morning Deck setup. The first steps are here in the terminal: n8n, its API key and the database.');
-    say('After them, the setup page opens in the browser for the panels. Press Enter to keep the value in [brackets].');
+    say('After them, the setup page opens in the browser for the integrations. Press Enter to keep the value in [brackets].');
     const { previous, example, dbCredential } = await bootstrap();
     const next = previous ? structuredClone(previous) : { n8n: example.n8n, credentials: {}, page: { ...example.page, panels: [] } };
     next.credentials = { ...next.credentials, postgres: dbCredential };
@@ -89,7 +89,7 @@ async function openSetupPage() {
       for (let i = 0; i < 60; i++) {
         const ping = await fetch(`${url}/api/ping`, { signal: AbortSignal.timeout(20000) }).then((r) => (r.ok ? r.json() : null), () => null);
         if (ping) {
-          say(`The setup page: ${url}\nIt stays on. The Setup button of the dashboard opens it too.`);
+          say(`The setup page: ${url}\nIt stays on. The Setup button of the board opens it too.`);
           openUrl(url);
           return;
         }
@@ -135,12 +135,12 @@ async function main() {
   const { env, previous, example, url, api, credentials, dbCredential } = await bootstrap();
 
   // 4. Panels
-  title('4. Panels');
+  title('4. Integrations');
   const names = Object.keys(PANELS);
   const enabled = [];
   for (const name of names) {
     const def = previous ? (previous.page?.panels ?? []).includes(name) : true;
-    if (await yes(`Show the panel "${PANELS[name].title}"?`, def)) enabled.push(name);
+    if (await yes(`Show the integration "${PANELS[name].title}"?`, def)) enabled.push(name);
   }
 
   const config = previous
@@ -198,9 +198,9 @@ async function main() {
     say(`The refresh did not finish (${e.message}). The workflow fetches the data again at the next scheduled run.`);
   }
   const dashboard = boardUrl(readDotEnv());
-  say(`\nYour dashboard: ${dashboard}`);
+  say(`\nYour board: ${dashboard}`);
   say('To change a setting later, run `npm run setup` (the setup page), or edit config.json and run `npm run deploy`.');
-  if (await yes('Open the dashboard in the browser now?', true)) openUrl(dashboard);
+  if (await yes('Open the board in the browser now?', true)) openUrl(dashboard);
 }
 
 async function healthy(url) {

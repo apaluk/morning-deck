@@ -14,11 +14,11 @@
     "Store sprint"
   ],
   "setup": {
-    "intro": "The panel reads the tickets of the current sprint from Jira.",
+    "intro": "The integration reads the tickets of the current sprint from Jira.",
     "credential": {
       "key": "jira",
       "defaultName": "Jira",
-      "help": "Create an API token at https://id.atlassian.com/manage-profile/security/api-tokens. The token has the same access as your Jira account. The Incidents panel can use the same credential.",
+      "help": "Create an API token at https://id.atlassian.com/manage-profile/security/api-tokens. The token has the same access as your Jira account. The Incidents integration can use the same credential.",
       "fields": [
         {
           "key": "email",

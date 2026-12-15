@@ -81,8 +81,8 @@ function draw(card) {
       if (typeof cleanup === 'function') card.cleanup = cleanup;
     }
   } catch (e) {
-    console.error(`Morning Deck: the card ${card.key} failed`, e);
-    box.firstElementChild.innerHTML = `<div class="card-err">This card could not be drawn: ${escapeHtml(e.message)}</div>`;
+    console.error(`Morning Deck: the widget ${card.key} failed`, e);
+    box.firstElementChild.innerHTML = `<div class="card-err">This widget could not be drawn: ${escapeHtml(e.message)}</div>`;
   }
   box.scrollTop = scrollTop;
 }
@@ -122,7 +122,7 @@ async function refresh() {
     showError('');
     await load(mounted().map((c) => c.key), true);
   } catch (e) {
-    showError(`The cards could not be loaded: ${e.message}`);
+    showError(`The widgets could not be loaded: ${e.message}`);
   } finally {
     button.classList.remove('busy');
   }
@@ -139,7 +139,7 @@ if (viewPanel) {
   if (!card) {
     const here = new URL(window.location.href);
     here.searchParams.delete('viewPanel');
-    host.innerHTML = `<div class="full-card"><div class="back-top"><a class="cc-toggle" href="${escapeHtml(here.pathname + here.search)}">← Back to the board</a></div><p class="muted">This card is not on the board.</p></div>`;
+    host.innerHTML = `<div class="full-card"><div class="back-top"><a class="cc-toggle" href="${escapeHtml(here.pathname + here.search)}">← Back to the board</a></div><p class="muted">This widget is not on the board.</p></div>`;
   } else {
     const frame = document.createElement('div');
     frame.className = 'full-card';
@@ -173,7 +173,7 @@ async function start() {
     el.className = 'grid-stack-item' + (card.transparent ? ' transparent' : '');
     el.setAttribute('gs-id', card.key);
     for (const [k, v] of Object.entries(p)) el.setAttribute(`gs-${k}`, String(v));
-    el.innerHTML = '<div class="grid-stack-item-content"><button class="rm-btn" type="button" title="Remove this card" aria-label="Remove this card">✕</button></div>';
+    el.innerHTML = '<div class="grid-stack-item-content"><button class="rm-btn" type="button" title="Remove this widget" aria-label="Remove this widget">✕</button></div>';
     card.box = boxOf(el.firstElementChild);
     return el;
   };
@@ -191,7 +191,7 @@ async function start() {
   grid.on('change', () => { if (document.body.classList.contains('editing')) save(); });
 
   const removedList = () => {
-    $('removed').textContent = `Show removed cards (${hidden.length})`;
+    $('removed').textContent = `Show removed widgets (${hidden.length})`;
     const list = $('removed-list');
     list.replaceChildren(...(hidden.length ? hidden.map((key) => {
       const b = document.createElement('button');
@@ -199,7 +199,7 @@ async function start() {
       b.textContent = cards.get(key).name;
       b.addEventListener('click', () => bring(key));
       return b;
-    }) : [Object.assign(document.createElement('div'), { className: 'muted', textContent: 'No card is removed.' })]));
+    }) : [Object.assign(document.createElement('div'), { className: 'muted', textContent: 'No widget is removed.' })]));
   };
   function bring(key) {
     const card = cards.get(key);
@@ -242,7 +242,7 @@ async function start() {
     $('removed').setAttribute('aria-expanded', String(!list.hidden));
   });
   $('reset').addEventListener('click', async () => {
-    if (!window.confirm('Put all cards back in their default places?')) return;
+    if (!window.confirm('Put all widgets back in their default places?')) return;
     try {
       await send('DELETE', '/api/layout');
       window.location.reload();

@@ -297,7 +297,7 @@ test('the Refresh button runs n8n (webhook <path>/refresh), then the queries of 
       assert.equal(typeof cleanup, 'function');
       const p = button.click();
       assert.ok(classes.has('busy'));
-      assert.equal(button.textContent, '↻ Fetching new data…');
+      assert.equal(button.textContent, '↻ Syncing data…');
       await button.click(); // a second click while busy does nothing
       await p;
     } finally { Object.assign(globalThis, g); }
@@ -580,7 +580,7 @@ test('the brief title opens the panel view of its card (column view), else the c
   const map = JSON.parse(/\{\{#if \(briefView view '([^']+)'\)\}\}/.exec(c)[1]);
   const idOf = (key) => d.cards.find((p) => p.key === key).id;
   assert.deepEqual(map, Object.fromEntries(['prs', 'pipelines', 'incidents', 'crash-all', 'crash-release'].map((k) => [k, idOf(k)])));
-  assert.match(c, /\{\{#if \(briefView view '[^']+'\)\}\}<a class="todo-t" href="\{\{briefView view '[^']+'\}\}" title="Open the card">\{\{title\}\}<\/a>\{\{else if url\}\}<a class="todo-t" href="\{\{url\}\}" target="_blank" rel="noopener">/);
+  assert.match(c, /\{\{#if \(briefView view '[^']+'\)\}\}<a class="todo-t" href="\{\{briefView view '[^']+'\}\}" title="Open the widget">\{\{title\}\}<\/a>\{\{else if url\}\}<a class="todo-t" href="\{\{url\}\}" target="_blank" rel="noopener">/);
   // a board with only some panels on: only their cards are in the map
   const live = buildBoard({ enabled: ['prs', 'incidents'] });
   assert.deepEqual(Object.keys(JSON.parse(/briefView view '([^']+)'/.exec(live.cards[0].template)[1])).sort(), ['incidents', 'prs']);

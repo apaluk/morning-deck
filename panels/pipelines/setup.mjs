@@ -18,7 +18,7 @@ export default async function setup(ctx, { previous, defaults, credentials }) {
     current: credentials.azureDevOps,
     collect: async () => {
       say('Create a Personal Access Token: Azure DevOps → User settings → Personal access tokens → New Token.');
-      say('Scope: Build (Read). The same token can serve the pull requests panel.');
+      say('Scope: Build (Read). The same token can serve the Pull requests integration.');
       for (;;) {
         const pat = await secret('Personal Access Token');
         auth = { user: 'pat', password: pat };
@@ -60,7 +60,7 @@ export default async function setup(ctx, { previous, defaults, credentials }) {
   // Pipelines of other organizations or projects stay as they were.
   definitions.push(...(prev.definitions ?? []).filter((d) => d.org !== org || d.project !== project));
 
-  say('The card and the brief warn when the share of failed runs is too high (0.1 means 10 %).');
+  say('The widget and the notification panel warn when the share of failed runs is too high (0.1 means 10 %).');
   const fraction = (v) => (Number(v) > 0 && Number(v) <= 1 ? '' : 'Type a number above 0 and up to 1, for example 0.1.');
   const failWarn = Number(await ask('Failure rate that shows a warning (0 to 1)', String(prev.failWarn ?? defaults.failWarn), { check: fraction }));
   const failBad = Number(await ask('Failure rate that shows an alert (0 to 1, not below the warning)', String(Math.max(prev.failBad ?? defaults.failBad, failWarn)), {

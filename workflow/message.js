@@ -11,7 +11,7 @@ try { test = $('Message webhook').isExecuted === true; } catch { /* the node did
 
 const rows = $input.all().map((i) => i.json);
 const failed = rows.find((r) => r && r.error);
-if (failed) throw new Error('The brief query failed: ' + (failed.error.message ?? failed.error));
+if (failed) throw new Error('The notification query failed: ' + (failed.error.message ?? failed.error));
 const items = rows.filter((r) => r && r.title);
 
 // The date of today in the time zone of n8n (TZ in .env), as in message.skipDates: 2026-12-24
@@ -55,7 +55,7 @@ if (test) body.push({ type: 'TextBlock', text: 'This is a test from the Morning 
 const card = {
   $schema: 'http://adaptivecards.io/schemas/adaptive-card.json', type: 'AdaptiveCard', version: '1.4',
   body,
-  ...(link(M.dashboardUrl) ? { actions: [{ type: 'Action.OpenUrl', title: 'Open the dashboard', url: M.dashboardUrl }] } : {}),
+  ...(link(M.dashboardUrl) ? { actions: [{ type: 'Action.OpenUrl', title: 'Open the board', url: M.dashboardUrl }] } : {}),
 };
 // The form that the Teams workflow "Send webhook alerts to a chat" (or channel) reads: one card as an attachment
 return [{ json: { test, items: items.length, total, message: { type: 'message', attachments: [{ contentType: 'application/vnd.microsoft.card.adaptive', contentUrl: null, content: card }] } } }];

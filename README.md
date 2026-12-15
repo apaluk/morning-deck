@@ -1,28 +1,28 @@
 # Morning Deck
 
-A personal morning dashboard (the board), with the data from [n8n](https://n8n.io). It shows the
-things that need your attention:
+A personal morning board with the data from [n8n](https://n8n.io). It shows the
+things that need your attention. The names are in the [glossary](docs/glossary.md). It has these integrations:
 
 - **Pull requests** (Azure DevOps): your PRs and the PRs that wait for your review, with reviewers, build, comments
   and last push. Buttons rerun a failed build, rebuild an expired build or start a build.
 - **Crashlytics** (Firebase): crash-free users and sessions, the ANR rate, and the top and new crashes.
 - **Incidents** (Jira Service Management): your tickets and the unassigned tickets of a queue, by time to resolution.
 - **Google Play**: the release in rollout and the stages of each track (internal, closed, open, production), with
-  halted, stalled and production rollouts in the brief.
+  halted, stalled and production rollouts in the notification panel.
 - **Honeycomb**: SLOs with compliance and error budget, and the results of your queries (for example failing requests).
 - **Sprint** (Jira): the tickets of the current sprint by stage (open, in progress, in review, in test, done) with the
-  platform (Android, iOS, BFF) and the story points planned, done and in progress, with a filter on the card (All, Android, iOS, BFF, or Mine: the tickets assigned to you).
-- **Pipelines** (Azure DevOps): how many runs of the pipelines you select failed and succeeded in the range you choose,
-  with the failure rate, a list of the runs, and alerts in the brief when too many runs fail.
+  platform (Android, iOS, BFF) and the story points planned, done and in progress, with a filter on the widget (All, Android, iOS, BFF, or Mine: the tickets assigned to you).
+- **Pipelines** (Azure DevOps): how many runs of the pipelines you select failed and succeeded in the time range you choose,
+  with the failure rate, a list of the runs, and notifications when too many runs fail.
 
-n8n fetches the data every hour and saves it in Postgres. The board shows it at http://localhost:3000: the urgent items
-on the left, cards with small graphs on the right, light or dark with the theme of your system. It has no login: it
+n8n syncs the data every hour and saves it in Postgres. The board shows it at http://localhost:3000: the urgent items
+in the notification panel on the left, widgets with small graphs on the right, light or dark with the theme of your system. It has no login: it
 listens only on this computer.
 
 Optional: a **morning message** in Microsoft Teams. Monday to Friday at the time you choose, a chat gets the list of
-the brief (what needs you, most urgent first). See [docs/setup.md](docs/setup.md#morning-message-microsoft-teams).
+the notification panel (what needs you, most urgent first). See [docs/setup.md](docs/setup.md#morning-message-microsoft-teams).
 
-See [docs/architecture.md](docs/architecture.md) for how it works.
+See [docs/architecture.md](docs/architecture.md) for how it works and why.
 
 ## Quick start
 
@@ -34,21 +34,21 @@ npm run setup
 
 The first time, the setup asks some questions in the terminal: it starts n8n, Postgres and the board in Docker (it
 installs Docker if needed) and gets an n8n API key. Then it opens the **setup page** in your browser. There you turn
-panels on and off, fill in their settings and deploy. Tokens go straight
+integrations on and off, fill in their settings and deploy. Tokens go straight
 into n8n credentials, never into a file. The setup page stays on at http://localhost:5680: the **⚙ Setup** button of
-the dashboard opens it.
+the board opens it.
 
-The board has a slim header with the range chooser, **⚙ Setup**, **↻ Refresh** and **✥ Edit layout**. Edit layout lets
-you drag, resize and remove cards (the layout is saved in the Docker volume `board_data`). Your layout stays when
-Morning Deck gets an update. **Reset layout** puts the cards back, and **Show removed cards** brings a removed card back.
+The board has a slim header with the time range, **⚙ Setup**, **↻ Refresh** and **✥ Edit layout**. Edit layout lets
+you drag, resize and remove widgets (the layout is saved in the Docker volume `board_data`). Your layout stays when
+Morning Deck gets an update. **Reset layout** puts the widgets back, and **Show removed widgets** brings a removed widget back.
 The port is `BOARD_PORT` in `.env` (default 3000). `npm run setup` starts the board. To start it yourself, run
 `docker compose up -d --build board`.
 
-[docs/setup.md](docs/setup.md) tells what to prepare for each panel, and how to set up without the wizard.
+[docs/setup.md](docs/setup.md) tells what to prepare for each integration, and how to set up without the setup wizard.
 
 ## Upgrade from the Grafana version
 
-Earlier versions showed the cards in Grafana. The board replaces it. To update an install from that time, run these
+Earlier versions showed the widgets in Grafana. The board replaces it. To update an install from that time, run these
 commands in the Morning Deck folder, in this order:
 
 ```bash
@@ -67,8 +67,8 @@ npm run deploy
 - Your `.env` keeps working. `GRAFANA_DB_PASSWORD` is used when there is no `BOARD_DB_PASSWORD`. The board uses
   `BOARD_PORT` (default 3000), not `GRAFANA_PORT`: if you changed the Grafana port, set `BOARD_PORT` to it. You can
   delete `GRAFANA_ADMIN_PASSWORD`, `GRAFANA_PORT` and `GRAFANA_VERSION`.
-- Old dashboard links (`/d/morning-deck/…`) open the board.
-- The board does not take the card places that you saved in Grafana. Use **✥ Edit layout** to arrange the cards again.
+- Old Grafana links (`/d/morning-deck/…`) open the board.
+- The board does not take the places of the widgets that you saved in Grafana. Use **✥ Edit layout** to arrange the widgets again.
 - The Grafana data stays in the Docker volume `morning-deck_grafana_data`. When you do not need it, delete it with
   `docker volume rm morning-deck_grafana_data`. You cannot get it back.
 
@@ -82,7 +82,7 @@ npm run board     # the board server on this computer (needs PGHOST, PGUSER, PGP
 ```
 
 To change a rule (for example, what counts as "ready to merge"), edit the source in `panels/`, add a test, and run
-`npm run deploy`. To add a panel, see [docs/adding-a-panel.md](docs/adding-a-panel.md).
+`npm run deploy`. To add an integration, see [docs/adding-an-integration.md](docs/adding-an-integration.md).
 
 ## Project layout
 
@@ -90,11 +90,11 @@ To change a rule (for example, what counts as "ready to merge"), edit the source
 config.example.json    settings: repos, apps, queue, pipelines, thresholds, credential names
 workflow/              template.json (n8n nodes, with %%config%% and @file: placeholders), collect.js and load.sql
                        (the answer of the refresh webhook)
-panels/<name>/         one folder per panel: panel.json (nodes and setup fields), setup.mjs, Code node sources, store.sql
+panels/<name>/         one folder per integration: panel.json (nodes and setup fields), setup.mjs, Code node sources, store.sql
 db/                    schema.sql (tables), board.sql (read-only role and views)
 board/                 the board: index.html, board.js, board.css, layout-merge.js, the Dockerfile, and cards/
-                       (templates, styles and scripts of the cards)
-scripts/               setup wizard, build, deploy, board (board-server.mjs: the server; board.mjs and cards.mjs: the cards)
+                       (templates, styles and scripts of the widgets)
+scripts/               setup page and wizard, build, deploy, board (board-server.mjs: the server; board.mjs and cards.mjs: the widgets)
 test/                  node:test tests and fixtures (made-up data only)
 ```
 
@@ -107,4 +107,4 @@ test/                  node:test tests and fixtures (made-up data only)
   only from its own page.
 - The setup page has no login. It accepts requests only from its own page, not from other web pages. A program on
   this computer can call it. It can change the settings.
-- The n8n webhooks (refresh and build actions) have no login. Anyone who can reach n8n can start a fetch or a build.
+- The n8n webhooks (refresh and build actions) have no login. Anyone who can reach n8n can start a sync or a build.
