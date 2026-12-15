@@ -95,7 +95,7 @@ const squash = (text) => text.split('\n').map((l) => l.trim()).filter(Boolean).j
 // The kind of a card: the class after `mdk` in its template (prs, cc, sla…)
 const kindOf = (file) => /class="mdk (\w+)/.exec(readCard(file))?.[1] ?? '';
 
-// Each card has its own title bar (class ttl-bar, the same on every card): the title on the left and the links on the
+// Each card has its own title bar (class ui-title-bar of Board UI, the same on every card): the title on the left and the links on the
 // right. A template can use __PANEL__: the id of its own card (for the link that opens the expanded view,
 // ?viewPanel=panel-<id>), and __TITLE__: the title (it can have Handlebars, for example a version). The empty card (no
 // rows) shows emptyTitle, a title without Handlebars.
@@ -104,7 +104,7 @@ const kindOf = (file) => /class="mdk (\w+)/.exec(readCard(file))?.[1] ?? '';
 // source: the panel of config.page.panels that fills the card (a list: any of them); the brief has none and always shows.
 // name: the plain title, for the page and the tests.
 // script: the script of the card (the page runs it after each render), without the helpers.
-const titleBar = (title) => (title ? `<div class="ttl-bar"><span class="ttl one">${title}</span></div>` : '');
+const titleBar = (title) => (title ? `<div class="ui-title-bar"><span class="ui-title one">${title}</span></div>` : '');
 function card(key, [x, y, w, h], sql, file, { title = '', emptyTitle = title, empty = 'Nothing here.', emptyFile, transparent = false, afterRender = '', source } = {}) {
   const id = nextId++;
   const c = {

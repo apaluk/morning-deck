@@ -1,17 +1,17 @@
 <div class="mdk brief {{mode}}">
 <div class="brief-h">
-<div class="brief-top"><span class="muted" title="The time of the last n8n run">{{dataTime data}}</span><span class="brief-btns"><a class="setup" target="_blank" rel="noopener" title="Open the setup page: integrations, their settings and the widgets of this board">⚙ Setup</a><span class="refresh" title="Fetch new data with n8n and refresh the board">↻ Refresh</span></span></div>
+<div class="brief-top"><span class="muted" title="The time of the last n8n run">{{dataTime data}}</span><span class="brief-btns"><a class="setup ui-link-btn" target="_blank" rel="noopener" title="Open the setup page: integrations, their settings and the widgets of this board">⚙ Setup</a><span class="refresh ui-link-btn" title="Fetch new data with n8n and refresh the board">↻ Refresh</span></span></div>
 <div class="hello">{{greeting}}<br>{{things (lookup (first data) "total")}}</div>
 </div>
 {{#each data}}
 <div class="todo {{tone}}">
 <span class="ico {{tone}}" data-ico="{{ico}}">{{icon}}</span>
 <div>
-{{#if (briefView view '__VIEWS__')}}<a class="todo-t" href="{{briefView view '__VIEWS__'}}" title="Open the widget">{{title}}</a>{{else if url}}<a class="todo-t" href="{{url}}" target="_blank" rel="noopener">{{title}}</a>{{else}}<div class="todo-t">{{title}}</div>{{/if}}
+{{#if (briefView view '__VIEWS__')}}<a class="todo-t" href="{{briefView view '__VIEWS__'}}" title="Open the widget">{{title}}</a>{{else if url}}{{#extLink url class="todo-t"}}{{title}}{{/extLink}}{{else}}<div class="todo-t">{{title}}</div>{{/if}}
 <div class="todo-s one">{{sub}}</div>
 </div>
-{{#if url}}<a class="todo-go" href="{{url}}" target="_blank" rel="noopener" title="Open in the console">↗</a>{{/if}}
+{{#if url}}{{#extLink url class="todo-go" title="Open in the console"}}↗{{/extLink}}{{/if}}
 </div>
 {{/each}}
-{{#if (notShown data)}}<div class="brief-more">+{{notShown data}} more, less urgent</div>{{/if}}
+{{#if (notShown data)}}<div class="ui-more brief-more">+{{notShown data}} more, less urgent</div>{{/if}}
 </div>

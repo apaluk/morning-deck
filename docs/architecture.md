@@ -86,6 +86,11 @@ draws the others.
 board keeps the rule: templates and helpers print no `<svg>`. Scripts draw the graphs and icons after the render.
 A test checks this.
 
+**Widgets share Board UI.** `board/ui/` holds the colors, the type scale and the components that two or more widgets
+need: `ui.css` has the styles, `ui.js` has the Handlebars helpers. A widget template uses the classes that start with
+`ui-` and keeps only its own rules in `board/cards/cards.css`. The page loads `ui.js` before the helpers of the widgets.
+The catalogue is [docs/ui.md](ui.md).
+
 **The server saves the layout.** The layout is a file in the volume `board_data`, not in `config.json` and not in the
 browser. It survives an update and works from each browser. The server accepts a write only from the page of the board.
 The rules of the merge: a widget that you removed stays away, a new widget goes to the bottom, and a layout that you

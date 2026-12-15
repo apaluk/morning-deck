@@ -1,9 +1,9 @@
-<div class="mdk play {{mode}}">
+<div class="mdk play {{mode}} ui-widget">
 {{#with (playHead data)}}
-<div class="ttl-bar">
+<div class="ui-title-bar">
 <span class="pl-logo" aria-hidden="true"></span>
-<span class="ttl one">__TITLE__</span>
-{{#if url}}<a class="ttl-link" href="{{url}}" target="_blank" rel="noopener">Play Console ↗</a>{{/if}}
+<span class="ui-title one">__TITLE__</span>
+{{toolLink url "Play Console"}}
 </div>
 {{/with}}
 <div class="pl-bands">
@@ -12,8 +12,8 @@
 {{#if hasRelease}}
 <div class="pl-body">
 <div class="pl-main">
-{{#if many}}<div class="pl-app one">{{#if url}}<a href="{{url}}" target="_blank" rel="noopener">{{app}}</a>{{else}}{{app}}{{/if}}</div>{{/if}}
-<div class="pl-ver one" title="{{codes}}">{{version}}</div>
+{{#if many}}<div class="pl-app one">{{#extLink url}}{{app}}{{/extLink}}</div>{{/if}}
+<div class="pl-ver ui-num-l one" title="{{codes}}">{{version}}</div>
 <span class="pl-pill {{tone}}">{{pill}}</span>
 <div class="pl-cap one">{{caption}}</div>
 </div>
@@ -24,10 +24,10 @@
 </div>
 </div>
 {{else}}
-<div class="pl-app one">{{#if url}}<a href="{{url}}" target="_blank" rel="noopener">{{app}}</a>{{else}}{{app}}{{/if}}</div>
+<div class="pl-app one">{{#extLink url}}{{app}}{{/extLink}}</div>
 {{/if}}
 {{#each errors}}
-<div class="play-err">⚠ {{this}}</div>
+<div class="ui-error">⚠ {{this}}</div>
 {{/each}}
 </div>
 {{/each}}

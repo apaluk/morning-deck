@@ -62,7 +62,7 @@ if (card && ring && !card.classList.contains('open')) {
   card.addEventListener('click', onOpen);
   return () => card.removeEventListener('click', onOpen);
 }
-const chips = card ? [...card.querySelectorAll('.pf')] : [];
+const chips = card ? [...card.querySelectorAll('.ui-filter')] : [];
 if (chips.length) {
   const show = (value) => {
     card.classList.remove('f-succeeded', 'f-failed');
@@ -70,7 +70,7 @@ if (chips.length) {
     chips.forEach((c) => c.setAttribute('aria-pressed', c.dataset.filter === value ? 'true' : 'false'));
   };
   const onClick = (event) => {
-    const chip = event.target.closest('.pf');
+    const chip = event.target.closest('.ui-filter');
     if (!chip) return;
     window.__mdkPipeFilter = chip.dataset.filter;
     show(chip.dataset.filter);

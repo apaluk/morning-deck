@@ -50,9 +50,9 @@ const handlers = buttons.map((button) => {
 // flt-<key>, pt-<key> and f-<key>. The selection is kept on window, so it stays when the card is drawn again.
 const KEYS = ['mine', 'review', 'comments', 'author', 'build', 'ready'];
 const keyOf = (el, prefix) => KEYS.find((k) => el.classList.contains(prefix + k));
-const chips = [...root.querySelectorAll('.mdk .prs-top .flt')];
-const clear = root.querySelector('.mdk .prs-top .flt-clear');
-const rows = [...root.querySelectorAll('.mdk .prt:not(.head)')];
+const chips = [...root.querySelectorAll('.mdk .ui-view-bar .ui-filter')];
+const clear = root.querySelector('.mdk .ui-view-bar .flt-clear');
+const rows = [...root.querySelectorAll('.mdk .prt:not(.ui-row-head)')];
 const selected = () => (Array.isArray(window.__mdkPrFilter) ? window.__mdkPrFilter.filter((k) => KEYS.includes(k)) : []);
 const matches = (row, keys) => keys.every((k) => row.classList.contains('f-' + k));
 function applyFilter() {
@@ -72,9 +72,9 @@ function applyFilter() {
   if (clear) clear.hidden = !sel.length;
   root.querySelectorAll('.mdk .repo').forEach((repo) => {
     let shown = 0;
-    repo.querySelectorAll('.prt.head').forEach((head) => {
+    repo.querySelectorAll('.prt.ui-row-head').forEach((head) => {
       const list = head.classList.contains('mine') ? 'mine' : 'review';
-      const n = [...repo.querySelectorAll('.prt.' + list + ':not(.head)')]
+      const n = [...repo.querySelectorAll('.prt.' + list + ':not(.ui-row-head)')]
         .filter((row) => { const hide = !matches(row, sel); row.hidden = hide; return !hide; }).length;
       head.hidden = !n;
       const hn = head.querySelector('.hn');
@@ -98,7 +98,7 @@ if (clear) filterHandlers.push(listen(clear, (e) => { e.preventDefault(); window
 // "my PRs" open all PRs: the "my PRs" chip is not selected.
 root.querySelectorAll('.mdk .pr-b .pt').forEach((el) => filterHandlers.push(listen(el, () => {
   const k = keyOf(el, 'pt-');
-  window.__mdkPrFilter = k && k !== 'mine' && !el.classList.contains('none') ? [k] : [];
+  window.__mdkPrFilter = k && k !== 'mine' && !el.classList.contains('calm') ? [k] : [];
 })));
 // A click on the rest of the card (outside a count) opens the panel view with all PRs: it clicks the "my PRs" link
 // (the browser follows it), then clears the filters that were selected before.

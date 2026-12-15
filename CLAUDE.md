@@ -22,6 +22,8 @@ The names are in `docs/glossary.md`.
 - Tokens and keys go into n8n credentials only. The user creates them in the n8n UI or with `npm run setup`.
 - Do not put personal or company data (names, emails, org or project names, IDs) in committed files.
   Use `config.example.json` and `.env.example` for placeholders.
+- Build widget UI from the Board UI components (`board/ui/`, `docs/ui.md`). An element that 2 or more widgets share
+  goes into Board UI.
 - Each detail view (`viewPanel`) has the "← Back to the board" link at the top left, before the content.
   A test in `test/board.test.mjs` checks this.
 - Deploy each finished change to the live stack when `npm test` passes. Do not wait for the user to ask.

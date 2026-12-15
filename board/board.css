@@ -1,28 +1,19 @@
-/* The page of the board: the slim header, the Gridstack grid and the card frames. The cards have their own styles
-   (cards.css, the same file for the cards). The colours below are the ones of cards.css (.mdk.light and .mdk.dark),
-   light and dark by prefers-color-scheme. */
-:root { color-scheme: light dark; --page: #f2f2f7; --card: #ffffff; --line: #e6e6ef; --text: #202020; --muted: #797979; --link: #0073ff; --bad: #df0100; }
-@media (prefers-color-scheme: dark) {
-  :root { --page: #0f0f0f; --card: #202020; --line: #363636; --text: #ffffff; --muted: #a6a6a6; --link: #53a1ff; --bad: #f0635c; }
-}
+/* The page of the board: the slim header, the Gridstack grid and the widget frames. The widgets have their own styles
+   (cards.css). The colours, the type scale and the shared parts are in board/ui/ui.css (Board UI): the page uses the
+   same tokens, light and dark by prefers-color-scheme. */
 * { box-sizing: border-box; }
 html, body { margin: 0; }
-body { background: var(--page); color: var(--text); font: 13px/1.35 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; }
+body { background: var(--page); color: var(--text); font: var(--fs-m)/1.35 var(--font); }
 .muted { color: var(--muted); }
 
 /* The header: 32 px. Title, range chooser, then Setup, Refresh and Edit layout on the right. */
 .hdr { display: flex; align-items: center; gap: 16px; height: 32px; padding: 0 8px; }
-.hdr-title { font-size: 14px; font-weight: 600; white-space: nowrap; }
+.hdr-title { font-size: var(--fs-l); font-weight: 600; white-space: nowrap; }
 .hdr-sp { flex: 1; }
 /* The range card is a card: it needs a box of a fixed width (cards.css makes its box a container) */
 .hdr-range { width: 236px; height: 28px; flex: none; }
 .hdr-range:empty { display: none; }
 .hdr-range .mdk.rng { justify-content: flex-start; padding: 0; }
-.hbtn { font: inherit; font-size: 12px; font-weight: 600; color: var(--link); background: none; border: 0; padding: 2px 0; cursor: pointer; text-decoration: none; user-select: none; white-space: nowrap; }
-.hbtn:hover { text-decoration: underline; }
-.hbtn:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; border-radius: 2px; }
-.hbtn.busy { opacity: 0.6; }
-.hbtn[aria-pressed="true"] { color: var(--text); }
 /* The Setup and Refresh buttons of the brief are hidden: the header has them. */
 .mdk .brief-btns { display: none; }
 
@@ -32,17 +23,17 @@ body { background: var(--page); color: var(--text); font: 13px/1.35 system-ui, -
 .removed-list button { display: block; width: 100%; text-align: left; font: inherit; color: var(--text); background: none; border: 0; padding: 6px 8px; border-radius: 3px; cursor: pointer; }
 .removed-list button:hover { background: var(--page); }
 .removed-list .muted { padding: 6px 8px; }
-.err { margin: 4px 12px; padding: 6px 10px; border: 1px solid var(--bad); border-radius: 4px; color: var(--bad); }
+.err { margin: 4px 12px; padding: 6px 10px; border: 1px solid var(--bad); border-radius: 4px; color: var(--bad-ink); }
 [hidden] { display: none !important; }
 
 .page { padding: 4px 4px 16px; }
 
-/* A card: a frame with 8 px inside, . The brief has no frame. */
+/* A widget: a frame with 8 px inside. The notification panel has no frame. */
 .grid-stack > .grid-stack-item > .grid-stack-item-content, .full-card { background: var(--card); border: 1px solid var(--line); border-radius: 4px; padding: 8px; overflow: hidden; }
 .grid-stack > .grid-stack-item.transparent > .grid-stack-item-content { background: none; border-color: transparent; }
 .card-box { height: 100%; overflow: auto; }
 .card-box .card-row { height: 100%; }
-.card-err { margin-top: 6px; font-size: 12px; color: var(--bad); }
+.card-err { margin-top: 6px; font-size: var(--fs-s); color: var(--bad-ink); }
 /* The expanded view: one card on the whole page. The back link is the first thing in the card. */
 .full-card { max-width: 1400px; margin: 8px auto; padding: 12px 16px; }
 .full-card .card-box { height: auto; overflow: visible; }
@@ -50,8 +41,8 @@ body { background: var(--page); color: var(--text); font: 13px/1.35 system-ui, -
 body.full .hdr, body.full .editbar { display: none; }
 
 /* Edit layout: the cards can be moved. Their content does not react to a click. */
-.rm-btn { display: none; position: absolute; z-index: 5; top: 4px; right: 4px; width: 24px; height: 24px; border: 0; border-radius: 12px; background: var(--page); color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
-.rm-btn:hover { color: var(--bad); }
+.rm-btn { display: none; position: absolute; z-index: 5; top: 4px; right: 4px; width: 24px; height: 24px; border: 0; border-radius: 12px; background: var(--page); color: var(--text); font: inherit; font-size: var(--fs-m); cursor: pointer; }
+.rm-btn:hover { color: var(--bad-ink); }
 body.editing .rm-btn { display: block; }
 body.editing .grid-stack > .grid-stack-item > .grid-stack-item-content { outline: 1px dashed var(--muted); outline-offset: -1px; }
 body.editing .card-box { pointer-events: none; }
@@ -71,6 +62,9 @@ body.editing .card-box { pointer-events: none; }
   .mdk:not(.pipes) { height: auto !important; overflow: visible !important; }
   /* the ring of the pipelines scales with its card: a fixed height */
   #grid.grid-stack > .grid-stack-item:has(.mdk.pipes:not(.open):not(.empty)) { height: 200px !important; }
+  /* the frame, the box and the row get the height of the item: with height auto, the size container (cards.css) has no
+     height and the widget collapses */
+  #grid.grid-stack > .grid-stack-item:has(.mdk.pipes:not(.open):not(.empty)) > .grid-stack-item-content,
   #grid.grid-stack > .grid-stack-item:has(.mdk.pipes:not(.open):not(.empty)) .card-box, #grid.grid-stack > .grid-stack-item:has(.mdk.pipes:not(.open):not(.empty)) .card-row { height: 100% !important; }
 }
 @media (max-width: 768.98px) { #grid.grid-stack { grid-template-columns: minmax(0, 1fr); } }

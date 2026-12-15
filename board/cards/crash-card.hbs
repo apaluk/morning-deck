@@ -1,14 +1,14 @@
-<div class="mdk cc {{mode}}{{#if (expanded __PANEL__)}} open{{/if}}">
-{{#if (expanded __PANEL__)}}<div class="back-top"><a class="cc-toggle" href="{{viewUrl __PANEL__ false}}">← Back to the board</a></div>{{/if}}
-<div class="ttl-bar">{{#with (first data)}}<span class="ttl one">__TITLE__</span>{{/with}}{{#each data}}{{#if link}}<a class="ttl-link" href="{{link}}" target="_blank" rel="noopener">{{#if many}}{{app}} · {{/if}}Crashlytics ↗</a>{{/if}}{{/each}}</div>
+<div class="mdk cc {{mode}} ui-widget{{#if (expanded __PANEL__)}} open{{/if}}">
+{{#if (expanded __PANEL__)}}{{backLink __PANEL__}}{{/if}}
+<div class="ui-title-bar">{{#with (first data)}}<span class="ui-title one">__TITLE__</span>{{/with}}{{#each data}}{{#if many}}{{toolLink link (join " · " app "Crashlytics") (join " " "Open" app "in Crashlytics")}}{{else}}{{toolLink link "Crashlytics"}}{{/if}}{{/each}}</div>
 {{#each data}}
 <div class="cc-app">
 {{#if many}}<div class="lbl">{{app}}{{#if version}} · Release {{version}}{{/if}}</div>{{/if}}
 <div class="cc-grid">
-<div><div class="big {{users_tone}}">{{pct users}}</div><div class="cap">crash-free users</div></div>
-<div><div class="mid {{sessions_tone}}">{{pct sessions}}</div><div class="cap">crash-free sessions</div></div>
-<div><div class="mid {{anr_tone}}">{{pct anr}}</div><div class="cap">ANR rate</div></div>
-<div><div class="mid">{{num people}}</div><div class="cap">users</div></div>
+<div><div class="ui-num-l {{users_tone}}">{{pct users}}</div><div class="cap">crash-free users</div></div>
+<div><div class="ui-num-m {{sessions_tone}}">{{pct sessions}}</div><div class="cap">crash-free sessions</div></div>
+<div><div class="ui-num-m {{anr_tone}}">{{pct anr}}</div><div class="cap">ANR rate</div></div>
+<div><div class="ui-num-m">{{num people}}</div><div class="cap">users</div></div>
 </div>
 <div class="cc-charts">
 <div><div class="cap">Crash-free users · {{range_text}}</div><div class="chart users"><span class="series">{{users_series}}</span><span class="limit">{{users_limit}}</span></div></div>

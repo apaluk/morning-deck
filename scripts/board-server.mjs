@@ -26,6 +26,8 @@ export const STATIC = {
   '/board.js': ['board/board.js', JS],
   '/board.css': ['board/board.css', CSS],
   '/layout-merge.js': ['board/layout-merge.js', JS],
+  '/ui/ui.css': ['board/ui/ui.css', CSS],
+  '/ui/ui.js': ['board/ui/ui.js', JS],
   '/cards/cards.css': ['board/cards/cards.css', CSS],
   '/cards/helpers.js': ['board/cards/helpers.js', JS],
   '/vendor/handlebars.js': ['node_modules/handlebars/dist/handlebars.min.js', JS],
