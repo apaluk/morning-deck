@@ -5,7 +5,7 @@
 //   crashFreeMin = % — crash-free users/sessions above this are green, otherwise red
 //   anrMax       = % — ANR rate above this is red, otherwise green
 // The history requests (historyHour, historyDay, …) have their own windows: hourly points for the last 7 days and
-// daily points for the last 90 days. The Grafana range chooser (24 h, 7 d, 30 d, 90 d) cuts these 2 series.
+// daily points for the last 90 days. The range chooser (24 h, 7 d, 30 d, 90 d) cuts these 2 series.
 // The card numbers of each range come from the totals (total24h, total30d, and the summaries of the history).
 const HOUR_DAYS = 7;
 const DAY_DAYS = 90; // the Crashlytics Reports API keeps at most 90 days

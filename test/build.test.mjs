@@ -87,7 +87,7 @@ test('all panels: triggers → PRs → Crashlytics → Incidents → Google Play
   assert.deepEqual(next(wf, 'Load snapshots'), ['Collect snapshots']);
 });
 
-test('the workflow does not serve an HTML page: Grafana shows the data', () => {
+test('the workflow does not serve an HTML page: the board shows the data', () => {
   const wf = buildWorkflow(exampleConfig);
   assert.ok(!wf.nodes.some((n) => n.type === 'n8n-nodes-base.respondToWebhook'));
   for (const n of wf.nodes.filter((n) => n.type === 'n8n-nodes-base.webhook')) assert.equal(n.parameters.httpMethod, 'POST', n.name);
@@ -145,7 +145,7 @@ test('a panel that is not in page.panels has no Play nodes', () => {
   assert.deepEqual([...creds].sort(), [exampleConfig.credentials.googlePlay, exampleConfig.credentials.postgres].sort());
 });
 
-test('the example config enables googleplay, a Grafana-only panel with no page files', () => {
+test('the example config enables googleplay, a board-only panel with no page files', () => {
   assert.ok(exampleConfig.page.panels.includes('googleplay'), 'the example config enables googleplay');
   const panel = JSON.parse(readFileSync(new URL('../panels/googleplay/panel.json', import.meta.url), 'utf8'));
   assert.equal(panel.cardId, undefined, 'no card on a page');
@@ -245,11 +245,11 @@ test('the morning message: its nodes are in the workflow only when it is on', as
   assert.deepEqual(MESSAGE_NODES.filter((n) => !node(n)), []);
   assert.equal(node('Message time').parameters.rule.interval[0].expression, '45 7 * * 1-5', 'Monday to Friday at the time of the config');
   assert.equal(node('Message webhook').parameters.path, `${exampleConfig.n8n.webhookPath}/message`);
-  // the same query as the brief of the dashboard, without Grafana variables
+  // the same query as the brief of the dashboard, without variables
   const sql = node('Message items').parameters.query;
   assert.match(sql, /^WITH latest AS \(/);
   assert.match(sql, /FROM items ORDER BY sev, ord, title LIMIT \d+$/);
-  assert.ok(!sql.includes('${'), 'no Grafana variable is left');
+  assert.ok(!sql.includes('${'), 'no variable is left');
   assert.match(sql, /interval '7d'/);
   // the address without its secret part is in the node; the secret is the n8n credential
   assert.equal(node('Send to Teams').parameters.url, exampleConfig.message.webhookUrl);

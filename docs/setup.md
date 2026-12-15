@@ -55,7 +55,7 @@ The wizard lists the service desks and queues that you can see and finds the "Ti
 
 ### Google Play
 
-n8n collects the release and rollout state of each app from the Google Play Android Developer API, and Grafana shows it.
+n8n collects the release and rollout state of each app from the Google Play Android Developer API, and the board shows it.
 
 - A service account key for Google Play. It is not the Crashlytics key (`credentials.google`): it needs another scope
   and access in Play Console.
@@ -77,14 +77,14 @@ only shows a warning; the setup continues.
 Do not use the Google credential of the Crashlytics panel; create a new one. The Crashlytics credential has another
 scope (`cloud-platform`), and Google Play answers it with HTTP 403.
 
-After the deploy, run `docker compose run --rm grafana-init` once: it applies the schema (with the log tables
-`play_release_log` and `play_rollout_log`) and the views (with `grafana_play_process`), so the Grafana card gets the Google Play data, and the brief uses the new views. Do it again after each update
-that changes `db/schema.sql` or `db/grafana.sql`.
+After the deploy, run `docker compose run --rm db-init` once: it applies the schema (with the log tables
+`play_release_log` and `play_rollout_log`) and the views (with `board_play_process`), so the board card gets the Google Play data, and the brief uses the new views. Do it again after each update
+that changes `db/schema.sql` or `db/board.sql`.
 
 The release history starts at the deploy: the Play API gives no release date and no rollout history, so n8n logs when
 it first sees each release and each change of its status or rollout percent. The releases of the first run show
 "Tracked since <date>" (their real date is unknown); a release that comes out later shows "Released 2h ago" (accurate to
-the hourly run). The view `grafana_play_log` has the log. The view `grafana_play_process` says "at least N
+the hourly run). The view `board_play_log` has the log. The view `board_play_process` says "at least N
 days" until the history is long enough, and its lead time needs a release that came out after the deploy (first seen
 on a test track, then on production).
 
@@ -177,7 +177,8 @@ key does not work, or the database has no credential. If all is ready, the setup
    **Settings → n8n API** with **No expiration**, and paste it. The key is saved in `.env`.
 3. **Database.** The wizard starts Postgres, generates `POSTGRES_PASSWORD` if needed and creates the n8n credential.
    If your n8n does not run from `docker-compose.yml`, it asks for a Postgres that n8n can reach.
-   Then it generates the Grafana passwords in `.env` and starts **Grafana**, which shows the dashboard.
+   Then it generates `BOARD_DB_PASSWORD` in `.env` (the password of the read-only database role) and, when the
+   settings exist, starts the **board**, which shows the dashboard.
 4. **The setup page** opens in your browser at `http://localhost:5680`. It runs on this computer only (`127.0.0.1`)
    and stays on: the **⚙ Setup** button of the dashboard opens it too.
    - **Panels.** The switch turns a panel on: the workflow then fetches its data.
@@ -189,23 +190,20 @@ key does not work, or the database has no credential. If all is ready, the setup
      page opens its settings and shows in red what is missing. You can save a panel without a credential and add it
      later.
    - **Save and deploy** writes `config.json` (the version from before stays as `config.json.bak`), creates or
-     replaces the workflow, publishes it and fetches the data once. Then it shows the link to Grafana.
-   - **Your dashboard** (at the top) has the Grafana address, the user `admin` and the buttons **Copy password** and
-     **Show**. The password is `GRAFANA_ADMIN_PASSWORD` from `.env`. Grafana asks for it once and keeps you logged in.
-   - **Layout** (at the top) shows if the dashboard in Grafana is up to date.
+     replaces the workflow, publishes it and fetches the data once. Then it shows the link to the board.
+   - **Your dashboard** (at the top) has the address of the board.
+   - **Layout** (at the top) tells how to move, resize or remove a card.
 
-To move or resize a card, open the dashboard in Grafana and select **Edit** (top right). Drag a card by its title,
-or drag its lower right corner. To hide a card, remove it there (the menu of the card → **Remove**). Then select
-**Save dashboard**. Your layout stays when Morning Deck gets an update. To get a removed card back, open the
-dashboard settings in Grafana (**Edit → Settings → Versions**) and restore a version that has it.
+To move or resize a card, open the board and select **✥ Edit layout** in the header. Drag a card by its title, or drag
+its lower right corner. To hide a card, select **✕** on it. Your layout stays when Morning Deck gets an update. To get
+a removed card back, select **Show removed cards**. **Reset layout** puts all cards in their default places.
 
 Without Docker (an n8n of your own), the setup page runs only while `npm run setup` runs, at an address that the
 terminal shows. **Close**, or Ctrl+C in the terminal, stops it.
 
 To change something later, run `npm run setup` again, or edit `config.json` and run `npm run deploy`.
 
-`npm run setup:cli` asks all questions in the terminal, also the panels. Use it to turn Grafana on or off later, or
-on a computer without a browser.
+`npm run setup:cli` asks all questions in the terminal, also the panels. Use it on a computer without a browser.
 
 ## Settings in config.json
 
@@ -222,7 +220,7 @@ The wizard writes these values. You can also edit them by hand. Start from `conf
 | `prs.repos` | Repos to show. Repos can be in different organizations and projects. Optional `buildDefinitionId`: the pipeline that **Run build** starts. |
 | `crashlytics.*` | Firebase project, apps, time window (`days`) and colour thresholds (`crashFreeMin`, `anrMax`, in %). |
 | `incidents.*` | Jira site, service desk key, queue ID and the "Time to resolution" SLA field ID. |
-| `googleplay.apps` | Apps for the Google Play card in Grafana: `label`, `packageName` (for example `com.example.app`) and the optional `console` link. Credential: `credentials.googlePlay`. |
+| `googleplay.apps` | Apps for the Google Play card on the board: `label`, `packageName` (for example `com.example.app`) and the optional `console` link. Credential: `credentials.googlePlay`. |
 | `googleplay.stalledDays` | Days a production rollout may stay at the same percent before it is "stalled" (amber in the brief). Default 3. |
 | `honeycomb.mcpUrl`, `honeycomb.environment` | The MCP server of your region (`https://mcp.eu1.honeycomb.io/mcp` or `https://mcp.honeycomb.io/mcp`) and the environment slug. |
 | `honeycomb.slos` | Which SLOs to show: `tags` (all must match, for example `team:mobile`) and `nameContains` (one must be in the name). Empty lists show all SLOs. |
@@ -252,16 +250,16 @@ panel with `npm run setup`, or set `page.panels` to the panels that you want (fo
 | `N8N_WORKFLOW_ID` | The workflow that `npm run deploy` replaces. Empty: deploy creates a new workflow. |
 | `POSTGRES_PASSWORD` | The password of the Postgres container. The wizard generates it. `docker compose` needs it to start. |
 | `TZ`, `N8N_PORT`, `N8N_VERSION` | For `docker-compose.yml`: time zone, port and n8n image version. |
-| `GRAFANA_DB_PASSWORD` | The password of the read-only database role `grafana_ro`. The wizard generates it. |
-| `GRAFANA_ADMIN_PASSWORD` | The password of the Grafana user `admin`, used only at the first start. Change it later in Grafana. |
+| `BOARD_DB_PASSWORD` | The password of the read-only database role `board_ro`. The wizard generates it. An older `.env` has it as `GRAFANA_DB_PASSWORD`: that name still works. |
 | `SETUP_PORT` | The port of the setup page (default 5680). `SETUP_UID` and `SETUP_GID`: the owner of the files that the page writes; the wizard sets them on Linux. |
-| `GRAFANA_PORT`, `GRAFANA_VERSION` | The Grafana port (default 3000) and image version. |
+| `BOARD_PORT` | The port of the board (default 3000). |
 
 ## Setup without the wizard
 
-1. Put passwords in `.env` as `POSTGRES_PASSWORD`, `GRAFANA_DB_PASSWORD` and `GRAFANA_ADMIN_PASSWORD`. Start n8n,
-   Postgres and Grafana: `docker compose up -d`. Create the n8n owner account in the browser.
-2. Copy `config.example.json` to `config.json` and fill it in.
+1. Put passwords in `.env` as `POSTGRES_PASSWORD` and `BOARD_DB_PASSWORD`. Start n8n and Postgres:
+   `docker compose up -d postgres n8n`. Create the n8n owner account in the browser.
+2. Copy `config.example.json` to `config.json` and fill it in. Then start the board, which needs that file:
+   `docker compose up -d --build board`.
 3. In n8n, create the credentials (**Overview → Credentials → Create credential**) with the names from
    `config.json → credentials`:
    - Azure DevOps: type **Basic Auth**. User: anything. Password: the Personal Access Token (the pipelines panel uses the same one).
@@ -289,7 +287,7 @@ Warning: the deploy replaces all nodes. Changes that you made in the n8n editor 
 
 | Problem | Cause |
 |---|---|
-| Grafana does not start, and `docker compose logs grafana-init` says `password authentication failed for user "morning_deck"` | `POSTGRES_PASSWORD` in `.env` is not the password of the database. Postgres takes the password only when it creates its data, and all checkouts share that data (the Docker volume `morning-deck_pg_data`). This happens after a setup in a second folder, which generated a new password. Use the `.env` of the first folder. If it is lost, set the password of the database to the one in `.env`: `set -a; . ./.env; set +a; docker compose exec postgres psql -U morning_deck -d morning_deck -c "ALTER USER morning_deck PASSWORD '$POSTGRES_PASSWORD'"`. Then put the same password in the Postgres credential in n8n. |
+| The board does not start, and `docker compose logs db-init` says `password authentication failed for user "morning_deck"` | `POSTGRES_PASSWORD` in `.env` is not the password of the database. Postgres takes the password only when it creates its data, and all checkouts share that data (the Docker volume `morning-deck_pg_data`). This happens after a setup in a second folder, which generated a new password. Use the `.env` of the first folder. If it is lost, set the password of the database to the one in `.env`: `set -a; . ./.env; set +a; docker compose exec postgres psql -U morning_deck -d morning_deck -c "ALTER USER morning_deck PASSWORD '$POSTGRES_PASSWORD'"`. Then put the same password in the Postgres credential in n8n. |
 | The deploy fails with HTTP 409 "There is a conflict with one of the webhooks" | Another published workflow in n8n uses the same webhook address (`n8n.webhookPath`). This happens when `N8N_WORKFLOW_ID` in `.env` is empty or wrong, so the deploy created a second workflow. On the setup page, select **Use this workflow** for the published one, and delete the other in n8n. |
 | The refresh webhook returns 404 "webhook is not registered" | The workflow is not published. |
 | **Send a test message** says "Select Save and deploy, then send again" | The workflow in n8n does not have the message nodes yet: the message was off at the last deploy. |
@@ -297,9 +295,9 @@ Warning: the deploy replaces all nodes. Changes that you made in the n8n editor 
 | No message, and the run of the Teams workflow (make.powerautomate.com → My flows → run history) says "Call made for a thread which is not a ChatThread" | The workflow was made in a meeting chat or in the chat with yourself. Teams cannot post there. Make the workflow in a normal group chat. Or edit the flow: in the action **Post card in a chat or channel**, set **Post in** to **Chat with Flow bot** and **Recipient** to yourself; then the message comes to you only. |
 | The brief shows "No fresh data" | The last run had an error. The item shows the source and the message. Usually a credential is wrong or has too few rights. |
 | The PR card shows "404" or "203" for a repo | Wrong Azure DevOps token, or the token has no access to that repo. |
-| Grafana or the refresh has no data, and the Postgres nodes show errors | The `postgres` credential is wrong, or the container does not run. Run `docker compose ps`, and check the credential in n8n. |
+| The board or the refresh has no data, and the Postgres nodes show errors | The `postgres` credential is wrong, or the container does not run. Run `docker compose ps`, and check the credential in n8n. |
 | `docker compose up` says `POSTGRES_PASSWORD` is not set | Put a password in `.env`, or run `npm run setup`. |
-| `grafana-init` says to set `GRAFANA_DB_PASSWORD` | Put the Grafana passwords in `.env`, or run `npm run setup`. |
+| `db-init` says to set `BOARD_DB_PASSWORD` | Put the password in `.env`, or run `npm run setup`. |
 | Crashlytics says it needs a quota project | The service account does not have **Service Usage Consumer**. |
 | The Google Play test call shows HTTP 403, or the card shows "Forbidden" | The service account is not invited for this app yet, or the invite has not spread (it can take hours). If it still fails more than a day later, the view-only permission is probably not enough: give it **Release apps to testing tracks** in Play Console (write rights on the testing tracks; keep the key only in n8n). Also check that the credential has the `androidpublisher` scope, not the Crashlytics one. |
 | The Google Play test call shows HTTP 404, or the card shows that the package was not found | The package name is wrong, or the app is in another developer account than the invite. |
@@ -308,10 +306,8 @@ Warning: the deploy replaces all nodes. Changes that you made in the n8n editor 
 | The wizard says Docker has no permission (Linux) | Run `sudo usermod -aG docker $USER`, sign out and sign in again. |
 | The wizard says n8n did not start in 3 minutes | Read the log lines that it shows, or run `docker compose logs n8n`. |
 | `npm run setup` says n8n does not accept the key | The key was deleted or has expired. Create a new one in **Settings → n8n API**. |
-| The setup page says "Cannot save provisioned dashboard", or to restart Grafana | Grafana runs since before an update and still has the dashboard that it loaded from a file. Run `npm run setup` (it restarts Grafana), or `docker compose restart grafana`. |
-| Grafana shows the dashboard, but **Edit** does not save, or the layout is the default again | The setup service did not put the dashboard into Grafana. The row **Layout** of the setup page shows the cause, and so does `docker compose logs setup`. Usually the password of `admin` was changed in Grafana: put the new one in `.env` as `GRAFANA_ADMIN_PASSWORD` and run `npm run setup`. |
 | The **⚙ Setup** button opens a page that does not load | The setup service does not run. Run `npm run setup`, or `docker compose up -d setup`. If the port 5680 is in use, set `SETUP_PORT` in `.env`. |
 | The setup page cannot save (`EACCES`) on Linux | The files belong to another user than the service. Set `SETUP_UID` and `SETUP_GID` in `.env` to the output of `id -u` and `id -g`, and run `npm run setup`. |
-| Grafana does not start | `grafana-init` failed. Run `docker compose logs grafana-init`. |
-| Grafana cards show "No data" after a change of `db/grafana.sql` | The views are old. Run `docker compose run --rm grafana-init`. |
-| A Grafana build button shows *Failed* | n8n does not run at `action_url`, or the workflow is not published. See `ACTION_URL` in `scripts/grafana.mjs`. |
+| The board does not start | `db-init` failed. Run `docker compose logs db-init`. |
+| The cards show "No data" after a change of `db/board.sql` | The views are old. Run `docker compose run --rm db-init`. |
+| A build button shows *Failed* | n8n does not run at `action_url`, or the workflow is not published. See `ACTION_URL` in `scripts/cards.mjs`. |

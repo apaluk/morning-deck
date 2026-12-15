@@ -1,7 +1,7 @@
 // Pipelines panel: one item per Azure DevOps organization and project.
 // Values come from config.json → pipelines (injected by scripts/build.mjs).
 //   definitions = the pipelines to show: { label, org, project, definitionId }
-// The runs of one project are fetched with one request. `minTime` is 90 days ago, the longest range of Grafana.
+// The runs of one project are fetched with one request. `minTime` is 90 days ago, the longest range of the board.
 const CONFIG = __CONFIG__;
 const DAY = 86400000;
 const minTime = new Date(Date.now() - 90 * DAY).toISOString();

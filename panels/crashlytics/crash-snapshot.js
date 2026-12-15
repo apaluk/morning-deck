@@ -46,7 +46,7 @@ const pointsOf = (h) => {
 };
 const historyOf = (h) => ({ hour: pointsOf(h?.hour), day: pointsOf(h?.day) });
 
-// Totals for the card numbers of each range of the Grafana range chooser. 24 h and 30 d have their own requests (keys
+// Totals for the card numbers of each range of the range chooser. 24 h and 30 d have their own requests (keys
 // below → [scope, range, error type]); 7 d and 90 d are the summary entries of the hourly and daily history.
 const TOTALS = {
   total24h: ['all', '24h', 'fatal'], total30d: ['all', '30d', 'fatal'], total24hAnr: ['all', '24h', 'anr'], total30dAnr: ['all', '30d', 'anr'],
@@ -146,7 +146,7 @@ const latestOf = (a) => {
     crashFreeSessions: round(num(v.m.crashFreeSessionsPercentage)),
     anrUsers,
     anrRate: anrUsers === null || !users ? null : round((anrUsers / users) * 100),
-    // young: fewer than 7 daily points, so the Grafana graphs of a long range use the hourly points of this release
+    // young: fewer than 7 daily points, so the graphs of a long range use the hourly points of this release
     history: { ...release, young: release.day.length < 7 },
     totals: totalsOf(a.tot.release, a.anrTracked),
   };

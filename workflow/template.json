@@ -2143,7 +2143,7 @@
         "Play snapshot",
         "Store Play"
       ],
-      "description": "Google Play release tracks per app (opens a read-only edit, reads the tracks, deletes the edit); saved in Postgres for the Grafana card"
+      "description": "Google Play release tracks per app (opens a read-only edit, reads the tracks, deletes the edit); saved in Postgres for the board card"
     },
     {
       "id": "a6f1e5b7-8c9c-4d3f-8b6a-2e7d1c3f9a06",

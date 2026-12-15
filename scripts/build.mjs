@@ -8,13 +8,13 @@
 // - Code sources use `__CONFIG__`, replaced with the config (without credentials). SQL files use `__SCHEMA__`,
 //   replaced with db/schema.sql.
 // - Credentials are written as "@credential:<key>" and resolved from config.credentials (a name, or { name, id }).
-// - Only the panels in config.page.panels are kept. Grafana (grafana/) shows the data that they save in Postgres.
+// - Only the panels in config.page.panels are kept. The board shows the data that they save in Postgres.
 // - The morning message (the nodes MESSAGE_NODES) is kept only when config.message.enabled. "@sql:brief" is the brief
 //   query of the dashboard, and %%message.cron%% comes from message.time (Monday to Friday).
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { messageSql } from './grafana.mjs';
+import { messageSql } from './cards.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const arg = (name, fallback) => {

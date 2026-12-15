@@ -1,11 +1,10 @@
 // The setup page: a small server on this computer (127.0.0.1 only) and one HTML page (scripts/setup-ui.html).
 // It runs in two ways:
 // - Always on: the service `setup` of docker-compose.yml runs `node scripts/setup-ui.mjs --serve` at a fixed address
-//   (SETUP_PORT, default 5680). The Setup button of the Grafana dashboard opens it. It has no token (see handler).
+//   (SETUP_PORT, default 5680). The Setup button of the board opens it. It has no token (see handler).
 // - For one run: `npm run setup` without Docker starts it on a free port, with a token in the link (startSetupUi).
 //
-// The page turns panels on and off, sets their settings and deploys the workflow. It also puts the dashboard into
-// Grafana and keeps the layout of the user (scripts/grafana-sync.mjs).
+// The page turns panels on and off, sets their settings and deploys the workflow.
 // - The fields of a panel are in panels/<name>/panel.json → setup. Optional functions in panels/<name>/setup.mjs:
 //   credentialData(input, values), lookup({ values, input, http }) and normalize(config).
 // - Tokens and keys go from the form to this server and straight into an n8n credential. They are not saved in a
@@ -20,9 +19,7 @@ import { buildWorkflow, messageCron, MANUAL, MESSAGE_NODES, PANELS } from './bui
 import { ROOT, ENV_FILE, n8nApi, readDotEnv, writeDotEnv, listCredentials, createCredential, deployWorkflow } from './n8n.mjs';
 import { basicGet } from './http.mjs';
 import { openUrl } from './preflight.mjs';
-import { DASHBOARD_FILE, LIVE_FILE, writeLiveDashboard } from './grafana.mjs';
-import { boardFile, grafanaApi, syncDashboard } from './grafana-sync.mjs';
-import { watchFile } from 'node:fs';
+import { boardUrl } from './board.mjs';
 import { fileURLToPath } from 'node:url';
 
 const getPath = (o, path) => path.split('.').reduce((v, k) => (v == null ? undefined : v[k]), o);
@@ -68,11 +65,8 @@ export function createSetupApp({
   httpGet = basicGet,
   panels = PANELS,
   wait = 1000, // between two tries of the first refresh
-  dashboardFile, // the source of the Grafana dashboard; default: the live board, else all panels (boardFile)
   mode = 'token', // 'open': the always-on page, without a token
   loadHooks = (name) => import(pathToFileURL(join(ROOT, 'panels', name, 'setup.mjs')).href),
-  // the Grafana board follows the panels that are on (only for the real config.json, not in tests)
-  writeBoard = configFile === join(ROOT, 'config.json') ? writeLiveDashboard : () => {},
 } = {}) {
   const token = randomBytes(24).toString('hex');
   const example = JSON.parse(readFileSync(exampleFile, 'utf8'));
@@ -81,14 +75,13 @@ export function createSetupApp({
   const settings = () => {
     const e = { ...readDotEnv(envFile), ...env };
     const url = (e.N8N_URL || 'http://localhost:5678').replace(/\/$/, '');
-    const dashboard = `http://localhost:${e.GRAFANA_PORT || '3000'}`;
-    // url and dashboard are the addresses for the browser. In Docker, this server reaches n8n and Grafana at other
-    // addresses (N8N_INTERNAL_URL and GRAFANA_INTERNAL_URL, set in docker-compose.yml). An n8n that is not on this
-    // computer has the same address from everywhere.
+    const dashboard = boardUrl(e);
+    // url and dashboard are the addresses for the browser. In Docker, this server reaches n8n at another address
+    // (N8N_INTERNAL_URL, set in docker-compose.yml). An n8n that is not on this computer has the same address from everywhere.
     const local = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(url);
     return {
       url, inner: ((local && e.N8N_INTERNAL_URL) || url).replace(/\/$/, ''), apiKey: e.N8N_API_KEY || '', workflowId: e.N8N_WORKFLOW_ID || '',
-      dashboard, grafanaInner: (e.GRAFANA_INTERNAL_URL || dashboard).replace(/\/$/, ''), grafanaPassword: e.GRAFANA_ADMIN_PASSWORD || '',
+      dashboard,
       setupUrl: `http://localhost:${e.SETUP_PORT || '5680'}`,
     };
   };
@@ -100,7 +93,6 @@ export function createSetupApp({
     if (!backedUp && existsSync(configFile)) copyFileSync(configFile, configFile + '.bak');
     backedUp = true;
     writeFileSync(configFile, JSON.stringify(config, null, 2) + '\n');
-    writeBoard(config);
   }
   const enabledOf = (config) => (config?.page?.panels ?? (config ? Object.keys(panels) : [])).filter((p) => panels[p]);
   const fail = (status, message) => Object.assign(new Error(message), { status });
@@ -158,13 +150,10 @@ export function createSetupApp({
     const names = [...enabled, ...Object.keys(panels).filter((p) => !enabled.includes(p))];
     return {
       mode,
-      sync: await syncGrafana(),
       message: messageState(config, all),
       // how often n8n fetches the data: a cron expression, or 'manual'
       schedule: (config ?? example).n8n.schedule,
       n8n: { url: s.url, ok: n8nOk, keyOk: !!all, workflow, others, dashboard: s.dashboard },
-      // the Grafana login: the password itself comes only on a click (POST /api/grafana-password)
-      grafana: { url: s.dashboard, user: 'admin', hasPassword: !!s.grafanaPassword },
       database: !!config?.credentials?.postgres,
       // which settings file this run uses, and which panels have settings in it
       config: { file: configFile, exists: !!config, panels: Object.keys(panels).filter((p) => config?.[p]).map((p) => panels[p].title) },
@@ -356,36 +345,6 @@ export function createSetupApp({
     return { ok: true, dashboard: s.dashboard, workflow: `${s.url}/workflow/${id}`, name: wf.name, panels: enabledOf(config), note };
   }
 
-  /**
-   * Puts the dashboard into Grafana when the generated JSON changed, with the layout of the user (syncDashboard).
-   * Returns { ok, error, saved }.
-   */
-  async function syncGrafana() {
-    const s = settings();
-    if (!s.grafanaPassword) return { ok: false, error: 'GRAFANA_ADMIN_PASSWORD is not in .env. Run `npm run setup:cli` in the terminal to set up Grafana.' };
-    try {
-      const api = grafanaApi({ url: s.grafanaInner, password: s.grafanaPassword, fetchImpl });
-      const { saved } = await syncDashboard({ api, file: dashboardFile ?? boardFile(), variables: { setup_url: s.setupUrl } });
-      return { ok: true, saved };
-    } catch (e) {
-      const error = e.status === 401
-        ? 'Grafana does not accept the password of .env (GRAFANA_ADMIN_PASSWORD). If you changed the password of admin in Grafana, put the new one in .env.'
-        : e.status === 0 ? `Grafana does not answer at ${s.dashboard}. Start it with \`docker compose up -d\`.`
-          // Grafana started before this update: it still has the dashboard that it loaded from the file
-          : /provisioned/i.test(e.message) ? 'Grafana still has the dashboard of an earlier version of Morning Deck, and does not let it be saved. Restart Grafana one time: run `docker compose restart grafana` in the Morning Deck folder. Then load this page again.'
-            : e.message;
-      // restart: `npm run setup` restarts Grafana for the user (scripts/setup.mjs)
-      return { ok: false, error, restart: /provisioned/i.test(e.message) };
-    }
-  }
-
-  /** The Grafana password of .env, for the Copy and Show buttons. It is the password of the first start of Grafana. */
-  function grafanaPassword() {
-    const { grafanaPassword: password } = settings();
-    if (!password) throw fail(404, 'GRAFANA_ADMIN_PASSWORD is not in .env. Run `npm run setup:cli` in the terminal.');
-    return { user: 'admin', password };
-  }
-
   // ---- The morning message to Microsoft Teams (workflow/message.js) ----
   const DATE = /^\d{4}-\d{2}-\d{2}$/;
   /** What the page shows: never the webhook address, only if there is one. */
@@ -470,7 +429,6 @@ export function createSetupApp({
     'POST /api/panels': savePanels,
     'POST /api/panel': savePanel,
     'POST /api/lookup': lookup,
-    'POST /api/grafana-password': grafanaPassword,
     'POST /api/deploy': deploy,
     'POST /api/message': saveMessage,
     'POST /api/schedule': saveSchedule,
@@ -495,8 +453,8 @@ export function createSetupApp({
           if (!open && url.searchParams.get('token') !== token) return send(403, 'Open the link that `npm run setup` printed.', 'text/plain');
           return send(200, readFileSync(join(ROOT, 'scripts', 'setup-ui.html'), 'utf8'), 'text/html');
         }
-        // ping: for `npm run setup`. It tells if the dashboard is in Grafana, and nothing else.
-        if (open && url.pathname === '/api/ping') { const sync = await syncGrafana(); return send(200, { ok: true, dashboard: sync.ok, restart: !!sync.restart }); }
+        // ping: for `npm run setup`. It tells that this server runs, and nothing else.
+        if (open && url.pathname === '/api/ping') return send(200, { ok: true });
         // With a token: only the page that has the token of this run. Always on: there is no secret to give to the
         // page, so the header only has to be there. A browser sends such a header to another origin only after
         // that origin allows it, and this server never does. The Origin of a request must be this server.
@@ -517,7 +475,7 @@ export function createSetupApp({
     };
   }
 
-  return { token, routes, handler, syncGrafana };
+  return { token, routes, handler };
 }
 
 /** Starts the setup page and opens it in the browser. Resolves when the user closes it (the Close button or Ctrl+C). */
@@ -540,27 +498,12 @@ export function startSetupUi({ open = openUrl, log = console.log } = {}) {
 /**
  * The always-on setup page: `node scripts/setup-ui.mjs --serve` (the service `setup` of docker-compose.yml).
  * It listens on SETUP_PORT. In a container it must listen on all addresses; docker-compose.yml publishes the port on
- * 127.0.0.1 only. It also keeps the Grafana dashboard up to date: at the start, and when the dashboard file changes.
+ * 127.0.0.1 only.
  */
 export function serveSetupUi({ port = Number(process.env.SETUP_PORT || 5680), host = process.env.SETUP_HOST || '127.0.0.1', log = console.log } = {}) {
   const app = createSetupApp({ mode: 'open' });
   const server = http.createServer(app.handler());
   server.listen(port, host, () => log(`The setup page: http://localhost:${port}`));
-  let last = '';
-  // One sync at a time: `npm run grafana` writes both board files, and two saves at once clash in Grafana
-  let queue = Promise.resolve(true);
-  const sync = () => (queue = queue.then(syncOnce, syncOnce));
-  const syncOnce = async () => {
-    const res = await app.syncGrafana().catch((e) => ({ ok: false, error: e.message }));
-    const line = res.ok ? (res.saved ? 'The Grafana dashboard is updated.' : '') : `The Grafana dashboard is not updated: ${res.error}`;
-    if (line && line !== last) log(line);
-    last = line;
-    return res.ok;
-  };
-  // Grafana starts after this server: try until it answers
-  const first = async () => { if (!(await sync())) setTimeout(first, 5000).unref(); };
-  first();
-  for (const f of [DASHBOARD_FILE, LIVE_FILE]) watchFile(f, { interval: 5000 }, () => sync());
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => process.exit(0));
   return server;
 }

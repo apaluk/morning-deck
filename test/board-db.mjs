@@ -1,0 +1,66 @@
+// A throwaway Postgres container with the schema, the views, the role board_ro and the demo data (test/fixtures), for the
+// tests of the board. Needs Docker: `available` tells. The port of the container is published on 127.0.0.1 only.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { buildWorkflow } from '../scripts/build.mjs';
+import { ROOT, exampleConfig } from './harness.mjs';
+
+const HOUR = 3600000;
+const DAY = 86400000;
+const iso = (ms) => new Date(ms).toISOString();
+// Moves the history of a demo app in time so that its last hourly point is the current hour and its last daily point is today.
+function retime(app, clock) {
+  const hourEnd = Math.floor(clock / HOUR) * HOUR;
+  const dayEnd = Math.floor(clock / DAY) * DAY;
+  const shift = (points, end, step) => points.map((p, i) => ({ ...p, t: iso(end - (points.length - 1 - i) * step) }));
+  const { history, latest } = app;
+  return { ...app, history: { hour: shift(history.hour, hourEnd, HOUR), day: shift(history.day, dayEnd, DAY) }, latest: { ...latest, history: { ...latest.history, hour: shift(latest.history.hour, hourEnd, HOUR), day: shift(latest.history.day, dayEnd, DAY) } } };
+}
+
+const docker = (args, input) => spawnSync('docker', args, { encoding: 'utf8', input, timeout: 120000 });
+export const available = docker(['info']).status === 0;
+export const RO_PASSWORD = 'ro-test';
+
+/** Starts the container and loads the demo data. Returns { port, psql(user, text), query(text), stop() }, or null (and why) if it cannot start. */
+export async function startDemoDb() {
+  const name = `morning-deck-board-test-${randomBytes(4).toString('hex')}`;
+  const run = docker(['run', '-d', '--name', name, '-p', '127.0.0.1::5432', '-e', 'POSTGRES_PASSWORD=test', '-e', 'POSTGRES_USER=morning_deck', '-e', 'POSTGRES_DB=morning_deck', 'postgres:16-alpine']);
+  if (run.status !== 0) return { why: `cannot start postgres:16-alpine: ${run.stderr.trim()}` };
+  const stop = () => docker(['rm', '-f', '-v', name]);
+  const psql = (user, text, vars = []) => docker(['exec', '-i', '-e', `PGPASSWORD=${RO_PASSWORD}`, name, 'psql', '-h', '127.0.0.1', '-U', user, '-d', 'morning_deck', '-v', 'ON_ERROR_STOP=1', ...vars, '-q', '-t', '-A', '-F', '|'], text);
+  const sql = (text, user = 'morning_deck', vars) => {
+    const r = psql(user, text, vars);
+    if (r.status !== 0) throw new Error(r.stderr);
+    return r.stdout.trim();
+  };
+  let ready = 0;
+  for (let i = 0; i < 60 && ready < 2; i++) {
+    ready = psql('morning_deck', 'select 1').status === 0 ? ready + 1 : 0;
+    if (ready < 2) await new Promise((r) => setTimeout(r, 1000));
+  }
+  if (ready < 2) { stop(); return { why: 'postgres did not start' }; }
+  const init = readFileSync(join(ROOT, 'db', 'schema.sql'), 'utf8') + '\n' + readFileSync(join(ROOT, 'db', 'board.sql'), 'utf8');
+  sql(init, 'morning_deck', ['-v', `board_password=${RO_PASSWORD}`]);
+
+  const demo = JSON.parse(readFileSync(join(ROOT, 'test', 'fixtures', 'demo-data.json'), 'utf8'));
+  const store = Object.fromEntries(buildWorkflow(exampleConfig).nodes.filter((n) => n.type === 'n8n-nodes-base.postgres').map((n) => [n.name, n.parameters.query]));
+  const withData = (query, data) => query.replaceAll('$1', `'${JSON.stringify(data).replaceAll("'", "''")}'`);
+  const now = new Date().toISOString();
+  const { crash, incidents, honeycomb, sprint, play, pipelines, ...prs } = demo;
+  sql(withData(store['Store PRs'], { ...prs, generatedAt: now }));
+  sql(withData(store['Store incidents'], { ...incidents, generatedAt: now }));
+  sql(withData(store['Store honeycomb'], { ...honeycomb, generatedAt: now }));
+  sql(withData(store['Store sprint'], { ...sprint, generatedAt: now }));
+  // the demo runs are from the past: move them so that the newest run finished 2 hours ago
+  const shift = Date.now() - Date.parse('2026-11-22T10:00:00Z');
+  const move = (t) => (t ? iso(Date.parse(t) + shift) : t);
+  sql(withData(store['Store pipelines'], { ...pipelines, generatedAt: now, runs: pipelines.runs.map((r) => ({ ...r, startedAt: move(r.startedAt), finishedAt: move(r.finishedAt) })) }));
+  sql(withData(store['Store Crashlytics'], { ...crash, generatedAt: now, apps: crash.apps.map((a) => retime(a, Date.now())) }));
+  sql(withData(store['Store Play'], { ...play, generatedAt: now }));
+
+  const mapped = docker(['port', name, '5432/tcp']).stdout.trim().split('\n')[0];
+  const port = Number(mapped.slice(mapped.lastIndexOf(':') + 1));
+  return { port, psql, sql, stop };
+}

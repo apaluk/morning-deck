@@ -3,7 +3,7 @@
 A panel lives in `panels/<name>/` and has three parts:
 
 - n8n nodes that fetch the data and save it in Postgres,
-- a Grafana view and card that show it,
+- a view and a card on the board that show it,
 - setup questions for `npm run setup`.
 
 ## 1. Describe the panel: panel.json
@@ -47,19 +47,17 @@ A panel lives in `panels/<name>/` and has three parts:
 
 Tip: build the nodes in the n8n editor first, then copy them into the template.
 
-## 3. Show the data (Grafana)
+## 3. Show the data (the board)
 
-1. Add a view `grafana_<name>` to `db/grafana.sql` that turns your `jsonb` into columns. Add it to the `DROP VIEW` and
+1. Add a view `board_<name>` to `db/board.sql` that turns your `jsonb` into columns. Add it to the `DROP VIEW` and
    `GRANT SELECT` lines.
-2. Add a card in `scripts/grafana.mjs` (templates in `grafana/cards`): `card('<key>', [x, y, w, h], …)`. Then
-   run `npm run grafana`.
+2. Add a card in `scripts/cards.mjs` (templates in `board/cards`): `card('<key>', [x, y, w, h], …)`.
    - The key is the name under which the place of the card is saved for each user. Give a new card its own key, and
      do not change it later.
    - A user who has an own layout gets a new card under the other cards.
    - If the card has an expanded view, put the "← Back to the board" link (`viewUrl __PANEL__ false`) at the top
      left, before the content.
-3. Run `docker compose run --rm grafana-init` to update the views of a running Grafana. The setup service puts the
-   new dashboard into Grafana when the JSON changes.
+3. Run `docker compose up -d --build db-init board` to update the views and the cards of the running board.
 
 ## 4. Setup: panel.json and setup.mjs
 
@@ -147,6 +145,6 @@ export default async function setup(ctx, { previous, defaults, credentials }) {
 
 - Add a test in `test/<name>.test.mjs`. `runAll` and `runEach` in `test/harness.mjs` run a Code node with fake n8n
   inputs.
-- Add demo data to `test/fixtures/demo-data.json`. The Grafana test runs the queries against it.
-- Run `npm test`. It also checks the queries and runs the Grafana queries against the demo data. Then run
+- Add demo data to `test/fixtures/demo-data.json`. The card test runs the queries against it.
+- Run `npm test`. It also checks the queries and runs the card queries against the demo data. Then run
   `npm run setup` (to add the panel and its credential) or `npm run deploy`.

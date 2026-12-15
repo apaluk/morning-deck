@@ -82,14 +82,6 @@ test('state: enabled panels first, in the page order; problems for a panel witho
   assert.deepEqual(s.panels.map((p) => p.enabled), [true, true, false, false, false, false, false]);
   assert.equal(s.n8n.ok && s.n8n.keyOk && s.database, true);
   assert.equal(s.n8n.workflow, null);
-  // the Grafana login: the state says only that there is a password; the password comes from its own request
-  assert.deepEqual(s.grafana, { url: 'http://localhost:3000', user: 'admin', hasPassword: false });
-  assert.throws(() => call('POST /api/grafana-password'), /GRAFANA_ADMIN_PASSWORD is not in \.env/);
-  const withPassword = setup({ config: base, extraEnv: 'GRAFANA_PORT=3100\nGRAFANA_ADMIN_PASSWORD=g-secret\n' });
-  const s2 = await withPassword.call('GET /api/state');
-  assert.deepEqual(s2.grafana, { url: 'http://localhost:3100', user: 'admin', hasPassword: true });
-  assert.ok(!JSON.stringify(s2).includes('g-secret'));
-  assert.deepEqual(withPassword.call('POST /api/grafana-password'), { user: 'admin', password: 'g-secret' });
   const hc = s.panels.find((p) => p.name === 'honeycomb');
   assert.equal(hc.problems[0], 'No n8n credential yet.');
   assert.equal(hc.values.mcpUrl, 'https://mcp.eu1.honeycomb.io/mcp', 'the default of the field');
@@ -237,7 +229,7 @@ test('the always-on page: no token, but only this computer, only with the header
   try {
     assert.equal((await get('/')).status, 200, 'the page opens without a token');
     assert.equal((await get('/', { Host: 'evil.example' })).status, 403, 'another host name');
-    assert.deepEqual(JSON.parse((await get('/api/ping')).body), { ok: true, dashboard: false, restart: false }, 'ping tells only if the dashboard is in Grafana');
+    assert.deepEqual(JSON.parse((await get('/api/ping')).body), { ok: true }, 'ping tells only that the page runs');
     assert.equal((await get('/api/state')).status, 403, 'a plain request of another web page has no header');
     assert.equal((await get('/api/state', { 'X-Setup-Token': 'open', Origin: 'http://evil.example' })).status, 403);
     assert.equal((await get('/api/state', { 'X-Setup-Token': 'open', Host: 'evil.example' })).status, 403);
@@ -251,71 +243,23 @@ test('the always-on page: no token, but only this computer, only with the header
   }
 });
 
-test('in Docker: n8n and Grafana are called at their inner addresses, and the links are for the browser', async () => {
+test('in Docker: n8n is called at its inner address, and the links are for the browser', async () => {
   const seen = [];
   const n8n = fakeN8n();
   const { call } = setup({
-    config: base, n8n, extraEnv: 'N8N_URL=http://localhost:5679\nGRAFANA_PORT=3100\nGRAFANA_ADMIN_PASSWORD=g-secret\nSETUP_PORT=5700\n',
-    env: { N8N_INTERNAL_URL: 'http://n8n:5678', GRAFANA_INTERNAL_URL: 'http://grafana:3000' },
-    fetchImpl: async (url, init) => { seen.push(`${init?.method ?? 'GET'} ${url}`); return { ok: false, status: 404, text: async () => '{"message":"Dashboard not found"}' }; },
+    config: base, n8n, extraEnv: 'N8N_URL=http://localhost:5679\nBOARD_PORT=3100\nSETUP_PORT=5700\n',
+    env: { N8N_INTERNAL_URL: 'http://n8n:5678' },
+    fetchImpl: async (url, init) => { seen.push(`${init?.method ?? 'GET'} ${url}`); return { ok: false, status: 404, text: async () => '{}' }; },
   });
   const s = await call('GET /api/state');
   assert.equal(s.n8n.url, 'http://localhost:5679');
-  assert.equal(s.grafana.url, 'http://localhost:3100');
+  assert.equal(s.n8n.dashboard, 'http://localhost:3100', 'the dashboard link is the board, at BOARD_PORT');
   assert.ok(seen.includes('GET http://n8n:5678/healthz'));
-  assert.ok(seen.includes('GET http://grafana:3000/api/dashboards/uid/morning-deck'));
   assert.ok(seen.every((u) => !u.includes('localhost')), 'nothing is called at localhost from the container');
   // an n8n on another computer has one address
   const far = setup({ config: base, extraEnv: 'N8N_URL=https://n8n.example.com\n', env: { N8N_INTERNAL_URL: 'http://n8n:5678' }, fetchImpl: async (url) => { seen.push(String(url)); return { ok: true, status: 200 }; } });
   await far.call('GET /api/state');
   assert.ok(seen.includes('https://n8n.example.com/healthz'));
-});
-
-// A fake Grafana: it keeps one dashboard
-function fakeGrafana({ password = 'g-secret' } = {}) {
-  const g = { dashboard: null, calls: [] };
-  g.fetchImpl = async (url, init = {}) => {
-    const path = String(url).replace(/^https?:\/\/[^/]+/, '');
-    if (!path.startsWith('/api/dashboards') && !path.startsWith('/api/org')) return { ok: true, status: 200 };
-    g.calls.push(`${init.method} ${path}`);
-    const answer = (status, body) => ({ ok: status < 400, status, text: async () => JSON.stringify(body) });
-    if (init.headers.Authorization !== 'Basic ' + Buffer.from(`admin:${password}`).toString('base64')) return answer(401, { message: 'Invalid username or password' });
-    if (init.method === 'GET') return g.dashboard ? answer(200, { dashboard: g.dashboard }) : answer(404, { message: 'Dashboard not found' });
-    if (init.method === 'POST') { g.dashboard = { ...JSON.parse(init.body).dashboard, id: 1, version: (g.dashboard?.version ?? 0) + 1 }; return answer(200, {}); }
-    return answer(200, {});
-  };
-  return g;
-}
-
-test('the dashboard: the state puts it into Grafana, and saves again only after a change', async () => {
-  const g = fakeGrafana();
-  const { call } = setup({ config: base, extraEnv: 'GRAFANA_ADMIN_PASSWORD=g-secret\nSETUP_PORT=5700\n', fetchImpl: g.fetchImpl });
-  assert.deepEqual((await call('GET /api/state')).sync, { ok: true, saved: true });
-  assert.equal(g.dashboard.version, 1);
-  assert.equal(g.dashboard.editable, true);
-  assert.equal(g.dashboard.templating.list.find((v) => v.name === 'setup_url').query, 'http://localhost:5700', 'the Setup button opens this setup page');
-  assert.ok(!JSON.stringify(g.dashboard).includes('"mdk"'));
-  // the user removes a card in Grafana
-  g.dashboard = { ...g.dashboard, panels: g.dashboard.panels.filter((p) => p.title !== 'Sprint'), version: 2 };
-  assert.deepEqual((await call('GET /api/state')).sync, { ok: true, saved: false });
-  assert.equal(g.dashboard.version, 2, 'no change of the source: no save over the user');
-});
-
-test('the dashboard: without Grafana the page still works and says why', async () => {
-  const none = await setup({ config: base }).call('GET /api/state');
-  assert.equal(none.sync.ok, false);
-  assert.match(none.sync.error, /GRAFANA_ADMIN_PASSWORD is not in \.env/);
-  const wrong = setup({ config: base, extraEnv: 'GRAFANA_ADMIN_PASSWORD=old\n', fetchImpl: fakeGrafana().fetchImpl });
-  assert.match((await wrong.call('GET /api/state')).sync.error, /does not accept the password of \.env/);
-  const down = setup({ config: base, extraEnv: 'GRAFANA_ADMIN_PASSWORD=x\n', fetchImpl: async () => { throw new Error('connect ECONNREFUSED'); } });
-  assert.match((await down.call('GET /api/state')).sync.error, /Grafana does not answer at http:\/\/localhost:3000/);
-  // Grafana runs since before the update: it still has the dashboard from the file, which nobody can save
-  const old = setup({ config: base, extraEnv: 'GRAFANA_ADMIN_PASSWORD=x\n', fetchImpl: async (url, init) => (init?.method === 'POST'
-    ? { ok: false, status: 400, text: async () => '{"message":"Cannot save provisioned dashboard"}' }
-    : { ok: false, status: 404, text: async () => '{}' }) });
-  const sync = (await old.call('GET /api/state')).sync;
-  assert.match(sync.error, /Restart Grafana one time: run `docker compose restart grafana`/);
-  assert.equal(sync.restart, true);
 });
 
 test('the morning message: the signature of the webhook address goes only to n8n', async () => {
@@ -454,4 +398,13 @@ test('import adds only what config.json does not have', async () => {
   assert.deepEqual(read().credentials.jira, { name: 'J', id: 'j1' });
   assert.deepEqual(read().incidents, exampleConfig.incidents);
   assert.deepEqual(read().page.panels, [], 'the page of config.json stays');
+});
+
+test('the dashboard link is the board: port 3000 by default, BOARD_PORT in .env changes it; the page shows it', async () => {
+  const s = await setup({ config: base }).call('GET /api/state');
+  assert.equal(s.n8n.dashboard, 'http://localhost:3000');
+  const other = await setup({ config: base, extraEnv: 'BOARD_PORT=3100\n' }).call('GET /api/state');
+  assert.equal(other.n8n.dashboard, 'http://localhost:3100');
+  const html = readFileSync(join(ROOT, 'scripts', 'setup-ui.html'), 'utf8');
+  assert.match(html, /row\('Your dashboard', true, h\('a', \{ href: n\.dashboard/, 'the page shows the board link');
 });
