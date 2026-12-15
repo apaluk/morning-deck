@@ -96,7 +96,7 @@ export function createSetupApp({
   }
   const enabledOf = (config) => (config?.page?.panels ?? (config ? Object.keys(panels) : [])).filter((p) => panels[p]);
   const fail = (status, message) => Object.assign(new Error(message), { status });
-  const panelOf = (name) => panels[name]?.setup ? panels[name] : (() => { throw fail(404, `Unknown panel "${name}".`); })();
+  const panelOf = (name) => panels[name]?.setup ? panels[name] : (() => { throw fail(404, `Unknown integration "${name}".`); })();
 
   /** The credential of a panel: its config key and n8n type, the one in config.json and the ones that exist in n8n. */
   function credentialState(panel, config, all) {
@@ -168,7 +168,7 @@ export function createSetupApp({
           values: panel.setup ? Object.fromEntries(panel.setup.fields.map((f) => [f.key, getPath(config?.[name], f.key) ?? f.default ?? null])) : {},
           placeholders: panel.setup ? Object.fromEntries(panel.setup.fields.map((f) => [f.key, getPath(example[name], f.key) ?? null])) : {},
           credential: cred && { key: cred.key, type: cred.type, current: cred.current?.id ?? null, existing: cred.existing.map(({ id, name: n }) => ({ id, name: n })) },
-          problems: panel.setup ? panelProblems(panel, name, config, all) : ['This panel has no setup fields. Use `npm run setup:cli`.'],
+          problems: panel.setup ? panelProblems(panel, name, config, all) : ['This integration has no setup fields. Use `npm run setup:cli`.'],
         };
       }),
     };
@@ -230,13 +230,13 @@ export function createSetupApp({
     const example = `Use an address like ${panel.setup.link?.placeholder}`;
     let found = null;
     try { found = hooks.fromLink?.(String(link ?? '').trim()) ?? null; } catch { throw fail(400, `This is not a web address. ${example}`); }
-    if (!found) throw fail(400, `This address has nothing for this panel. ${example}`);
+    if (!found) throw fail(400, `This address has nothing for this integration. ${example}`);
     return { message: found.message ?? '', values: found.values ?? {}, row: found.row ?? null };
   }
 
   /** Which panels are on, in the order of the page. A panel can be on only when its settings are complete. */
   async function savePanels({ panels: list }) {
-    if (!Array.isArray(list) || list.some((p) => !panels[p]) || new Set(list).size !== list.length) throw fail(400, 'Unknown panel in the list.');
+    if (!Array.isArray(list) || list.some((p) => !panels[p]) || new Set(list).size !== list.length) throw fail(400, 'Unknown integration in the list.');
     const config = startConfig();
     const all = await listCredentials(api()).catch(() => null);
     for (const name of list) {
@@ -289,7 +289,7 @@ export function createSetupApp({
   async function lookup({ panel: name, values = {}, input = {} }) {
     panelOf(name);
     const hooks = await loadHooks(name);
-    if (!hooks.lookup) throw fail(400, 'This panel has no lists to load.');
+    if (!hooks.lookup) throw fail(400, 'This integration has no lists to load.');
     try {
       const { message = '', options = {}, values: found = {} } = await hooks.lookup({ values, input, http: httpGet });
       return { message, options, values: found };
@@ -302,7 +302,7 @@ export function createSetupApp({
   async function deploy() {
     const s = settings();
     const config = readConfig();
-    if (!config) throw fail(400, 'There is no config.json yet. Save a panel first.');
+    if (!config) throw fail(400, 'There is no config.json yet. Save an integration first.');
     if (!config.credentials?.postgres) throw fail(400, 'The database is not set up. Run `npm run setup:cli` in the terminal.');
     const all = await listCredentials(api()).catch((e) => { throw fail(502, `n8n does not answer: ${e.message}`); });
     const open = enabledOf(config).flatMap((name) => (panels[name].setup ? panelProblems(panels[name], name, config, all).map((p) => `${panels[name].title}: ${p}`) : []));
@@ -329,7 +329,7 @@ export function createSetupApp({
     writeDotEnv({ N8N_WORKFLOW_ID: id }, envFile);
 
     const refresh = `${s.inner}/webhook/${path}/refresh`;
-    let note = 'The data was fetched. If a part failed, the brief of the dashboard says "No fresh data" with the cause.';
+    let note = 'The data was synced. If a part failed, the notification panel of the board says "No fresh data" with the cause.';
     try {
       // n8n registers the webhooks a moment after the publish. Until then, the refresh webhook answers 404.
       let res;

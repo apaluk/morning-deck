@@ -36,7 +36,7 @@ try {
   if (id !== env.workflowId) writeDotEnv({ N8N_WORKFLOW_ID: id });
   console.log(`Deployed "${wf.name}" (${wf.nodes.length} nodes) to ${env.url}/workflow/${id} and published it.`);
   // the board reads config.json itself: it shows only the panels that are on
-  console.log(`Dashboard: ${dashboard} (only the panels that are on)`);
+  console.log(`Board: ${dashboard} (only the integrations that are on)`);
 } catch (e) {
   fail(e.message);
 }

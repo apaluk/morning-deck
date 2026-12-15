@@ -68,7 +68,7 @@
           },
           {
             "key": "label",
-            "label": "Label on the dashboard",
+            "label": "Label on the board",
             "help": "A short name, for example Android."
           },
           {
@@ -79,7 +79,7 @@
             "help": "Pipelines → your pipeline: the number after definitionId= in the address."
           }
         ],
-        "help": "One row for each repo on the dashboard."
+        "help": "One row for each repo on the board."
       },
       {
         "key": "me",

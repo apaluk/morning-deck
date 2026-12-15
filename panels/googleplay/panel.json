@@ -15,7 +15,7 @@
     "Store Play"
   ],
   "setup": {
-    "intro": "The panel reads the release tracks and rollouts of your apps from the Google Play Android Developer API. It does not change anything.",
+    "intro": "The integration reads the release tracks and rollouts of your apps from the Google Play Android Developer API. It does not change anything.",
     "credential": {
       "key": "googlePlay",
       "defaultName": "Google Play viewer",
@@ -37,11 +37,11 @@
         "key": "apps",
         "label": "Apps",
         "type": "rows",
-        "help": "One row for each app on the dashboard.",
+        "help": "One row for each app on the board.",
         "columns": [
           {
             "key": "label",
-            "label": "Label on the dashboard",
+            "label": "Label on the board",
             "help": "A short name, for example Android PROD."
           },
           {
@@ -55,7 +55,7 @@
             "key": "console",
             "label": "Link to the app in Play Console",
             "required": false,
-            "help": "The address of the app in Play Console, for the link on the cards. The API does not return it. Empty: no link."
+            "help": "The address of the app in Play Console, for the link on the widgets. The API does not return it. Empty: no link."
           }
         ]
       },
@@ -64,7 +64,7 @@
         "label": "Days until a rollout is stalled",
         "type": "number",
         "default": 3,
-        "help": "Days a production rollout may stay at the same percent before the brief and the Release process strip call it stalled, for example 3."
+        "help": "Days a production rollout may stay at the same percent before the board calls it stalled, for example 3."
       }
     ],
     "link": {

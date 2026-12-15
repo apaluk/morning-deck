@@ -43,7 +43,7 @@
         "columns": [
           {
             "key": "label",
-            "label": "Label on the dashboard",
+            "label": "Label on the board",
             "help": "A short name, for example Android PROD."
           },
           {
@@ -66,11 +66,11 @@
             "help": "On for Android. iOS has no ANR rate."
           }
         ],
-        "help": "One row for each app on the dashboard."
+        "help": "One row for each app on the board."
       },
       {
         "key": "days",
-        "label": "Days for the rates on the card",
+        "label": "Days for the rates on the widget",
         "type": "number",
         "default": 7,
         "help": "The time of the rates in the alerts, for example 7."

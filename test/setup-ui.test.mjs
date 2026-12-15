@@ -116,7 +116,7 @@ test('save a panel: wrong values and a missing token field are refused, and noth
   const { call, n8n, read } = setup({ config: base });
   await assert.rejects(call('POST /api/panel', { panel: 'honeycomb', values: { ...HC, environment: '' } }), /Environment slug: an answer is necessary/);
   await assert.rejects(call('POST /api/panel', { panel: 'honeycomb', values: HC, credential: { mode: 'new', input: { keyId: 'x' } } }), /Key secret: an answer is necessary/);
-  await assert.rejects(call('POST /api/panel', { panel: 'nope', values: {} }), /Unknown panel/);
+  await assert.rejects(call('POST /api/panel', { panel: 'nope', values: {} }), /Unknown integration/);
   assert.equal(n8n.created.length, 0);
   assert.equal(read().honeycomb, undefined);
 });
@@ -337,7 +337,7 @@ test('a pasted link fills fields and rows; a link for another service is refused
   const hc = await call('POST /api/link', { panel: 'honeycomb', link: 'https://ui.honeycomb.io/team/environments/test/datasets/api/result/abc' });
   assert.deepEqual(hc.values, { mcpUrl: 'https://mcp.honeycomb.io/mcp', environment: 'test' });
   assert.deepEqual(hc.row, { key: 'queries', values: { dataset: 'api', window: '24h' } });
-  await assert.rejects(call('POST /api/link', { panel: 'honeycomb', link: 'https://example.com/x' }), /nothing for this panel. Use an address like https:\/\/ui\.eu1\.honeycomb\.io/);
+  await assert.rejects(call('POST /api/link', { panel: 'honeycomb', link: 'https://example.com/x' }), /nothing for this integration. Use an address like https:\/\/ui\.eu1\.honeycomb\.io/);
   await assert.rejects(call('POST /api/link', { panel: 'prs', link: 'not a link' }), /not a web address/);
   assert.equal(read().prs, undefined, 'a link saves nothing');
 });
@@ -406,5 +406,5 @@ test('the dashboard link is the board: port 3000 by default, BOARD_PORT in .env 
   const other = await setup({ config: base, extraEnv: 'BOARD_PORT=3100\n' }).call('GET /api/state');
   assert.equal(other.n8n.dashboard, 'http://localhost:3100');
   const html = readFileSync(join(ROOT, 'scripts', 'setup-ui.html'), 'utf8');
-  assert.match(html, /row\('Your dashboard', true, h\('a', \{ href: n\.dashboard/, 'the page shows the board link');
+  assert.match(html, /row\('Your board', true, h\('a', \{ href: n\.dashboard/, 'the page shows the board link');
 });

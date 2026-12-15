@@ -24,7 +24,7 @@ if (button) {
     if (button.classList.contains('busy')) return;
     button.classList.remove('fail');
     button.classList.add('busy');
-    button.textContent = '↻ Fetching new data…';
+    button.textContent = '↻ Syncing data…';
     try {
       const res = await fetch(url, { method: 'POST', body: new URLSearchParams({ from: 'board' }), signal: AbortSignal.timeout(180000) });
       if (!res.ok) throw new Error('HTTP ' + res.status);

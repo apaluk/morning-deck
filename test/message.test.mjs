@@ -31,7 +31,7 @@ test('the card: the count, the health and one block for each item, with a link w
   assert.deepEqual(blocks[0].selectAction, { type: 'Action.OpenUrl', url: 'https://jira.example/SD-1' });
   assert.equal(blocks[1].selectAction, undefined, 'an address that is not a web address is no link');
   assert.deepEqual([blocks[2].items.length, blocks[2].items[0].color], [1, 'Good'], 'an item without a second line');
-  assert.deepEqual(c.actions, [{ type: 'Action.OpenUrl', title: 'Open the dashboard', url: 'http://localhost:3000' }]);
+  assert.deepEqual(c.actions, [{ type: 'Action.OpenUrl', title: 'Open the board', url: 'http://localhost:3000' }]);
   assert.ok(!texts(out).includes('This is a test'));
 });
 
@@ -60,7 +60,7 @@ test('"Send a test message" always sends, also with an empty brief and on a day 
 });
 
 test('a failed brief query is an error, not an empty message', () => {
-  assert.throws(() => atTime([{ error: { message: 'relation "board_prs" does not exist' } }]), /The brief query failed: relation/);
+  assert.throws(() => atTime([{ error: { message: 'relation "board_prs" does not exist' } }]), /The notification query failed: relation/);
 });
 
 test('without a dashboard address the card has no button', () => {
