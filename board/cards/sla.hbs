@@ -1,35 +1,35 @@
-<div class="mdk sla {{mode}}{{#if (expanded __PANEL__)}} open{{/if}}">
+<div class="mdk sla {{mode}} ui-widget ui-opens{{#if (expanded __PANEL__)}} open{{/if}}">
 {{#if (expanded __PANEL__)}}
-<div class="back-top"><a class="cc-toggle" href="{{viewUrl __PANEL__ false}}">← Back to the board</a></div>
+{{backLink __PANEL__}}
 {{#with (incLists data)}}
-<div class="ttl-bar"><span class="ttl one">__TITLE__</span>{{#if queueUrl}}<a class="ttl-link" href="{{queueUrl}}" target="_blank" rel="noopener" title="Open the queue in Jira">Jira ↗</a>{{/if}}</div>
-<div class="prs-top"><span class="muted">{{#if queueUrl}}<a class="lnk" href="{{queueUrl}}" target="_blank" rel="noopener">{{queue}}</a>{{else}}{{queue}}{{/if}} · {{total}} open in all teams · {{others}} with other people{{#if truncated}} · only the first page{{/if}}</span><span class="muted prs-upd">updated {{agoText updated}}</span></div>
+<div class="ui-title-bar"><span class="ui-title one">__TITLE__</span>{{toolLink queueUrl "Jira" "Open the queue in Jira"}}</div>
+<div class="ui-view-bar"><span class="muted">{{#extLink queueUrl class="lnk"}}{{queue}}{{/extLink}} · {{total}} open in all teams · {{others}} with other people{{#if truncated}} · only the first page{{/if}}</span><span class="ui-updated">updated {{agoText updated}}</span></div>
 {{/with}}
 {{#with (incLists data)}}
-<div class="inc-t head"><span>Mine ({{mine.length}})</span><span>Status</span><span>Priority</span><span class="r">Time to resolution</span></div>
+<div class="inc-t ui-row ui-row-head"><span>Mine ({{mine.length}})</span><span>Status</span><span>Priority</span><span class="r">Time to resolution</span></div>
 {{#each mine}}
-<div class="inc-t"><div class="one"><a href="{{url}}" target="_blank" rel="noopener"><b class="key">{{key}}</b> {{title}}</a></div><div class="inc-st s-{{cls}}"><span class="dot"></span>{{status}}</div><div class="muted">{{#if priority}}{{priority}}{{else}}–{{/if}}</div><div class="r left {{state}}">{{time_left}}</div></div>
+<div class="inc-t ui-row"><div class="one">{{#extLink url}}<b class="key">{{key}}</b> {{title}}{{/extLink}}</div><div class="inc-st"><span class="ui-dot s-{{cls}}"></span>{{status}}</div><div class="muted">{{#if priority}}{{priority}}{{else}}–{{/if}}</div><div class="r left {{state}}">{{time_left}}</div></div>
 {{else}}
-<div class="inc-none muted">No incidents for you.</div>
+<div class="ui-row-empty">No incidents for you.</div>
 {{/each}}
-<div class="inc-t head"><span>Unassigned ({{unassigned.length}})</span><span>Status</span><span>Priority</span><span class="r">Time to resolution</span></div>
+<div class="inc-t ui-row ui-row-head"><span>Unassigned ({{unassigned.length}})</span><span>Status</span><span>Priority</span><span class="r">Time to resolution</span></div>
 {{#each unassigned}}
-<div class="inc-t"><div class="one"><a href="{{url}}" target="_blank" rel="noopener"><b class="key">{{key}}</b> {{title}}</a></div><div class="inc-st s-{{cls}}"><span class="dot"></span>{{status}}</div><div class="muted">{{#if priority}}{{priority}}{{else}}–{{/if}}</div><div class="r left {{state}}">{{time_left}}</div></div>
+<div class="inc-t ui-row"><div class="one">{{#extLink url}}<b class="key">{{key}}</b> {{title}}{{/extLink}}</div><div class="inc-st"><span class="ui-dot s-{{cls}}"></span>{{status}}</div><div class="muted">{{#if priority}}{{priority}}{{else}}–{{/if}}</div><div class="r left {{state}}">{{time_left}}</div></div>
 {{else}}
-<div class="inc-none muted">No unassigned incidents.</div>
+<div class="ui-row-empty">No unassigned incidents.</div>
 {{/each}}
 {{/with}}
 {{else}}
 {{#with (incCard data)}}
-<div class="ttl-bar"><span class="ttl one">__TITLE__</span>{{#if queueUrl}}<a class="ttl-link" href="{{queueUrl}}" target="_blank" rel="noopener" title="Open the queue in Jira">Jira ↗</a>{{/if}}</div>
+<div class="ui-title-bar"><span class="ui-title one">__TITLE__</span>{{toolLink queueUrl "Jira" "Open the queue in Jira"}}</div>
 <div class="ia">
 <div class="ia-l">
-<a class="ia-h" href="{{viewUrl __PANEL__ true}}" title="Open my incidents"><b>{{mine}}</b><span>my incidents</span></a>
-<div class="seg" title="{{tip}}">{{#each groups}}<i class="s-{{cls}}" style="flex:{{n}}"></i>{{/each}}</div>
-<div class="legend">{{#each groups}}<span class="s-{{cls}}"><b>{{n}}</b> {{label}}</span>{{/each}}</div>
-{{#each limit}}<a class="ia-row {{tone}}" href="{{viewUrl __PANEL__ true}}" title="Open my incidents"><span class="k">{{n}}</span><span class="one">{{label}}</span><span class="t">{{time}}</span></a>{{else}}{{#if calm}}<a class="ia-row none" href="{{viewUrl __PANEL__ true}}" title="Open my incidents"><span class="k">✓</span><span class="one">{{calm}}</span></a>{{/if}}{{/each}}
+<a class="ui-headline" href="{{viewUrl __PANEL__ true}}" title="Open my incidents"><b class="ui-num-l">{{mine}}</b><span class="ui-headline-label">my incidents</span></a>
+<div class="ui-bar gap" title="{{tip}}">{{#each groups}}<i class="s-{{cls}}" style="flex:{{n}}"></i>{{/each}}</div>
+<div class="legend">{{#each groups}}<span><span class="ui-dot s-{{cls}}"></span><b>{{n}}</b> {{label}}</span>{{/each}}</div>
+{{#each limit}}<a class="ui-count-row {{tone}}" href="{{viewUrl __PANEL__ true}}" title="Open my incidents"><span class="ui-count">{{n}}</span><span class="one">{{label}}</span><span class="ui-count-time">{{time}}</span></a>{{else}}{{#if calm}}<a class="ui-count-row calm" href="{{viewUrl __PANEL__ true}}" title="Open my incidents"><span class="ui-count">✓</span><span class="one">{{calm}}</span></a>{{/if}}{{/each}}
 </div>
-<a class="ia-r {{unTone}}" href="{{viewUrl __PANEL__ true}}" title="Open the unassigned incidents"><span><b>{{unassigned}}</b><span class="lb">unassigned</span>{{#if unDue}}<span class="due">{{unDue}} at the time limit</span>{{/if}}</span><span class="all"><span>All teams</span><b>{{total}}</b></span></a>
+{{tile tile (viewUrl __PANEL__ true)}}
 </div>
 {{/with}}
 {{/if}}

@@ -1,0 +1,177 @@
+/* Board UI: the parts that the widgets share (docs/ui.md). Tokens first, then the components (classes start with ui-).
+   The helpers of the components are in ui.js. Widget-only rules stay in board/cards/cards.css. */
+
+/* ---- Tokens ----------------------------------------------------------------------------------------------------
+   Each colour is written once: light-dark(light, dark). The theme comes from color-scheme: the page follows
+   prefers-color-scheme (:root), a widget follows its root class .mdk.light or .mdk.dark. */
+:root, .mdk {
+  --text: light-dark(#202020, #ffffff);
+  --muted: light-dark(#797979, #a6a6a6);
+  --faint: light-dark(#a6a6a6, #797979);
+  --line: light-dark(#e6e6ef, #363636);
+  --track: light-dark(#f2f2f7, #0f0f0f);
+  --card: light-dark(#ffffff, #202020);
+  --link: light-dark(#0073ff, #53a1ff);
+  --good: light-dark(#407e0f, #43cd72);
+  --good-bg: light-dark(#e6f3db, #223433);
+  --warn: light-dark(#e86826, #ff8e1e);
+  --warn-ink: light-dark(#b8501a, #ff8e1e);
+  --warn-bg: light-dark(#fdf3ee, #271c10);
+  --bad: light-dark(#df0100, #dc4942);
+  --bad-ink: light-dark(#c00100, #f0635c);
+  --bad-bg: light-dark(#fce6e5, #301c1f);
+  --info-bg: light-dark(#e5f1ff, #002133);
+  --on-tone: light-dark(#ffffff, #0f0f0f);
+  /* the same value as another token: an alias */
+  --page: var(--track);
+  --good-ink: var(--good);
+  --info: var(--link);
+  --none: var(--faint);
+  --none-ink: var(--muted);
+  --none-bg: var(--track);
+  /* type: the system font (no web fonts), sizes 11 12 13 14 20 28 36, weights 400 500 600, sentence case */
+  --font: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --fs-xs: 11px; --fs-s: 12px; --fs-m: 13px; --fs-l: 14px; --fs-num-m: 20px; --fs-num-l: 28px; --fs-num-xl: 36px;
+}
+:root { color-scheme: light dark; }
+.mdk.light { color-scheme: light; }
+.mdk.dark { color-scheme: dark; }
+
+/* ---- Base of every widget ----------------------------------------------------------------------------------- */
+.mdk { box-sizing: border-box; height: 100%; font-family: var(--font); font-size: var(--fs-m); line-height: 1.35; color: var(--text); font-variant-numeric: tabular-nums; }
+.mdk * { box-sizing: border-box; }
+.mdk a { color: var(--text); text-decoration: none; }
+.mdk a:hover { color: var(--link); }
+.mdk .muted { color: var(--muted); }
+.mdk .lbl { font-size: var(--fs-s); font-weight: 600; color: var(--muted); }
+.mdk .one { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mdk .good { color: var(--good); } .mdk .warn { color: var(--warn); } .mdk .bad { color: var(--bad); } .mdk .none { color: var(--muted); } .mdk .info { color: var(--info); }
+
+/* ---- Widget root: ui-widget (the root of a widget after .mdk), ui-opens (a compact widget that opens its detail view) ---- */
+.mdk.ui-widget { display: flex; flex-direction: column; gap: 8px; padding: 0 6px 2px; overflow-y: auto; }
+.mdk.ui-widget.open { padding: 8px 16px; }
+.card-row:has(> .mdk.ui-opens:not(.open)) { height: 100%; }
+.mdk.ui-opens:not(.open) { container-type: inline-size; cursor: pointer; }
+
+/* ---- Widget title bar: the title on the left, the links to the tools on the right ---------------------------- */
+.mdk .ui-title-bar { display: flex; align-items: center; gap: 12px; min-width: 0; height: 24px; flex: none; }
+.mdk .ui-title { font-size: var(--fs-l); font-weight: 500; line-height: 24px; min-width: 0; margin-right: auto; color: var(--text); }
+.mdk a.ui-tool-link { flex: none; font-size: var(--fs-s); font-weight: 600; color: var(--link); white-space: nowrap; }
+.mdk a.ui-tool-link:hover { color: var(--link); text-decoration: underline; }
+.mdk.empty > .ui-title-bar { margin-bottom: 4px; }
+
+/* ---- Text button: a link or a button that looks like a link (the back link, the buttons of the header) ----- */
+.ui-link-btn, .mdk a.ui-link-btn { font: inherit; font-size: var(--fs-s); font-weight: 600; color: var(--link); background: none; border: 0; padding: 2px 0;
+  cursor: pointer; text-decoration: none; user-select: none; white-space: nowrap; }
+.ui-link-btn:hover, .mdk a.ui-link-btn:hover { color: var(--link); text-decoration: underline; }
+.ui-link-btn:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; border-radius: 2px; }
+.ui-link-btn.busy { opacity: 0.6; }
+.ui-link-btn[aria-pressed="true"] { color: var(--text); }
+.ui-link-btn.muted, .mdk a.ui-link-btn.muted { color: var(--muted); }
+.ui-link-btn.muted:hover, .mdk a.ui-link-btn.muted:hover { color: var(--text); }
+.ui-back { display: flex; align-items: center; gap: 16px; }
+
+/* ---- Numbers: big (28) and medium (20) ---------------------------------------------------------------------- */
+.mdk .ui-num-l { font-size: var(--fs-num-l); font-weight: 600; line-height: 1; }
+.mdk .ui-num-m { font-size: var(--fs-num-m); font-weight: 600; line-height: 1.1; }
+
+/* ---- Status dot: 8 px. The tone class or --c sets the colour (a parent can set --c for its dots) ----------- */
+.mdk .ui-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--c, var(--none)); }
+.mdk .ui-dot.good, .mdk .ui-dot.succeeded { --c: var(--good); }
+.mdk .ui-dot.warn, .mdk .ui-dot.expired, .mdk .ui-dot.partial { --c: var(--warn); }
+.mdk .ui-dot.bad, .mdk .ui-dot.failed { --c: var(--bad); }
+.mdk .ui-dot.info, .mdk .ui-dot.running { --c: var(--info); }
+.mdk .ui-dot.none, .mdk .ui-dot.canceled { --c: var(--none); }
+
+/* ---- Status chip: a small word on a tone ---------------------------------------------------------------------- */
+.mdk .ui-chip { display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-xs); font-weight: 600; padding: 1px 6px; border-radius: 4px; white-space: nowrap; }
+.mdk .ui-chip.good { background: var(--good-bg); color: var(--good-ink); } .mdk .ui-chip.bad { background: var(--bad-bg); color: var(--bad-ink); }
+.mdk .ui-chip.warn { background: var(--warn-bg); color: var(--warn-ink); } .mdk .ui-chip.none { background: var(--none-bg); color: var(--none-ink); }
+.mdk .ui-chip.info { background: var(--info-bg); color: var(--info); }
+
+/* ---- Filter chip: grey with an outline; selected is blue. The count keeps the colour of its tone ---------- */
+.mdk .ui-filters { display: flex; gap: 6px; flex-wrap: wrap; }
+.mdk .ui-filter { display: inline-flex; align-items: center; gap: 4px; font: inherit; font-size: var(--fs-s); font-weight: 600; padding: 3px 10px; border-radius: 4px;
+  border: 1px solid var(--line); background: var(--card); color: var(--muted); cursor: pointer; user-select: none; outline: none; white-space: nowrap; }
+.mdk .ui-filter:hover { color: var(--text); border-color: var(--link); }
+.mdk .ui-filter[aria-checked="true"], .mdk .ui-filter[aria-pressed="true"], .mdk .ui-filter.on { background: var(--info-bg); color: var(--info); border-color: var(--info); }
+.mdk .ui-filter:focus-visible { box-shadow: 0 0 0 2px var(--link); }
+.mdk .ui-filter.off { opacity: .45; cursor: default; }
+.mdk .ui-filter.off:hover { color: var(--muted); border-color: var(--line); }
+.mdk .ui-filter-n { font-weight: 600; }
+.mdk .ui-filter-n.good { color: var(--good-ink); } .mdk .ui-filter-n.warn { color: var(--warn-ink); } .mdk .ui-filter-n.bad { color: var(--bad-ink); }
+.mdk .ui-filter-n.info { color: var(--info); } .mdk .ui-filter-n.none { color: var(--none-ink); }
+
+/* ---- Count row: a count badge, a label and an optional time (tones bad, warn, calm) -------------------------- */
+.mdk a.ui-count-row { display: grid; grid-template-columns: 24px minmax(0, 1fr); grid-auto-flow: column; grid-auto-columns: auto; align-items: center; gap: 6px;
+  padding: 2px 4px 2px 2px; border-radius: 4px; font-size: var(--fs-s); color: var(--text); }
+.mdk .ui-count { height: 22px; border-radius: 4px; display: flex; align-items: center; justify-content: center; font-weight: 600; }
+.mdk .ui-count-row.bad .ui-count { background: var(--bad-bg); color: var(--bad-ink); }
+.mdk .ui-count-row.warn .ui-count { background: var(--warn-bg); color: var(--warn-ink); }
+.mdk .ui-count-row.calm .ui-count { background: var(--good-bg); color: var(--good-ink); }
+.mdk a.ui-count-row.calm { color: var(--muted); }
+.mdk .ui-count-time { font-size: var(--fs-xs); font-weight: 600; white-space: nowrap; }
+.mdk .ui-count-row.bad .ui-count-time { color: var(--bad-ink); } .mdk .ui-count-row.warn .ui-count-time { color: var(--warn-ink); }
+
+/* ---- Headline: a big number, its label and an optional muted note on the right ----------------------------- */
+.mdk a.ui-headline { display: flex; align-items: baseline; gap: 8px; border-radius: 4px; min-width: 0; }
+.mdk .ui-headline-label { font-weight: 600; }
+.mdk .ui-headline-note { font-style: normal; font-size: var(--fs-s); color: var(--muted); margin-left: auto; }
+.mdk a.ui-count-row:hover, .mdk a.ui-headline:hover { color: var(--text); background: var(--track); }
+
+/* ---- Tile: a block with a big number and a label (tones warn and calm) ------------------------------------- */
+/* The parts, always in this order (helper tile): head (number and label), detail (the next thing to act on, or a calm
+   text), status (a short line in a tone), foot (a total at the bottom, with a line above it) */
+.mdk a.ui-tile { border-radius: 6px; padding: 8px 10px; display: flex; flex-direction: column; min-width: 0; }
+.mdk a.ui-tile.warn { background: var(--warn-bg); color: var(--warn-ink); } .mdk a.ui-tile.calm { background: var(--good-bg); color: var(--good-ink); }
+.mdk .ui-tile-head { display: block; }
+.mdk .ui-tile-label { display: block; font-size: var(--fs-s); font-weight: 600; margin-top: 2px; }
+.mdk .ui-tile-detail { margin-top: 6px; font-size: var(--fs-xs); line-height: 1.3; color: var(--text); display: -webkit-box; -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.mdk .ui-tile-status { margin-top: 2px; font-size: var(--fs-xs); font-weight: 600; }
+.mdk .ui-tile-status.bad { color: var(--bad-ink); } .mdk .ui-tile-status.warn { color: var(--warn-ink); }
+.mdk .ui-tile-foot { margin-top: auto; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding-top: 5px; font-size: var(--fs-xs);
+  color: var(--text); border-top: 1px solid color-mix(in srgb, currentColor 25%, transparent); }
+.mdk .ui-tile-foot b { font-size: var(--fs-m); font-weight: 600; }
+.mdk a.ui-tile:hover { filter: brightness(0.96); } .mdk.dark a.ui-tile:hover { filter: brightness(1.15); }
+/* a narrow widget (up to 380 px): smaller rows, numbers and labels */
+@container (max-width: 380px) {
+  .mdk a.ui-count-row { grid-template-columns: 20px minmax(0, 1fr); gap: 5px; font-size: var(--fs-xs); } .mdk .ui-count { height: 20px; }
+  .mdk .ui-headline .ui-num-l, .mdk .ui-tile .ui-num-l { font-size: var(--fs-num-m); } .mdk .ui-headline-note { font-size: var(--fs-xs); }
+  .mdk a.ui-tile { padding: 6px 8px; } .mdk .ui-tile-label { font-size: var(--fs-xs); }
+}
+
+/* ---- Stacked bar: segments by tone or by --c (class gap: a 2 px space between the segments) ------------------ */
+.mdk .ui-bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--track); flex: none; }
+.mdk .ui-bar.gap { gap: 2px; }
+.mdk .ui-bar > * { display: block; height: 100%; background: var(--c, var(--none)); }
+.mdk .ui-bar > .good { --c: var(--good); } .mdk .ui-bar > .warn { --c: var(--warn); } .mdk .ui-bar > .bad { --c: var(--bad); }
+.mdk .ui-bar > .info { --c: var(--info); } .mdk .ui-bar > .none { --c: var(--none); }
+
+/* ---- Detail view: the toolbar, the table rows (the columns come from the widget) ---------------------------- */
+.mdk .ui-view-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.mdk .ui-updated { margin-left: auto; font-size: var(--fs-s); color: var(--muted); }
+.mdk .ui-row { display: grid; gap: 6px 16px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.mdk .ui-row[hidden] { display: none; }
+.mdk .ui-row a { font-weight: 600; }
+.mdk .ui-row .r { text-align: right; }
+.mdk .ui-row-head { font-size: var(--fs-s); font-weight: 600; color: var(--muted); padding: 4px 0; margin-top: 8px; }
+.mdk .ui-row:not(.ui-row-head) + .ui-row-head { margin-top: 18px; }
+.mdk .ui-row-empty { padding: 8px 0; color: var(--muted); }
+
+/* ---- More and error lines ----------------------------------------------------------------------------------- */
+.mdk .ui-more { font-size: var(--fs-s); color: var(--muted); }
+.mdk .ui-error { font-size: var(--fs-s); color: var(--bad-ink); overflow-wrap: anywhere; }
+
+/* ---- Detail view on a narrow screen: one block per row, the title on its own line, no column header ------------- */
+@container (max-width: 760px) {
+  .mdk.ui-widget.open { padding: 8px 4px; }
+  .mdk .ui-row { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 4px 12px; font-size: var(--fs-s); }
+  .mdk .ui-row > :first-child { grid-column: 1 / -1; }
+  .mdk .ui-view-bar { row-gap: 6px; } .mdk .ui-updated { margin-left: 0; }
+}
+/* touch screens: controls at least 32 px high */
+@media (pointer: coarse) {
+  .mdk .ui-filter { min-height: 32px; display: inline-flex; align-items: center; }
+  .ui-back .ui-link-btn { display: inline-block; padding: 6px 0; }
+}

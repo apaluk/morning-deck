@@ -1,7 +1,7 @@
 // The page of the board. It draws the cards of the dashboard:
 // - /api/board has the cards: key, place, templates and scripts (board/cards).
 // - /api/cards has the rows of each card (the server runs the card queries).
-// - Each card is drawn with Handlebars, with the helpers of board/cards/helpers.js. Then its script runs. The scripts
+// - Each card is drawn with Handlebars, with the helpers of board/ui/ui.js (Board UI) and board/cards/helpers.js. Then its script runs. The scripts
 //   and helpers use a `context` object (context.element, context.handlebars, context.data and context.board). makeContext builds it.
 // - Gridstack moves and resizes the cards (24 columns). The layout goes to /api/layout.
 // - The expanded view: ?viewPanel=panel-<id> shows one card on the whole page (the helpers expanded and viewUrl).
@@ -28,7 +28,8 @@ const params = new URLSearchParams(window.location.search);
 const board = await get('/api/board');
 const { vars } = board;
 const cards = new Map(board.cards.map((c) => [c.key, { ...c, rows: [], error: null, cleanup: null, box: null }]));
-const helpers = await (await fetch('/cards/helpers.js')).text();
+// Board UI (board/ui/ui.js) first, then the helpers of the widgets: both get the same context
+const helpers = [await (await fetch('/ui/ui.js')).text(), await (await fetch('/cards/helpers.js')).text()];
 
 // The variables of the dashboard. They are in the address as var-range and var-platform.
 const pick = (name, list, fallback) => (list.some(([v]) => v === params.get(`var-${name}`)) ? params.get(`var-${name}`) : fallback);
@@ -72,7 +73,7 @@ function draw(card) {
   const hb = window.Handlebars.create();
   const context = makeContext(card, hb);
   try {
-    new Function('context', helpers)(context);
+    for (const source of helpers) new Function('context', source)(context);
     const failed = !!card.error;
     const html = hb.compile(failed || !card.rows.length ? card.emptyTemplate : card.template)({ data: card.rows });
     box.firstElementChild.innerHTML = html + (failed ? `<div class="card-err">${escapeHtml(card.error)}</div>` : '');
@@ -139,7 +140,7 @@ if (viewPanel) {
   if (!card) {
     const here = new URL(window.location.href);
     here.searchParams.delete('viewPanel');
-    host.innerHTML = `<div class="full-card"><div class="back-top"><a class="cc-toggle" href="${escapeHtml(here.pathname + here.search)}">← Back to the board</a></div><p class="muted">This widget is not on the board.</p></div>`;
+    host.innerHTML = `<div class="full-card"><div class="ui-back"><a class="ui-link-btn" href="${escapeHtml(here.pathname + here.search)}">← Back to the board</a></div><p class="muted">This widget is not on the board.</p></div>`;
   } else {
     const frame = document.createElement('div');
     frame.className = 'full-card';

@@ -3,6 +3,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import Handlebars from 'handlebars';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -34,10 +35,12 @@ const demo = JSON.parse(readFileSync(join(ROOT, 'test', 'fixtures', 'demo-data.j
 const allPanels = (d) => d.cards;
 const helpersSource = readFileSync(join(ROOT, 'board', 'cards', 'helpers.js'), 'utf8').replace(/\r\n/g, '\n');
 const STYLES = readFileSync(join(ROOT, 'board', 'cards', 'cards.css'), 'utf8').replace(/\r\n/g, '\n');
+const UI_STYLES = readFileSync(join(ROOT, 'board', 'ui', 'ui.css'), 'utf8').replace(/\r\n/g, '\n');
+const uiSource = readFileSync(join(ROOT, 'board', 'ui', 'ui.js'), 'utf8').replace(/\r\n/g, '\n');
 // The Google Play card: its title is the first text of the card
 const rolloutCard = (d = buildBoard()) => allPanels(d).find((p) => p.template?.startsWith('<div class="mdk play '));
-// The title of a card is in its title bar (class ttl). It can have Handlebars.
-const cardName = (p) => p.template?.match(/<span class="ttl one">([^<]+)</)?.[1] || '';
+// The title of a card is in its title bar (class ui-title). It can have Handlebars.
+const cardName = (p) => p.template?.match(/<span class="ui-title one">([^<]+)</)?.[1] || '';
 const byName = (name, d = buildBoard()) => allPanels(d).find((p) => cardName(p) === name);
 const CRASH_ALL = 'Crashlytics · All versions';
 const CRASH_RELEASE = 'Crashlytics · Release {{version}}';
@@ -51,9 +54,9 @@ test('the cards: the brief, the range chooser and the cards of the right side ha
   const [brief, chooser] = top;
   assert.deepEqual([brief.key, chooser.key], ['brief', 'range']);
   assert.deepEqual([chooser.header, chooser.pos], [true, null], 'the range chooser is in the header of the board, not in the grid');
-  for (const c of [brief.template, brief.emptyTemplate]) assert.match(c, /class="refresh"/, 'the brief has the refresh button');
+  for (const c of [brief.template, brief.emptyTemplate]) assert.match(c, /class="refresh ui-link-btn"/, 'the brief has the refresh button');
   // the Setup button of the brief opens the always-on setup page: its address is a variable of the board
-  for (const c of [brief.template, brief.emptyTemplate]) assert.match(c, /<a class="setup" target="_blank"/, 'the brief has the Setup button');
+  for (const c of [brief.template, brief.emptyTemplate]) assert.match(c, /<a class="setup ui-link-btn" target="_blank"/, 'the brief has the Setup button');
   assert.match(brief.script, /replaceVariables\('\$\{setup_url\}'\)/);
   assert.equal(SETUP_URL, 'http://localhost:5680');
   const compose = readFileSync(join(ROOT, 'docker-compose.yml'), 'utf8');
@@ -61,8 +64,8 @@ test('the cards: the brief, the range chooser and the cards of the right side ha
   assert.match(brief.script, /context\.board\?\.refresh/);
   // every card except the brief and the range chooser has the title bar
   for (const p of top.slice(2)) {
-    assert.match(p.template, /<div class="ttl-bar">/, `${cardName(p)}: the title bar`);
-    assert.match(p.emptyTemplate, /<div class="ttl-bar">(<span class="pl-logo" aria-hidden="true"><\/span>)?<span class="ttl one">[^<{]+<\/span>/, `${cardName(p)}: the empty card has the title bar`);
+    assert.match(p.template, /<div class="ui-title-bar">/, `${cardName(p)}: the title bar`);
+    assert.match(p.emptyTemplate, /<div class="ui-title-bar">(<span class="pl-logo" aria-hidden="true"><\/span>)?<span class="ui-title one">[^<{]+<\/span>/, `${cardName(p)}: the empty card has the title bar`);
     // the links are in the title bar, not in the card
     assert.doesNotMatch(p.template, /class="(cc-foot|ring-foot|inc-head|pl-top|cc-head)"|Open in Jira/, cardName(p));
   }
@@ -73,7 +76,7 @@ test('the cards: the brief, the range chooser and the cards of the right side ha
   const crash = top.filter((p) => cardName(p).startsWith('Crashlytics'));
   assert.equal(crash.length, 2);
   for (const c of crash) {
-    assert.ok(c.template.includes('<a class="ttl-link" href="{{link}}"') && !c.template.includes(`{{viewUrl ${c.id} true}}`), cardName(c));
+    assert.ok(c.template.includes('{{toolLink link "Crashlytics"}}') && !c.template.includes(`{{viewUrl ${c.id} true}}`), cardName(c));
     assert.ok(!/Top crashes|Numbers:/.test(c.template), cardName(c));
     assert.match(c.sql, /AS link/, cardName(c));
     assert.match(c.script, /querySelectorAll\('\.mdk \.chart'\)/, cardName(c));
@@ -90,7 +93,7 @@ test('the cards: the brief, the range chooser and the cards of the right side ha
   assert.equal(sprint.sql.includes("platform = '${platform}'"), true, 'the card follows the variable');
   assert.match(sprint.script, /'var-platform'/);
   assert.deepEqual([...sprint.template.matchAll(/data-value="(\w+)"/g)].map((m) => m[1]), ['all', 'android', 'ios', 'bff', 'mine'], 'the chips are the variable values');
-  assert.match(sprint.template, /data-value="mine"[^>]*>Mine <i>\{\{mine_tickets\}\}<\/i>/, 'the Mine chip has its count');
+  assert.match(sprint.template, /data-value="mine"[^>]*>Mine <b class="ui-filter-n">\{\{mine_tickets\}\}<\/b>/, 'the Mine chip has its count');
   assert.match(sprint.sql, /WHERE platform = 'mine'\) AS mine_tickets/);
   assert.match(slos.sql, /FROM board_honeycomb_slos ORDER BY rank/);
   assert.match(hcQueries.sql, /FROM board_honeycomb_queries q ORDER BY q\.rank/);
@@ -99,9 +102,9 @@ test('the cards: the brief, the range chooser and the cards of the right side ha
   assert.match(pipes.script, /createElementNS/, 'the script draws the ring');
   assert.ok(pipes.template.includes(`(expanded ${pipes.id})`) && pipes.template.includes(`{{viewUrl ${pipes.id} true}}`));
   assert.deepEqual([...pipes.template.matchAll(/data-filter="(\w+)" aria-pressed="(\w+)"/g)].map((m) => [m[1], m[2]]), [['all', 'true'], ['succeeded', 'false'], ['failed', 'false']], 'chips are buttons with aria-pressed');
-  assert.match(pipes.template, /<button type="button" class="chip none pf"/);
+  assert.match(pipes.template, /<button type="button" class="ui-filter" data-filter="all"/);
   assert.match(pipes.script, /aria-pressed/);
-  assert.match(pipes.template, /Azure DevOps/);
+  assert.match(pipes.template, /\{\{#each links\}\}\{\{toolLink url text tip\}\}\{\{\/each\}\}/, 'the DevOps links');
   assert.match(pipes.sql, /finished_at > now\(\) - interval '\$\{range\}'/, 'the card follows the range variable');
   assert.match(brief.sql, /interval '\$\{range\}'/, 'so does the brief');
   assert.ok(prs.template.includes(`(expanded ${prs.id})`) && prs.template.includes(`{{viewUrl ${prs.id} true}}`));
@@ -140,15 +143,15 @@ test('the PR card: my PRs, their problems and my reviews; 6 filter chips; the fi
   assert.equal(h.prTags(rows[3]), ' f-review');
   const prs = byName('Pull requests');
   assert.match(prs.template, /\{\{#with \(prCard data\)\}\}/);
-  assert.match(prs.template, /<a class="pt pt-\{\{key\}\} pb-row \{\{tone\}\}" href="\{\{viewUrl \d+ true\}\}"/);
+  assert.match(prs.template, /<a class="pt pt-\{\{key\}\} ui-count-row \{\{tone\}\}" href="\{\{viewUrl \d+ true\}\}"/);
   assert.match(prs.script, /querySelectorAll\('\.mdk \.pr-b \.pt'\)/);
   // a click anywhere else on the card opens the panel view with all PRs
   assert.match(prs.script, /querySelector\('\.mdk\.prs:not\(\.open\)'\)[\s\S]*open\.click\(\);\s*window\.__mdkPrFilter = \[\];/);
-  assert.match(prs.template, /<span class="chip flt flt-\{\{key\}\} \{\{tone\}\}"/);
-  assert.match(prs.template, /<div class="prt mine\{\{#if is_draft\}\} draft\{\{\/if\}\}\{\{prTags this\}\}">/);
+  assert.match(prs.template, /<span class="ui-filter flt-\{\{key\}\}" title="Show only these PRs"><b class="ui-filter-n fn \{\{tone\}\}">/);
+  assert.match(prs.template, /<div class="prt ui-row mine\{\{#if is_draft\}\} draft\{\{\/if\}\}\{\{prTags this\}\}">/);
   assert.match(prs.script, /window\.__mdkPrFilter/);
   // "my PRs" on the board opens all PRs: the "my PRs" chip is not selected
-  assert.match(prs.script, /k && k !== 'mine' && !el\.classList\.contains\('none'\) \? \[k\] : \[\]/);
+  assert.match(prs.script, /k && k !== 'mine' && !el\.classList\.contains\('calm'\) \? \[k\] : \[\]/);
   // the repos are in the order of config.json, not sorted by name
   assert.match(prs.sql, /ORDER BY repo_pos, list,/);
   assert.match(prs.sql, /changes_requested/);
@@ -174,7 +177,7 @@ test('the PR card counts: open comments, not PRs; the oldest review request; cal
   const fresh = h.prCard([row({ list: 'review', to_review: true, title: 'New', author: 'Ann', created_ms: now - 3600000 })]).oldest;
   assert.deepEqual([fresh.age, fresh.late], ['1 h', false]);
   const calm = h.prCard([row({})]);
-  assert.deepEqual(calm.problems.map((p) => [p.n, p.label, p.tone]), [[0, 'no failed builds', 'none'], [0, 'no PR waits for you', 'none'], [0, 'no open comments', 'none']]);
+  assert.deepEqual(calm.problems.map((p) => [p.n, p.label, p.tone]), [[0, 'no failed builds', 'calm'], [0, 'no PR waits for you', 'calm'], [0, 'no open comments', 'calm']]);
   assert.deepEqual([calm.repos, calm.review, calm.oldest], ['', 0, null]);
 });
 
@@ -182,14 +185,14 @@ const incPanel = () => byName('Incidents');
 test('the Incidents card: my count, a bar by status, the time limit rows, the unassigned tile; a click opens the panel view', () => {
   const inc = incPanel();
   assert.match(inc.template, /\{\{#with \(incCard data\)\}\}/);
-  assert.ok(inc.template.includes(`<a class="ia-h" href="{{viewUrl ${inc.id} true}}"`), 'my count opens the panel view');
+  assert.ok(inc.template.includes(`<a class="ui-headline" href="{{viewUrl ${inc.id} true}}"`), 'my count opens the panel view');
   assert.ok(inc.template.includes(`(expanded ${inc.id})`) && inc.template.includes('{{#with (incLists data)}}'));
   // a click anywhere else on the card opens the panel view
   assert.match(inc.script, /querySelector\('\.mdk\.sla:not\(\.open\)'\)[\s\S]*open\.click\(\)/);
   assert.match(inc.sql, /FROM board_incident_queue q LEFT JOIN board_incidents i ON true/, 'the total also without incidents');
   // the title bar has the Jira link on the right, which opens the queue in a new tab (on the board and in the panel view)
-  assert.equal(inc.template.split('<div class="ttl-bar"><span class="ttl one">Incidents</span>{{#if queueUrl}}<a class="ttl-link" href="{{queueUrl}}" target="_blank" rel="noopener"').length, 3);
-  assert.match(inc.emptyTemplate, /class="ttl one">Incidents</, 'the empty card has the title too');
+  assert.equal(inc.template.split('<div class="ui-title-bar"><span class="ui-title one">Incidents</span>{{toolLink queueUrl "Jira" "Open the queue in Jira"}}</div>').length, 3);
+  assert.match(inc.emptyTemplate, /class="ui-title one">Incidents</, 'the empty card has the title too');
 
   const h = cardHelpers();
   const q = { total: 41, others: 35, queue: 'Q', queue_url: '#', updated_ms: 1 };
@@ -211,7 +214,7 @@ test('the Incidents card: my count, a bar by status, the time limit rows, the un
   assert.deepEqual(c.limit.map((l) => [l.n, l.tone, l.label, l.time]), [[2, 'bad', 'breached · SD-1', '3h over'], [1, 'warn', 'due in < 24 h · next SD-3', '2h 10m']]);
   // no incident is mine or unassigned: the query returns one row without a key, with the queue numbers
   const none = h.incCard([{ ...q, bucket: null, key: null }]);
-  assert.deepEqual([none.mine, none.groups, none.limit, none.calm, none.unassigned, none.unTone, none.total], [0, [], [], '', 0, 'none', 41]);
+  assert.deepEqual([none.mine, none.groups, none.limit, none.calm, none.unassigned, none.unTone, none.total], [0, [], [], '', 0, 'calm', 41]);
   assert.equal(h.incCard([row({})]).calm, 'nothing near the time limit');
   const l = h.incLists(rows);
   assert.deepEqual([l.queue, l.total, l.others, l.mine.length, l.unassigned.length, l.truncated], ['Q', 41, 35, 4, 2, false]);
@@ -250,7 +253,7 @@ test('every expanded card view has the back link at the top, before the content'
   assert.ok(cards.length >= 3);
   for (const c of cards) {
     const html = c.template;
-    const back = html.search(/\{\{viewUrl \d+ false\}\}/);
+    const back = html.search(/\{\{backLink \d+\}\}/);
     assert.ok(back > 0, `${cardName(c)}: no back link`);
     const content = html.indexOf('{{#each', html.search(/\(expanded \d+\)/));
     assert.ok(content === -1 || back < content, `${cardName(c)}: the back link is not at the top`);
@@ -280,7 +283,7 @@ test('the Refresh button runs n8n (webhook <path>/refresh), then the queries of 
   const brief = buildBoard().cards[0];
   const script = readFileSync(join(ROOT, 'board', 'cards', 'refresh.js'), 'utf8');
   assert.ok(brief.script.includes(script));
-  for (const c of [brief.template, brief.emptyTemplate]) assert.match(c, /<span class="refresh" title="Fetch new data with n8n and refresh the board">↻ Refresh<\/span>/);
+  for (const c of [brief.template, brief.emptyTemplate]) assert.match(c, /<span class="refresh ui-link-btn" title="Fetch new data with n8n and refresh the board">↻ Refresh<\/span>/);
   const run = async (fetchImpl) => {
     const classes = new Set();
     const button = { textContent: '↻ Refresh', title: '', classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c), contains: (c) => classes.has(c) },
@@ -399,21 +402,21 @@ test('the Google Play card: the query, the track order, the empty card and the t
   assert.match(q, /FROM board_play_releases/);
   // the errors of the Play panel are rows of the card too, so a failing app does not vanish
   assert.match(q, /FROM board_errors WHERE panel = 'Google Play'/);
-  assert.match(c.template, /\{\{#each errors\}\}[^]*class="play-err"[^]*\{\{this\}\}[^]*\{\{\/each\}\}/);
-  assert.match(STYLES, /\.play-err/);
+  assert.match(c.template, /\{\{#each errors\}\}[^]*class="ui-error"[^]*\{\{this\}\}[^]*\{\{\/each\}\}/);
+  assert.match(UI_STYLES, /\.ui-error/);
   assert.match(q, /ORDER BY app, CASE track WHEN 'internal' THEN 0 WHEN 'alpha' THEN 1 WHEN 'closed' THEN 1 WHEN 'beta' THEN 2 WHEN 'open' THEN 2 WHEN 'production' THEN 3 ELSE 4 END/);
   // the title bar has the Play logo (inline SVG), the title and the console link, also when empty
   for (const t of [c.template, c.emptyTemplate]) {
-    assert.match(t, /^<div class="mdk play \{\{mode\}\}">/);
+    assert.match(t, /^<div class="mdk play \{\{mode\}\} ui-widget">/);
     // the Play logo: an empty span that play-logo.js fills
     assert.match(t, /<span class="pl-logo" aria-hidden="true"><\/span>/, 'the Play logo');
-    assert.match(t, /<div class="ttl-bar"><span class="pl-logo" aria-hidden="true"><\/span>\n?<span class="ttl one">Release Rollout – Google Play<\/span>/);
+    assert.match(t, /<div class="ui-title-bar"><span class="pl-logo" aria-hidden="true"><\/span>\n?<span class="ui-title one">Release Rollout – Google Play<\/span>/);
   }
   assert.match(c.emptyTemplate, /No Google Play data yet\./);
-  assert.match(c.template, /\{\{#with \(playHead data\)\}\}[^]*\{\{#if url\}\}<a class="ttl-link" href="\{\{url\}\}"[^>]*>Play Console ↗<\/a>\{\{\/if\}\}/);
+  assert.match(c.template, /\{\{#with \(playHead data\)\}\}[^]*\{\{toolLink url "Play Console"\}\}/);
   assert.match(c.template, /\{\{#each \(playApps data\)\}\}/);
   // the band: version, pill, caption on the left; the 4 steps on the right
-  assert.match(c.template, /class="pl-ver one" title="\{\{codes\}\}">\{\{version\}\}<[^]*class="pl-pill \{\{tone\}\}">\{\{pill\}\}<[^]*class="pl-cap one">\{\{caption\}\}</);
+  assert.match(c.template, /class="pl-ver ui-num-l one" title="\{\{codes\}\}">\{\{version\}\}<[^]*class="pl-pill \{\{tone\}\}">\{\{pill\}\}<[^]*class="pl-cap one">\{\{caption\}\}</);
   assert.match(c.template, /\{\{#each steps\}\}<div class="pl-step \{\{tone\}\}"><i><\/i><b>\{\{name\}\}<\/b><span>\{\{share\}\}<\/span><\/div>\{\{\/each\}\}/);
   for (const t of [c.template, c.emptyTemplate]) {
     // only the prepared texts of the helpers; `pct` is a helper of its own, so a field of that name would call it
@@ -421,7 +424,8 @@ test('the Google Play card: the query, the track order, the empty card and the t
     assert.doesNotMatch(t, /<img|<link|<script|https?:\/\//, 'inline SVG only, no external images, fonts or scripts');
   }
   assert.doesNotMatch(STYLES, /@import|url\(/, 'no external fonts or images');
-  for (const cls of ['.mdk.play', '.pl-step', '.pl-pill.good', '.pl-pill.warn', '.pl-pill.bad', '.mdk.light { --on-tone', '.mdk.dark { --on-tone']) assert.ok(STYLES.includes(cls), cls);
+  for (const cls of ['.pl-step', '.pl-pill.good', '.pl-pill.warn', '.pl-pill.bad']) assert.ok(STYLES.includes(cls), cls);
+  assert.ok(UI_STYLES.includes('--on-tone: light-dark('), 'the text on a solid pill is a token');
 });
 
 test('the Google Play helper: stable and in rollout (a staged rollout on production)', () => {
@@ -561,14 +565,14 @@ test('the brief has no health banner; the query still gives the verdict over all
   const e = brief.emptyTemplate;
   for (const t of [c, e]) {
     assert.doesNotMatch(t, /class="health|hl-ico|hl-word|Healthy/, 'no health banner');
-    assert.match(t, /class="refresh"/, 'the refresh button stays');
+    assert.match(t, /class="refresh ui-link-btn"/, 'the refresh button stays');
     assert.match(t, /\{\{greeting\}\}/, 'the greeting stays');
     assert.doesNotMatch(t, /<img|<link|<script|https?:\/\//);
   }
   assert.doesNotMatch(STYLES, /\.health|\.hl-/, 'no health styles');
   // an item title has the ink of its tone, also as a link; an item with a URL has the ↗ button to its console
   for (const t of ['bad', 'warn', 'good', 'info']) assert.ok(STYLES.includes(`.mdk .todo.${t} .todo-t { color: var(--`), t);
-  assert.match(c, /\{\{#if url\}\}<a class="todo-go" href="\{\{url\}\}" target="_blank" rel="noopener" title="Open in the console">↗<\/a>\{\{\/if\}\}/);
+  assert.match(c, /\{\{#if url\}\}\{\{#extLink url class="todo-go" title="Open in the console"\}\}↗\{\{\/extLink\}\}\{\{\/if\}\}/);
 });
 
 test('the brief title opens the panel view of its card (column view), else the console URL', () => {
@@ -580,7 +584,7 @@ test('the brief title opens the panel view of its card (column view), else the c
   const map = JSON.parse(/\{\{#if \(briefView view '([^']+)'\)\}\}/.exec(c)[1]);
   const idOf = (key) => d.cards.find((p) => p.key === key).id;
   assert.deepEqual(map, Object.fromEntries(['prs', 'pipelines', 'incidents', 'crash-all', 'crash-release'].map((k) => [k, idOf(k)])));
-  assert.match(c, /\{\{#if \(briefView view '[^']+'\)\}\}<a class="todo-t" href="\{\{briefView view '[^']+'\}\}" title="Open the widget">\{\{title\}\}<\/a>\{\{else if url\}\}<a class="todo-t" href="\{\{url\}\}" target="_blank" rel="noopener">/);
+  assert.match(c, /\{\{#if \(briefView view '[^']+'\)\}\}<a class="todo-t" href="\{\{briefView view '[^']+'\}\}" title="Open the widget">\{\{title\}\}<\/a>\{\{else if url\}\}\{\{#extLink url class="todo-t"\}\}\{\{title\}\}\{\{\/extLink\}\}/);
   // a board with only some panels on: only their cards are in the map
   const live = buildBoard({ enabled: ['prs', 'incidents'] });
   assert.deepEqual(Object.keys(JSON.parse(/briefView view '([^']+)'/.exec(live.cards[0].template)[1])).sort(), ['incidents', 'prs']);
@@ -691,6 +695,7 @@ test('every dashboard query runs as board_ro, and board_ro cannot write', { skip
   assert.deepEqual(links.map((l) => l.url), ['Android CI', 'iOS CI'].map((n) => pipeRows.find((r) => r.pipeline === n).url), 'the url of the pipeline');
   for (const l of links) assert.match(l.url, /\/_build\?definitionId=\d+$/, 'the page of the pipeline, not the list of the project');
   assert.equal(manyLinks, true, 'with 2 pipelines each link has its name');
+  assert.deepEqual(links.map((l) => [l.text, l.tip]), [['DevOps · Android CI', 'Azure DevOps · Android CI'], ['DevOps · iOS CI', 'Azure DevOps · iOS CI']], 'the text and the tooltip of the link');
   // the Incidents card on the demo data: 2 mine (1 in progress and due soon, 1 waiting), 2 unassigned (1 breached), 7 in all teams
   const incRows = JSON.parse(sql(`select json_agg(row_to_json(q)) from (${incPanel().sql}) q`, 'board_ro'));
   const ic = cardHelpers().incCard(incRows);
@@ -1006,14 +1011,94 @@ test('phone and tablet: the cards adapt to their width', () => {
   assert.match(crash.script, /new ResizeObserver\(\(\) => \{[^]*requestAnimationFrame\(\(\) => draw\(el\)\)/);
 });
 
-test('every title bar link ends with ↗ and sits on the right', () => {
+test('every title bar link is made by toolLink: it ends with ↗, has a tooltip and sits on the right', () => {
   for (const c of buildBoard().cards) {
     for (const t of [c.template, c.emptyTemplate]) {
-      for (const a of t.match(/<a class="ttl-link"[^>]*>[^<]*<\/a>/g) ?? []) assert.match(a, / ↗<\/a>$/, `${cardName(c)}: ${a}`);
+      // the title bar has no plain link and no copy of the markup of the tool link: only the helper
+      for (const bar of t.match(/<div class="ui-title-bar">.*?<\/div>/g) ?? []) {
+        assert.doesNotMatch(bar, /<a[ >]|ui-tool-link/, `${cardName(c)}: a title bar link must use {{toolLink}}: ${bar}`);
+      }
     }
   }
+  // the widgets that have a tool link in the title bar
+  const links = Object.fromEntries(buildBoard().cards.map((c) => [c.key, [...(c.template.match(/\{\{toolLink [^}]*\}\}/g) ?? [])]]));
+  assert.deepEqual(Object.keys(links).filter((k) => links[k].length), ['crash-all', 'crash-release', 'pipelines', 'incidents', 'play', 'sprint']);
+  assert.equal(links.incidents.length, 2, 'the Jira link of the Incidents widget: in the detail view and on the board');
   // the title takes the free space, so the links go to the right; the title bar has the deslop type (14 px, weight 500)
-  assert.match(STYLES, /\.mdk \.ttl \{ font-size: 14px; font-weight: 500; [^}]*margin-right: auto;/);
+  assert.match(UI_STYLES, /\.mdk \.ui-title \{ font-size: var\(--fs-l\); font-weight: 500; [^}]*margin-right: auto;/);
+});
+
+// Board UI (board/ui/ui.js) with the real Handlebars; helpers.js is loaded as well (backLink uses its helper viewUrl)
+function uiHandlebars(search = '?var-range=7d&viewPanel=panel-3') {
+  const hb = Handlebars.create();
+  const context = { board: { theme: { isDark: false } }, handlebars: hb };
+  new Function('context', uiSource)(context);
+  new Function('context', helpersSource)(context);
+  globalThis.window = { location: { pathname: '/', search } };
+  return (template, data = {}) => hb.compile(template)(data);
+}
+
+test('Board UI: toolLink escapes its values, ends with ↗, has a tooltip and prints nothing without a url', () => {
+  const run = uiHandlebars();
+  assert.equal(run('{{toolLink url "Jira" "Open the queue in Jira"}}', { url: 'https://x.test/q?a=1&b="2"' }),
+    '<a class="ui-tool-link" href="https://x.test/q?a&#x3D;1&amp;b&#x3D;&quot;2&quot;" target="_blank" rel="noopener" title="Open the queue in Jira">Jira ↗</a>');
+  assert.equal(run('{{toolLink url "Jira"}}', { url: '#' }), '<a class="ui-tool-link" href="#" target="_blank" rel="noopener" title="Open in Jira">Jira ↗</a>', 'the default tooltip');
+  assert.equal(run('{{toolLink url text}}', { url: '#', text: '<b>x</b>' }), '<a class="ui-tool-link" href="#" target="_blank" rel="noopener" title="Open in &lt;b&gt;x&lt;/b&gt;">&lt;b&gt;x&lt;/b&gt; ↗</a>', 'the text and the tooltip are escaped');
+  for (const url of ['', null, undefined]) assert.equal(run('{{toolLink url "Jira" "tip"}}', { url }), '', 'no url: nothing');
+  assert.equal(run('{{toolLink url (join " · " app "Crashlytics")}}', { url: '#', app: 'Android' }), '<a class="ui-tool-link" href="#" target="_blank" rel="noopener" title="Open in Android · Crashlytics">Android · Crashlytics ↗</a>');
+  assert.equal(run('{{join " · " a b c}}', { a: 'x', b: '', c: 'z' }), 'x · z', 'join leaves out empty parts');
+  delete globalThis.window;
+});
+
+test('Board UI: backLink goes back to the board; extLink opens a page in a new tab', () => {
+  const run = uiHandlebars();
+  assert.equal(run('{{backLink 3}}'), '<div class="ui-back"><a class="ui-link-btn" href="/?var-range&#x3D;7d">← Back to the board</a></div>', 'the address without viewPanel');
+  assert.equal(run('{{#extLink url class="one" title="T"}}{{name}}{{/extLink}}', { url: 'https://x.test/?a=1&b=2', name: 'A & B' }),
+    '<a href="https://x.test/?a&#x3D;1&amp;b&#x3D;2" target="_blank" rel="noopener" class="one" title="T">A &amp; B</a>', 'target and rel, the content is escaped');
+  assert.equal(run('{{#extLink url}}x{{/extLink}}', { url: '#' }), '<a href="#" target="_blank" rel="noopener">x</a>', 'no class: no class attribute');
+  assert.equal(run('{{#extLink url}}{{name}}{{/extLink}}', { url: '', name: 'Plain' }), 'Plain', 'no url: the content without a link');
+  delete globalThis.window;
+});
+
+test('Board UI: the tile has the same parts in every widget and state: head, detail, status, foot', () => {
+  const run = uiHandlebars();
+  const t = { n: 4, label: 'need my review', tone: 'warn', tip: 'Open', detail: 'A & B', detailTip: 'D', status: 'waits 3 days', statusTone: 'bad', foot: { label: 'All teams', value: 13 } };
+  assert.equal(run('{{tile t "/x" class="pt"}}', { t }),
+    '<a class="ui-tile warn pt" href="/x" title="Open"><span class="ui-tile-head"><b class="ui-num-l">4</b><span class="ui-tile-label">need my review</span></span>'
+    + '<span class="ui-tile-detail" title="D">A &amp; B</span><span class="ui-tile-status bad">waits 3 days</span>'
+    + '<span class="ui-tile-foot"><span>All teams</span><b>13</b></span></a>');
+  assert.equal(run('{{tile t "/x"}}', { t: { n: 0, label: 'unassigned' } }),
+    '<a class="ui-tile calm" href="/x"><span class="ui-tile-head"><b class="ui-num-l">0</b><span class="ui-tile-label">unassigned</span></span></a>', 'only the head; calm by default');
+  delete globalThis.window;
+  // both widgets build their tile with the helper, and their models have the same shape in both states
+  const prs = byName('Pull requests');
+  assert.ok(prs.template.includes(`{{tile tile (viewUrl ${prs.id} true) class="pt pt-review"}}`));
+  const inc = byName('Incidents');
+  assert.ok(inc.template.includes(`{{tile tile (viewUrl ${inc.id} true)}}`));
+  for (const tpl of [prs.template, inc.template]) assert.doesNotMatch(tpl, /class="[^"]*ui-tile/, 'no hand-made tile');
+  const h = cardHelpers();
+  const now = Date.now();
+  const pr = (over) => ({ repo: 'A', list: 'review', to_review: true, is_draft: false, title: 'Old', author: 'Bob', created_ms: now - 4 * 86400000, ...over });
+  assert.deepEqual(h.prCard([pr({})]).tile, { n: 1, label: 'need my review', tone: 'warn', tip: 'Open the PRs that need my review', detail: 'Old · Bob', detailTip: 'The oldest review request: Old', status: 'waits 4 days', statusTone: 'bad' });
+  assert.deepEqual(h.prCard([]).tile, { n: 0, label: 'need my review', tone: 'calm', tip: 'Open all PRs', detail: 'Nobody waits for you' }, 'the same label at 0');
+  const q = { total: 9, queue_url: '#' };
+  const un = (over) => ({ ...q, bucket: 'unassigned', key: 'SD-1', title: 'Down', status: 'New', status_category: 'new', state: 'soon', ...over });
+  assert.deepEqual(h.incCard([un({}), un({ key: 'SD-2', state: 'ok' })]).tile, { n: 2, label: 'unassigned', tone: 'warn', tip: 'Open the unassigned incidents', detail: 'SD-1 Down', detailTip: 'The most urgent unassigned incident: SD-1 Down', status: '1 at the time limit', statusTone: 'bad', foot: { label: 'All teams', value: 9 } });
+  assert.deepEqual(h.incCard([{ ...q, key: null }]).tile, { n: 0, label: 'unassigned', tone: 'calm', tip: 'Open the unassigned incidents', detail: 'Every incident has an owner', foot: { label: 'All teams', value: 9 } });
+});
+
+test('Board UI: ui.js is valid JavaScript, ui.css has the tokens, and every widget root has ui-widget (except the notification panel and the time range)', () => {
+  assert.doesNotThrow(() => new Function('context', uiSource));
+  for (const token of ['--text', '--muted', '--line', '--track', '--card', '--link', '--good-bg', '--warn-ink', '--bad-ink', '--info-bg', '--fs-xs', '--fs-num-l']) assert.ok(UI_STYLES.includes(token + ':'), token);
+  for (const c of buildBoard().cards) {
+    const root = c.template.match(/^<div class="mdk (\w+) /)[1];
+    const widget = !['brief', 'rng'].includes(root);
+    assert.equal(/^<div class="mdk \w+ \{\{mode\}\} ui-widget[ "{]/.test(c.template), widget, `${c.key}: ui-widget`);
+    if (c.emptyTemplate.includes('ui-widget')) assert.ok(widget, `${c.key}: the empty widget`);
+  }
+  // the compact widgets that open their detail view on a click
+  const opens = buildBoard().cards.filter((c) => c.template.includes(' ui-opens')).map((c) => c.key);
+  assert.deepEqual(opens, ['prs', 'pipelines', 'incidents']);
 });
 
 test('db/board.sql removes the old Grafana names (the views grafana_*, the function and the role grafana_ro) and stays idempotent', { skip: !available && 'Docker is not available' }, async (t) => {

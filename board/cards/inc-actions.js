@@ -2,7 +2,7 @@
 // It clicks the "my incidents" link, and the browser follows it.
 const root = context.element || document;
 const card = root.querySelector('.mdk.sla:not(.open)');
-const open = card && card.querySelector('a.ia-h');
+const open = card && card.querySelector('a.ui-headline');
 const onClick = (e) => {
   if (e.target.closest('a')) return;
   open.click();

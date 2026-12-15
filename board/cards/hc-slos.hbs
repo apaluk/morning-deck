@@ -1,15 +1,15 @@
-<div class="mdk hc {{mode}}">
-<div class="ttl-bar"><span class="ttl one">__TITLE__</span></div>
+<div class="mdk hc {{mode}} ui-widget">
+<div class="ui-title-bar"><span class="ui-title one">__TITLE__</span></div>
 {{#with (first data)}}
 <div class="sla-h">{{environment}} · {{total}} SLOs · {{triggered}} with a burn alert · {{over}} out of budget</div>
 {{/with}}
 {{#each (top4 data)}}
 <div class="hc-row" title="{{burn_alerts}}">
-<span class="hc-dot {{tone}}"></span>
-<a class="one" href="{{url}}" target="_blank" rel="noopener">{{name}}</a>
+<span class="ui-dot {{tone}}"></span>
+{{#extLink url class="one"}}{{name}}{{/extLink}}
 <span class="hc-num muted">{{pct compliance}} of {{target}}%</span>
 <span class="left {{tone}}">{{budget}}</span>
 </div>
 {{/each}}
-{{#if (moreThan4 data)}}<div class="more muted">+{{moreThan4 data}} more</div>{{/if}}
+{{#if (moreThan4 data)}}<div class="ui-more">+{{moreThan4 data}} more</div>{{/if}}
 </div>

@@ -65,19 +65,23 @@ hb.registerHelper('prCard', (rows) => {
     ['build', n('build'), 'build failed', 'no failed builds', 'bad'],
     ['author', n('author'), 'waiting for author', 'no PR waits for you', 'warn'],
     ['comments', open, 'open comments', 'no open comments', 'warn'],
-  ].map(([key, c, label, calm, tone]) => ({ key, n: c, label: c ? label : calm, tone: c ? tone : 'none' }));
+  ].map(([key, c, label, calm, tone]) => ({ key, n: c, label: c ? label : calm, tone: c ? tone : 'calm' }));
   // a review without a date is last: it cannot be the oldest
   const born = (p) => Number(p.created_ms) || Infinity;
   const reviews = all.filter((p, i) => f[i].review).sort((x, y) => born(x) - born(y));
   const first = reviews[0];
   const repos = repoCount(all);
-  return {
-    mine: n('mine'), repos: repos > 1 ? 'in ' + repos + ' repos' : '', problems, review: reviews.length,
-    oldest: first ? {
-      title: first.title, author: first.author || '', age: ago(first.created_ms) === 'now' ? 'just now' : ago(first.created_ms),
-      late: Date.now() - Number(first.created_ms) >= 2 * DAY,
-    } : null,
-  };
+  const oldest = first ? {
+    title: first.title, author: first.author || '', age: ago(first.created_ms) === 'now' ? 'just now' : ago(first.created_ms),
+    late: Date.now() - Number(first.created_ms) >= 2 * DAY,
+  } : null;
+  // the tile (Board UI helper tile): the reviews I owe, the oldest one and how long it waits
+  const tile = oldest
+    ? { n: reviews.length, label: 'need my review', tone: 'warn', tip: 'Open the PRs that need my review',
+      detail: oldest.title + (oldest.author ? ' · ' + oldest.author : ''), detailTip: 'The oldest review request: ' + oldest.title,
+      status: 'waits ' + oldest.age, statusTone: oldest.late ? 'bad' : '' }
+    : { n: 0, label: 'need my review', tone: 'calm', tip: 'Open all PRs', detail: 'Nobody waits for you' };
+  return { mine: n('mine'), repos: repos > 1 ? 'in ' + repos + ' repos' : '', problems, review: reviews.length, oldest, tile };
 });
 hb.registerHelper('prUpdated', (rows) => (rows && rows.length ? rows[0].updated_ms : null));
 // The filter classes of a PR row (f-<key>): the chips of the panel view show only the rows with their class (pr-actions.js)
@@ -140,6 +144,11 @@ hb.registerHelper('pipeStats', (rows) => {
     const url = r.url || r.project_url;
     if (url && !links.some((l) => l.name === r.pipeline)) links.push({ url, name: r.pipeline });
   }
+  // the text and the tooltip of each link in the title bar (helper toolLink): "DevOps · Android CI", with the name when there are several
+  for (const l of links) {
+    l.text = links.length > 1 ? 'DevOps · ' + l.name : 'DevOps';
+    l.tip = 'Azure DevOps · ' + l.name;
+  }
   return {
     total: runs.length, succeeded, failed, runs, links, manyLinks: links.length > 1,
     names: [...new Set(all.map((r) => r.pipeline).filter(Boolean))].join(' · '),
@@ -200,11 +209,21 @@ hb.registerHelper('incCard', (rows) => {
   if (breached.length) limit.push({ n: breached.length, tone: 'bad', label: 'breached · ' + breached[0].key, time: breached[0].time_left });
   if (soon.length) limit.push({ n: soon.length, tone: 'warn', label: 'due in < 24 h · next ' + soon[0].key, time: soon[0].time_left });
   const unDue = unassigned.filter((i) => i.state === 'breached' || i.state === 'soon').length;
+  const total = Number(first.total) || 0;
+  // the tile (Board UI helper tile): the unassigned incidents, the most urgent one, how many are at the time limit, and
+  // the total of all teams
+  const next = unassigned[0];
+  const foot = { label: 'All teams', value: total };
+  const tile = next
+    ? { n: unassigned.length, label: 'unassigned', tone: 'warn', tip: 'Open the unassigned incidents', detail: next.key + ' ' + (next.title || ''),
+      detailTip: 'The most urgent unassigned incident: ' + next.key + ' ' + (next.title || ''), status: unDue ? unDue + ' at the time limit' : '',
+      statusTone: 'bad', foot }
+    : { n: 0, label: 'unassigned', tone: 'calm', tip: 'Open the unassigned incidents', detail: 'Every incident has an owner', foot };
   return {
     mine: mine.length, groups, tip: groups.map((g) => g.n + ' ' + g.label).join(', ') || 'No incidents for you',
     limit, calm: mine.length ? 'nothing near the time limit' : '',
-    unassigned: unassigned.length, unDue, unTone: unassigned.length ? 'warn' : 'none',
-    total: Number(first.total) || 0, queueUrl: first.queue_url || '',
+    unassigned: unassigned.length, unDue, unTone: unassigned.length ? 'warn' : 'calm',
+    total, queueUrl: first.queue_url || '', tile,
   };
 });
 // The panel view: the queue line and 2 lists (mine, unassigned) with the status colour of each incident.
@@ -223,7 +242,6 @@ hb.registerHelper('moreThan4', (rows) => Math.max(0, (rows || []).length - 4));
 // The brief shows the most urgent items; `total` counts all of them
 hb.registerHelper('notShown', (rows) => (rows && rows.length ? Math.max(0, Number(rows[0].total) - rows.length) : 0));
 hb.registerHelper('num', (v) => (v === null || v === undefined || v === '' ? '–' : Number(v).toLocaleString('en-GB')));
-hb.registerHelper('inc', (i) => Number(i) + 1);
 // The build button of a PR: {label, title, params}. params goes into a hidden span as JSON text (pr-actions.js reads it).
 hb.registerHelper('act', (v) => {
   let a = v;

@@ -1,11 +1,11 @@
-<div class="mdk hcqs {{mode}}">
-<div class="ttl-bar"><span class="ttl one">__TITLE__</span></div>
+<div class="mdk hcqs {{mode}} ui-widget">
+<div class="ui-title-bar"><span class="ui-title one">__TITLE__</span></div>
 <div class="hcq">
 {{#each data}}
 <div class="hcq-col">
-<div class="hcq-h"><a class="one" href="{{url}}" target="_blank" rel="noopener">{{label}}</a><span class="muted">last {{time_window}}</span></div>
-{{#if error}}<div class="bad one" title="{{error}}">⚠ {{error}}</div>{{else}}
-<div class="hcq-total {{tone}}">{{num total}}</div>
+<div class="hcq-h">{{#extLink url class="one"}}{{label}}{{/extLink}}<span class="muted">last {{time_window}}</span></div>
+{{#if error}}<div class="ui-error one" title="{{error}}">⚠ {{error}}</div>{{else}}
+<div class="ui-num-m {{tone}}">{{num total}}</div>
 {{#each (json top)}}
 <div class="hcq-row"><span class="one" title="{{key}}">{{short}}</span><span class="muted">{{num value}}</span></div>
 {{/each}}

@@ -14,6 +14,7 @@ import { available, startDemoDb, RO_PASSWORD } from './board-db.mjs';
 
 const read = (file) => readFileSync(join(ROOT, file), 'utf8').replace(/\r\n/g, '\n');
 const helpers = read('board/cards/helpers.js');
+const ui = read('board/ui/ui.js');
 const grid = (b = buildBoard()) => b.cards.filter((c) => !c.header);
 
 test('the cards: unique keys and ids, the range chooser in the header', () => {
@@ -99,10 +100,8 @@ test('every expanded card view has the back link at the top, before the content'
   assert.ok(cards.length >= 3);
   for (const c of cards) {
     const html = c.template;
-    const back = html.search(/\{\{viewUrl \d+ false\}\}/);
+    const back = html.search(/\{\{backLink \d+\}\}/);
     assert.ok(back > 0, `${c.key}: no back link`);
-    assert.match(html.slice(back - 100, back), /← Back to the board|class="back-top"/, c.key);
-    assert.match(html.slice(back, back + 200), /← Back to the board/, c.key);
     const content = html.indexOf('{{#each', html.search(/\(expanded \d+\)/));
     assert.ok(content === -1 || back < content, `${c.key}: the back link is not at the top`);
   }
@@ -110,6 +109,7 @@ test('every expanded card view has the back link at the top, before the content'
 
 test('the scripts and helpers are valid JavaScript; the scripts have no layout code', () => {
   assert.doesNotThrow(() => new Function('context', helpers));
+  assert.doesNotThrow(() => new Function('context', ui));
   for (const c of buildBoard().cards) {
     assert.doesNotThrow(() => new Function('context', c.script), c.key);
     assert.ok(!c.script.includes('react-grid-item'), `${c.key}: no grid code`);
@@ -122,7 +122,7 @@ test('the scripts and helpers are valid JavaScript; the scripts have no layout c
 test('the brief has the Setup and Refresh buttons; the board hides them (its header has them)', () => {
   const brief = buildBoard().cards[0];
   for (const t of [brief.template, brief.emptyTemplate]) {
-    assert.match(t, /<span class="brief-btns"><a class="setup"[^>]*>⚙ Setup<\/a><span class="refresh"[^>]*>↻ Refresh<\/span><\/span>/);
+    assert.match(t, /<span class="brief-btns"><a class="setup ui-link-btn"[^>]*>⚙ Setup<\/a><span class="refresh ui-link-btn"[^>]*>↻ Refresh<\/span><\/span>/);
   }
   assert.match(read('board/board.css'), /\.mdk \.brief-btns \{ display: none; \}/);
   // the header: the title, the range chooser, Setup, Refresh and Edit layout, left to right; light and dark colours
@@ -131,11 +131,15 @@ test('the brief has the Setup and Refresh buttons; the board hides them (its hea
   assert.ok(at.every((n, i) => n > 0 && (i === 0 || n > at[i - 1])), 'the order of the header');
   const css = read('board/board.css');
   assert.match(css, /\.hdr \{[^}]*height: 32px;/);
-  assert.match(css, /prefers-color-scheme: dark/);
-  const palette = read('board/cards/cards.css');
+  assert.match(read('board/ui/ui.css'), /:root \{ color-scheme: light dark; \}/, 'the page follows prefers-color-scheme');
+  assert.match(read('board/ui/ui.css'), /\.mdk\.dark \{ color-scheme: dark; \}/, 'a widget follows its class');
+  // the colours are tokens of Board UI: defined in ui.css only; the page and the widgets have no hex colour of their own
+  const palette = read('board/ui/ui.css');
   for (const colour of ['#f2f2f7', '#ffffff', '#e6e6ef', '#202020', '#797979', '#0073ff', '#0f0f0f', '#363636', '#a6a6a6', '#53a1ff']) {
-    assert.ok(palette.includes(colour) && css.includes(colour), `${colour} is a colour of cards.css`);
+    assert.ok(palette.includes(colour), `${colour} is a colour of ui.css`);
   }
+  assert.doesNotMatch(css, /#[0-9a-f]{3,8}\b/i, 'board.css has no hex colour');
+  assert.doesNotMatch(read('board/cards/cards.css'), /#[0-9a-f]{3,8}\b/i, 'cards.css has no hex colour');
 });
 
 test('the variables: only values of the lists go into a query', () => {
@@ -209,7 +213,9 @@ test('every card runs as board_ro against the demo data, and board_ro cannot wri
   const render = (card, rows, search = '') => {
     window.location.search = search;
     const hb = Handlebars.create();
-    new Function('context', helpers)({ board: { theme: { isDark: false } }, handlebars: hb });
+    const context = { board: { theme: { isDark: false } }, handlebars: hb };
+    new Function('context', ui)(context);
+    new Function('context', helpers)(context);
     return hb.compile(rows.length ? card.template : card.emptyTemplate)({ data: rows });
   };
   for (const card of board.cards) {

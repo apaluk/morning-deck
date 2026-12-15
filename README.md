@@ -92,8 +92,8 @@ workflow/              template.json (n8n nodes, with %%config%% and @file: plac
                        (the answer of the refresh webhook)
 panels/<name>/         one folder per integration: panel.json (nodes and setup fields), setup.mjs, Code node sources, store.sql
 db/                    schema.sql (tables), board.sql (read-only role and views)
-board/                 the board: index.html, board.js, board.css, layout-merge.js, the Dockerfile, and cards/
-                       (templates, styles and scripts of the widgets)
+board/                 the board: index.html, board.js, board.css, layout-merge.js, the Dockerfile, ui/ (Board UI:
+                       the shared styles and helpers) and cards/ (templates, styles and scripts of the widgets)
 scripts/               setup page and wizard, build, deploy, board (board-server.mjs: the server; board.mjs and cards.mjs: the widgets)
 test/                  node:test tests and fixtures (made-up data only)
 ```

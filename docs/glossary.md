@@ -38,7 +38,12 @@ _In code_: `card()` in `scripts/cards.mjs`, `board/cards/`
 **Widget title bar**:
 The top line of a widget. It has the title and the links to the tools of the data, for example Jira.
 _Avoid_: ttl-bar, card header
-_In code_: the CSS class `ttl-bar`
+_In code_: the CSS class `ui-title-bar`
+
+**Board UI**:
+The shared parts of the widgets: colors, type, and components such as the title bar, the count row and the status dot. A widget builds its look from them.
+_Avoid_: kit, design system
+_In code_: `board/ui/`, `docs/ui.md`
 
 **Detail view**:
 One widget shown on the whole board, with more detail. A link at the top leads back to the board.
