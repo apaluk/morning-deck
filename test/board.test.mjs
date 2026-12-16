@@ -321,3 +321,21 @@ test('the Setup panel has the three sections, the connection line, the folded li
   for (const part of ['Morning message', 'Sync schedule', '/api/setup/settings', '/api/setup/message/send', 'npm run setup']) assert.ok(settings.includes(part), part);
   assert.doesNotMatch(settings, /localStorage|sessionStorage|console\./);
 });
+
+test('a tablet and a phone: the Pipelines widget keeps a definite height (issue #18)', () => {
+  // the compact widget is a size container (cards.css) and the ring uses cqh units: every parent between the grid item
+  // and .mdk.pipes needs a definite height, or the widget collapses to 0 px in the narrow layout
+  assert.match(read('board/cards/cards.css'), /\.mdk\.pipes:not\(\.open\) \{ container-type: size;/);
+  const css = read('board/board.css');
+  const narrow = css.slice(css.indexOf('@media (max-width: 1099.98px)'));
+  assert.ok(narrow.length < css.length, 'the narrow-layout block exists');
+  const item = '#grid.grid-stack > .grid-stack-item:has(.mdk.pipes:not(.open):not(.empty))';
+  const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  assert.match(narrow, new RegExp(`${esc(item)} \\{ height: \\d+px !important; \\}`), 'the grid item has a fixed height');
+  const rule = narrow.match(new RegExp(`((?:${esc(item)}[^{,]*,\\s*)+${esc(item)}[^{]*)\\{ height: 100% !important; \\}`));
+  assert.ok(rule, 'the parents of the widget fill the item');
+  const sels = rule[1].split(',').map((s) => s.trim().slice(item.length).trim());
+  for (const part of ['> .grid-stack-item-content', '.card-box', '.card-row']) assert.ok(sels.includes(part), `${part} has height 100%`);
+  // the generic narrow rule for widgets leaves the Pipelines widget out
+  assert.match(narrow, /\.mdk:not\(\.pipes\) \{ height: auto !important;/);
+});
