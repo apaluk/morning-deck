@@ -5,6 +5,8 @@ Board UI is the set of shared parts of the widgets. The names are in the [glossa
 - `board/ui/ui.css` has the tokens and the components. Component classes start with `ui-`.
 - `board/ui/ui.js` has the Handlebars helpers of the components. It gets the same `context` as
   `board/cards/helpers.js`. The page runs it first.
+- `board/ui/icons.js` and `board/ui/parts.js` are ES modules for the page of the board (not for the widget templates). They
+  draw the icons and build the DOM of the edit mode and of the side panels.
 - A rule that only one widget needs stays in `board/cards/cards.css`, with its own name.
 
 Build widget UI from these components. An element that two or more widgets share goes into Board UI. Do not copy a
@@ -72,11 +74,11 @@ current page without `viewPanel`.
 ## Text button: `ui-link-btn`
 
 A link or a button that looks like text: 12 px, weight 600, link color, underline on hover. Use it for the back link, the
-buttons of the header, Refresh and Setup of the notification panel and "✕ Clear". `ui-link-btn muted` is grey. A
+buttons of the header, Refresh of the notification panel and "✕ Clear". `ui-link-btn muted` is grey. A
 button with `aria-pressed="true"` has the text color.
 
 ```html
-<button class="ui-link-btn" type="button" aria-pressed="false">✥ Edit layout</button>
+<button class="ui-link-btn" type="button" aria-pressed="false">✎ Edit board</button>
 ```
 
 ## External link: `extLink`
@@ -200,6 +202,33 @@ says that a section has no rows. On a narrow screen (up to 760 px) a row becomes
 <div class="ui-more">+3 more</div>
 <div class="ui-error">⚠ Quota exceeded</div>
 ```
+
+## The page of the board: edit mode, panels and forms
+
+These parts are for the page of the board, not for the inside of a widget. They use the tokens of `:root`. A script draws
+every icon (`icon(name)` of `board/ui/icons.js`): no template has an `<svg>`. The builders are in `board/ui/parts.js`.
+
+| Class | Builder | Use |
+| --- | --- | --- |
+| `ui-icon` | `icon(name)` | An icon of 16 px that has the color of the text. Names: grip, pencil, trash, plus, x, check, chevron, search, upload, gear. |
+| `ui-icon-btn` | `iconBtn({ icon, title, cls, onClick })` | A button of 28 px with only an icon. `title` is the tooltip. `danger` makes the hover red. |
+| `ui-btn` | `btn({ text, kind, icon, onClick })` | A text button. `kind`: empty, `primary`, `danger` or `ghost`. |
+| `ui-toolbar` | `toolbar(...buttons)` | The toolbar on the corner of a widget. It shows only in edit mode (`body.editing`). |
+| `ui-confirm` | `confirmOverlay({ title, text, onConfirm, onCancel })` | The question on top of a widget, for example before it is removed. It shows an error inside itself. |
+| `ui-popover`, `ui-search`, `ui-pick` | `popover({ anchor, content })` | A list under a button, for example the Add widget list. It closes on Escape and on a click outside. |
+| `ui-add-tile` | `addTile({ onClick })` | The dashed box "Add widget" at the end of the board. |
+| `ui-logo` | `kindLogo(badge)` | The coloured square with the badge text of a widget kind. |
+| `ui-sheet` | | The side panel of 460 px. Parts: `ui-sheet-head`, `ui-sheet-body`, `ui-sheet-foot`, and `ui-sec` (a section with an `h4`). |
+| `ui-field`, `ui-label`, `ui-input`, `ui-help` | | A form field: the label, the input, and the help text below it. |
+| `ui-ok` | | The green line "✓ Uses your … connection". |
+| `ui-checks`, `ui-check` | | A checklist in a box. Use `ui-segs` for a choice of two or three values. |
+| `ui-fold` | | A folded group (`<details>`), for example Alert limits. |
+| `ui-limits` | | A grid of label and number. |
+| `ui-drop` | | A box to drop a file or select it. |
+| `ui-spin`, `ui-busy` | | A spinner, and a line with a spinner and a text such as "Syncing the first data…". |
+| `preview-slot`, `preview-tag` | | The outline and the tag PREVIEW or EDITING on the widget that shows unsaved settings. |
+
+On a tablet or a phone (up to 1099 px) the grip is hidden: the widgets can be edited, added and removed, not moved.
 
 ## Not in Board UI
 

@@ -1,0 +1,84 @@
+// Board UI parts for the page of the board (docs/ui.md): small builders for the DOM of the edit mode, the Setup panel and the
+// Board settings panel. They use the classes of board/ui/ui.css (ui-icon-btn, ui-btn, ui-toolbar, ui-confirm, ui-popover,
+// ui-add-tile ...). Plain ES module.
+import { icon } from './icons.js';
+export { icon };
+
+/**
+ * el('div', { class: 'x', text: 'Hi', title: 'T', on: { click: fn } }, child, 'text'): a DOM element.
+ * `text` sets textContent. Any other key is an attribute (a value of false, null or undefined is left out).
+ * Children can be nodes, text, or lists of them. Text is never read as HTML.
+ */
+export function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs ?? {})) {
+    if (value === false || value === null || value === undefined) continue;
+    if (key === 'text') node.textContent = value;
+    else if (key === 'on') for (const [type, fn] of Object.entries(value)) node.addEventListener(type, fn);
+    else if (key === 'value') node.value = value;
+    else node.setAttribute(key, value === true ? '' : String(value));
+  }
+  const add = (c) => { if (Array.isArray(c)) c.forEach(add); else if (c !== null && c !== undefined && c !== false) node.append(c); };
+  children.forEach(add);
+  return node;
+}
+
+/** An icon button: 28 px, only an icon. `title` is the tooltip and the name for a screen reader. */
+export function iconBtn({ icon: name, title, cls = '', onClick }) {
+  return el('button', { type: 'button', class: `ui-icon-btn ${cls}`.trim(), title, 'aria-label': title, on: onClick ? { click: onClick } : {} }, icon(name));
+}
+
+/** A text button. kind: '' (plain), 'primary', 'danger' or 'ghost'. */
+export function btn({ text, kind = '', icon: name, onClick, title, disabled }) {
+  return el('button', { type: 'button', class: `ui-btn${kind ? ` ui-btn-${kind}` : ''}`, title, disabled, on: onClick ? { click: onClick } : {} }, name ? icon(name) : null, text);
+}
+
+/** The toolbar on the corner of a widget in the edit mode: a row of icon buttons. */
+export const toolbar = (...buttons) => el('div', { class: 'ui-toolbar' }, buttons);
+
+/** The question on top of a widget: a title, a text and two buttons. Cancel calls onCancel. */
+export function confirmOverlay({ title, text, confirmText = 'Remove', onConfirm, onCancel }) {
+  const message = el('div', { class: 'ui-confirm-msg ui-error', role: 'alert', hidden: true });
+  const ok = btn({ text: confirmText, kind: 'danger', onClick: async () => {
+    ok.disabled = true;
+    try { await onConfirm(); } catch (e) { message.hidden = false; message.textContent = e.message; ok.disabled = false; }
+  } });
+  return el('div', { class: 'ui-confirm', role: 'alertdialog', 'aria-label': title },
+    el('b', { text: title }), el('div', { class: 'muted', text }), message,
+    el('div', { class: 'ui-confirm-acts' }, btn({ text: 'Cancel', onClick: onCancel }), ok));
+}
+
+/**
+ * A popover under `anchor`. `content` is a node. It closes on Escape and on a click outside. Returns { node, close }.
+ * `parent` is the element that is `position: relative` (the default is the anchor itself).
+ */
+export function popover({ anchor, content, parent = anchor, onClose = () => {} }) {
+  const node = el('div', { class: 'ui-popover', role: 'dialog' }, content);
+  parent.appendChild(node);
+  // no room under the anchor: open it above, or scroll it into view
+  const box = node.getBoundingClientRect();
+  if (box.bottom > window.innerHeight) {
+    if (anchor.getBoundingClientRect().top > box.height + 12) Object.assign(node.style, { top: 'auto', bottom: '100%', marginTop: '0', marginBottom: '6px' });
+    else node.scrollIntoView({ block: 'nearest' });
+  }
+  const outside = (e) => { if (!node.contains(e.target)) close(); };
+  const key = (e) => { if (e.key === 'Escape') close(); };
+  function close() {
+    document.removeEventListener('mousedown', outside, true);
+    document.removeEventListener('keydown', key, true);
+    node.remove();
+    onClose();
+  }
+  // a click that opened the popover must not close it
+  setTimeout(() => { document.addEventListener('mousedown', outside, true); document.addEventListener('keydown', key, true); });
+  return { node, close };
+}
+
+/** The "Add widget" tile: the last box of the board in the edit mode. */
+export function addTile({ text = 'Add widget', onClick }) {
+  return el('button', { type: 'button', class: 'ui-add-tile', on: { click: onClick } },
+    el('span', { class: 'ui-add-in' }, el('span', { class: 'ui-add-plus' }, icon('plus')), el('span', { text })));
+}
+
+/** The coloured square with the text of a widget kind (badge: { text, color }). */
+export const kindLogo = (badge, size = 32) => el('span', { class: 'ui-logo', style: `background:${badge?.color ?? 'var(--muted)'};width:${size}px;height:${size}px`, text: badge?.text ?? '' });

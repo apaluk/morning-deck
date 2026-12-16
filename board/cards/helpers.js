@@ -378,10 +378,10 @@ const viewUrl = (id, open) => {
   return window.location.pathname + '?' + p.toString();
 };
 hb.registerHelper('viewUrl', viewUrl);
-// A brief item: the panel view of its card (column view), or '' when the item has none or the card is not on the board.
-// views: a JSON map from card keys to panel ids (scripts/cards.mjs puts it into brief.hbs).
-hb.registerHelper('briefView', (view, views) => {
-  let ids = {};
-  try { ids = JSON.parse(views); } catch { /* no map */ }
-  return view && ids[view] ? viewUrl(ids[view], true) : '';
+// A brief item: the detail view of its widget (column widget), or '' when the widget has none.
+// views: a JSON list of the ids of the widgets that have a detail view (scripts/cards.mjs puts it into brief.hbs).
+hb.registerHelper('briefView', (widget, views) => {
+  let ids = [];
+  try { ids = JSON.parse(views); } catch { /* no list */ }
+  return widget && ids.includes(widget) ? viewUrl(widget, true) : '';
 });

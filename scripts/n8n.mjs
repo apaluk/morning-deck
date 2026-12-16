@@ -98,6 +98,16 @@ export async function deployWorkflow(api, wf, workflowId) {
   return id;
 }
 
+
+/**
+ * The auth part of an HTTP Request node for a credential type. The generic types (Basic auth, a header, a query
+ * parameter, a bearer token) need genericCredentialType; a service type (for example jiraSoftwareCloudApi) needs
+ * predefinedCredentialType. With the wrong one, n8n sends the request without auth.
+ */
+export const GENERIC_AUTH = ['httpBasicAuth', 'httpHeaderAuth', 'httpQueryAuth', 'httpDigestAuth', 'httpBearerAuth', 'httpCustomAuth'];
+export const authOf = (type) => (GENERIC_AUTH.includes(type)
+  ? { authentication: 'genericCredentialType', genericAuthType: type }
+  : { authentication: 'predefinedCredentialType', nodeCredentialType: type });
 /**
  * Calls an API with an n8n credential. n8n never gives out a stored secret, so the call is made by n8n itself:
  * a temporary workflow (webhook -> HTTP Request with the credential -> Code) is created, called once and deleted.
@@ -113,7 +123,7 @@ export async function callWithCredential(api, n8nUrl, { type, ref, url, method =
       { id: randomUUID(), name: 'Probe webhook', type: 'n8n-nodes-base.webhook', typeVersion: 2.2, position: [0, 0], webhookId: randomUUID(),
         parameters: { httpMethod: 'GET', path, responseMode: 'lastNode', options: {} } },
       { id: randomUUID(), name: 'Probe request', type: 'n8n-nodes-base.httpRequest', typeVersion: 4.2, position: [240, 0], onError: 'continueRegularOutput',
-        parameters: { method, url, authentication: 'predefinedCredentialType', nodeCredentialType: type, options: {} },
+        parameters: { method, url, ...authOf(type), options: {} },
         credentials: { [type]: { id: ref.id, name: ref.name } } },
       { id: randomUUID(), name: 'Probe result', type: 'n8n-nodes-base.code', typeVersion: 2, position: [480, 0],
         parameters: { mode: 'runOnceForAllItems', language: 'javaScript', jsCode:

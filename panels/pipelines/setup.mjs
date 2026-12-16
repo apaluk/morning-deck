@@ -60,24 +60,18 @@ export default async function setup(ctx, { previous, defaults, credentials }) {
   // Pipelines of other organizations or projects stay as they were.
   definitions.push(...(prev.definitions ?? []).filter((d) => d.org !== org || d.project !== project));
 
-  say('The widget and the notification panel warn when the share of failed runs is too high (0.1 means 10 %).');
-  const fraction = (v) => (Number(v) > 0 && Number(v) <= 1 ? '' : 'Type a number above 0 and up to 1, for example 0.1.');
-  const failWarn = Number(await ask('Failure rate that shows a warning (0 to 1)', String(prev.failWarn ?? defaults.failWarn), { check: fraction }));
-  const failBad = Number(await ask('Failure rate that shows an alert (0 to 1, not below the warning)', String(Math.max(prev.failBad ?? defaults.failBad, failWarn)), {
-    check: (v) => fraction(v) || (Number(v) >= failWarn ? '' : `Type a number from ${failWarn} to 1.`),
-  }));
-
-  return { config: { ...prev, failWarn, failBad, definitions }, credentials: { azureDevOps: ref } };
+  say('The failure rate limits are settings of each widget. Change them on the board (Edit board, then the pencil of the widget).');
+  return { config: { ...prev, definitions }, credentials: { azureDevOps: ref } };
 }
 
 // ---- For the setup page (scripts/setup-ui.mjs). The fields are in panel.json → setup. ----
 export const credentialData = (input) => ({ user: 'pat', password: input.pat });
 
-/** Checks the token and loads the pipelines of the first row's project. */
-export async function lookup({ values, input, http }) {
+/** Checks the token and loads the pipelines of the first row's project (items: one row for each pipeline). */
+export async function lookup({ values, input, http, saved }) {
   const { org, project } = (values.definitions ?? [])[0] ?? {};
-  if (!org || !project) throw new Error('Type the organization and project in the first pipeline row first.');
-  if (!input.pat) throw new Error('Type the Personal Access Token first. n8n does not show a saved token.');
+  if (!org || !project) throw new Error('Type the organization and project first.');
+  if (!input.pat && !saved) throw new Error('Type the Personal Access Token first. n8n does not show a saved token.');
   const auth = { user: 'pat', password: input.pat };
   let list;
   try {
@@ -85,8 +79,8 @@ export async function lookup({ values, input, http }) {
   } catch (e) {
     throw new Error(`The token does not work for ${org}/${project} (${e.message}).`);
   }
-  const options = list.map((d) => ({ value: d.id, label: d.name })).sort((a, b) => a.label.localeCompare(b.label));
-  return { message: `The token works. ${options.length} pipelines are in the list of the Pipeline ID column.`, options: { 'definitions.definitionId': options }, values: {} };
+  const items = list.map((d) => ({ org, project, definitionId: d.id, label: d.name })).sort((a, b) => a.label.localeCompare(b.label));
+  return { message: `The token works. ${items.length} pipelines found.`, items, values: {} };
 }
 
 /** A pipeline address: https://dev.azure.com/<org>/<project>/_build?definitionId=<id> (or <org>.visualstudio.com). */
@@ -103,9 +97,5 @@ export function fromLink(link) {
   return { message: 'Filled the organization and project. The address has no pipeline: open the pipeline to get its ID too.', row: { key: 'definitions', values: { org, project } } };
 }
 
-/** The thresholds as numbers, and the warning not above the alert. */
-export function normalize(config) {
-  const failWarn = Number(config.failWarn ?? 0.1);
-  const failBad = Math.max(failWarn, Number(config.failBad ?? 0.25));
-  return { ...config, failWarn, failBad };
-}
+/** Nothing to change: the failure rate limits are settings of each widget now. */
+export const normalize = (config) => config;

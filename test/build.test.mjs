@@ -4,6 +4,7 @@ import vm from 'node:vm';
 import { readFileSync, existsSync } from 'node:fs';
 import { buildWorkflow } from '../scripts/build.mjs';
 import { exampleConfig, runAll } from './harness.mjs';
+import { KINDS } from '../scripts/widgets.mjs';
 
 test('the workflow has no placeholders left and every Code node compiles', () => {
   const wf = buildWorkflow(exampleConfig);
@@ -41,8 +42,10 @@ test('a credential given as { name, id } binds to that n8n credential', () => {
   for (const c of jira) assert.deepEqual(c, { id: 'abc123', name: 'Jira' });
 });
 
+// The example config with only the widgets of these integrations (the build derives page.panels and the sections)
 const onlyPanels = (panels) => {
-  const config = { ...exampleConfig, page: { ...exampleConfig.page, panels } };
+  const config = structuredClone(exampleConfig);
+  config.page.widgets = config.page.widgets.filter((w) => panels.includes(KINDS[w.kind]?.integration));
   for (const key of ['prs', 'crashlytics', 'incidents', 'googleplay', 'honeycomb', 'sprint', 'pipelines']) if (!panels.includes(key)) delete config[key];
   return config;
 };
@@ -56,7 +59,7 @@ test('all panels: triggers → PRs → Crashlytics → Incidents → Google Play
   assert.deepEqual(next(wf, 'Save snapshot'), ['Store PRs']);
   assert.deepEqual(next(wf, 'Store PRs'), ['Crashlytics config']);
   assert.deepEqual(next(wf, 'Crashlytics snapshot'), ['Store Crashlytics']);
-  assert.deepEqual(next(wf, 'Store Crashlytics'), ['Get incident queue']);
+  assert.deepEqual(next(wf, 'Store Crashlytics'), ['Incidents config']);
   assert.deepEqual(next(wf, 'Incidents snapshot'), ['Store incidents']);
   assert.deepEqual(next(wf, 'Store incidents'), ['Play config']);
   assert.deepEqual(next(wf, 'Play config'), ['Open Play edit']);
@@ -95,7 +98,7 @@ test('the workflow does not serve an HTML page: the board shows the data', () =>
 
 test('without googleplay: Store incidents → Load snapshots', () => {
   const wf = buildWorkflow(onlyPanels(['prs', 'crashlytics', 'incidents']));
-  assert.deepEqual(next(wf, 'Store Crashlytics'), ['Get incident queue']);
+  assert.deepEqual(next(wf, 'Store Crashlytics'), ['Incidents config']);
   assert.deepEqual(next(wf, 'Store incidents'), ['Load snapshots']);
 });
 
@@ -156,7 +159,7 @@ test('a panel that is not in page.panels has no nodes, credentials or config', (
   const wf = buildWorkflow(onlyPanels(['incidents']));
   const names = new Set(wf.nodes.map((n) => n.name));
   assert.ok(!names.has('Config') && !names.has('Action webhook') && !names.has('Crashlytics config') && !names.has('Honeycomb session') && !names.has('Sprint config'));
-  assert.deepEqual(next(wf, 'Every hour'), ['Get incident queue']);
+  assert.deepEqual(next(wf, 'Every hour'), ['Incidents config']);
   assert.deepEqual(next(wf, 'Store incidents'), ['Load snapshots']);
   assert.ok(!names.has('Store PRs') && !names.has('Store Crashlytics') && !names.has('Store sprint'));
   assert.ok(!names.has('Pipelines config') && !names.has('Store pipelines'));
@@ -175,8 +178,21 @@ test('no panels: the triggers go straight to Collect snapshots', () => {
   assert.deepEqual(next(wf, 'Load snapshots'), ['Collect snapshots']);
 });
 
-test('an unknown panel name fails the build', () => {
-  assert.throws(() => buildWorkflow(onlyPanels(['nope'])), /unknown panel "nope"/);
+test('a widget of an unknown kind adds no nodes', () => {
+  const config = onlyPanels(['prs']);
+  config.page.widgets.push({ id: 'wx', kind: 'nope', settings: {} });
+  const names = new Set(buildWorkflow(config).nodes.map((n) => n.name));
+  assert.ok(names.has('Store PRs') && !names.has('Store incidents'));
+});
+
+test('the panels of the workflow follow the widgets: a second widget of a kind adds no nodes, the last one removes them', () => {
+  const two = structuredClone(exampleConfig);
+  two.page.widgets.push({ id: 'wpipes2', kind: 'pipelines', settings: { definitions: [], limits: {} } });
+  const names = (c) => buildWorkflow(c).nodes.map((n) => n.name).sort();
+  assert.deepEqual(names(two), names(exampleConfig));
+  const none = structuredClone(exampleConfig);
+  none.page.widgets = none.page.widgets.filter((w) => w.kind !== 'pipelines');
+  assert.ok(!names(none).includes('Store pipelines') && names(exampleConfig).includes('Store pipelines'));
 });
 
 test('collect: merges the saved panel rows; newest generatedAt wins', () => {
@@ -247,10 +263,16 @@ test('the morning message: its nodes are in the workflow only when it is on', as
   assert.equal(node('Message webhook').parameters.path, `${exampleConfig.n8n.webhookPath}/message`);
   // the same query as the brief of the dashboard, without variables
   const sql = node('Message items').parameters.query;
-  assert.match(sql, /^WITH latest AS \(/);
-  assert.match(sql, /FROM items ORDER BY sev, ord, title LIMIT \d+$/);
+  assert.match(sql, /^WITH w AS \(/);
+  assert.match(sql, /FROM picked ORDER BY sev, ord, title LIMIT \d+$/);
   assert.ok(!sql.includes('${'), 'no variable is left');
   assert.match(sql, /interval '7d'/);
+  // the widgets of the board are the parameter $1: [{ id, kind, settings }] as a JSON text
+  assert.equal(node('Message items').parameters.options.queryReplacement.startsWith('={{ ['), true);
+  const list = node('Message items').parameters.options.queryReplacement;
+  const text = list.replaceAll('\\u007b', '{').replaceAll('\\u007d', '}').replaceAll('\\"', '"');
+  assert.ok(text.includes('"kind":"prs"') && text.includes('"id":"crash-all"'), 'every widget of the config is in the list');
+  assert.ok(!/[{}]\}/.test(list.slice(3, -3)), 'no }} inside: n8n would end the expression there');
   // the address without its secret part is in the node; the secret is the n8n credential
   assert.equal(node('Send to Teams').parameters.url, exampleConfig.message.webhookUrl);
   assert.deepEqual(node('Send to Teams').credentials, { httpQueryAuth: { id: 't1', name: 'Teams webhook' } });

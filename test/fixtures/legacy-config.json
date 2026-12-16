@@ -1,0 +1,175 @@
+{
+  "n8n": {
+    "workflowName": "Morning Deck",
+    "webhookPath": "morning-deck",
+    "schedule": "0 * * * *"
+  },
+  "credentials": {
+    "azureDevOps": "Azure DevOps",
+    "google": "Crashlytics viewer",
+    "jira": "Jira",
+    "honeycomb": "Honeycomb MCP",
+    "postgres": "Morning Deck DB",
+    "googlePlay": "Google Play viewer",
+    "teams": "Teams webhook"
+  },
+  "page": {
+    "panels": [
+      "prs",
+      "crashlytics",
+      "incidents",
+      "googleplay",
+      "honeycomb",
+      "sprint",
+      "pipelines"
+    ]
+  },
+  "message": {
+    "enabled": false,
+    "time": "08:00",
+    "syncFirst": false,
+    "skipSyncMinutes": 0,
+    "skipDates": [
+      "2026-12-24"
+    ],
+    "webhookUrl": "https://example.invalid/workflows/your-workflow/triggers/manual/paths/invoke?api-version=1",
+    "dashboardUrl": "http://localhost:3000"
+  },
+  "prs": {
+    "me": "you@example.com",
+    "repos": [
+      {
+        "label": "Android",
+        "org": "your-org",
+        "project": "YourProject",
+        "repo": "your-android-repo"
+      },
+      {
+        "label": "iOS",
+        "org": "your-org",
+        "project": "YourProject",
+        "repo": "your-ios-repo"
+      }
+    ]
+  },
+  "crashlytics": {
+    "days": 7,
+    "crashFreeMin": 90,
+    "anrMax": 1,
+    "quotaProject": "your-firebase-project",
+    "apps": [
+      {
+        "label": "Android PROD",
+        "projectNumber": "123456789012",
+        "appId": "1:123456789012:android:0123456789abcdef",
+        "console": "https://console.firebase.google.com/project/your-firebase-project/crashlytics/app/android:com.example.app",
+        "anr": true
+      }
+    ]
+  },
+  "incidents": {
+    "jiraUrl": "https://your-site.atlassian.net",
+    "serviceDesk": "SD",
+    "queueId": 1,
+    "slaField": "customfield_10000"
+  },
+  "googleplay": {
+    "stalledDays": 3,
+    "apps": [
+      {
+        "label": "Android PROD",
+        "packageName": "com.example.app",
+        "console": "https://play.google.com/console/developers/0000000000000000000/app/0000000000000000000/app-dashboard"
+      }
+    ]
+  },
+  "honeycomb": {
+    "mcpUrl": "https://mcp.eu1.honeycomb.io/mcp",
+    "environment": "prod",
+    "slos": {
+      "tags": [
+        "team:your-team"
+      ],
+      "nameContains": []
+    },
+    "queries": [
+      {
+        "label": "Android failing requests",
+        "dataset": "your-android-dataset",
+        "window": "24h",
+        "spec": {
+          "calculations": [
+            {
+              "op": "COUNT"
+            }
+          ],
+          "breakdowns": [
+            "http.url"
+          ],
+          "filters": [
+            {
+              "column": "http.status_code",
+              "op": ">=",
+              "value": 300
+            }
+          ],
+          "orders": [
+            {
+              "op": "COUNT",
+              "order": "descending"
+            }
+          ],
+          "limit": 20
+        }
+      }
+    ]
+  },
+  "sprint": {
+    "jiraUrl": "https://your-site.atlassian.net",
+    "project": "PROJ",
+    "components": [],
+    "jql": "project = PROJ AND sprint in openSprints() ORDER BY Rank",
+    "storyPointsField": "customfield_10001",
+    "sprintField": "customfield_10002",
+    "statuses": {
+      "open": [
+        "To Do"
+      ],
+      "progress": [
+        "In Progress"
+      ],
+      "review": [
+        "In Review"
+      ],
+      "test": [
+        "In Test"
+      ],
+      "done": [
+        "Done"
+      ]
+    },
+    "platforms": {
+      "android": [
+        "Android"
+      ],
+      "ios": [
+        "iOS"
+      ],
+      "bff": [
+        "BFF"
+      ]
+    }
+  },
+  "pipelines": {
+    "failWarn": 0.1,
+    "failBad": 0.25,
+    "definitions": [
+      {
+        "label": "Android CI",
+        "org": "your-org",
+        "project": "YourProject",
+        "definitionId": 1
+      }
+    ]
+  }
+}

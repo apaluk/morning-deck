@@ -4,9 +4,10 @@
   "credentials": {
     "jira": "jiraSoftwareCloudApi"
   },
-  "entry": "Get incident queue",
+  "entry": "Incidents config",
   "exit": "Store incidents",
   "nodes": [
+    "Incidents config",
     "Get incident queue",
     "Get Jira user",
     "Search incidents",
@@ -43,15 +44,30 @@
         "help": "The start of the address of your Jira, for example https://your-site.atlassian.net."
       },
       {
-        "key": "serviceDesk",
-        "label": "Service desk project key",
-        "help": "The letters in the ticket keys (SD in SD-123). In the queue address: …/projects/<key>/queues/…"
-      },
-      {
-        "key": "queueId",
-        "label": "Queue ID",
-        "type": "number",
-        "help": "The number at the end of the queue address: …/queues/custom/<ID>."
+        "key": "queues",
+        "label": "Queues",
+        "type": "rows",
+        "help": "One row for each queue that a widget shows.",
+        "columns": [
+          {
+            "key": "serviceDesk",
+            "label": "Service desk project key",
+            "help": "The letters in the ticket keys (SD in SD-123). In the queue address: …/projects/<key>/queues/…",
+            "repeat": true
+          },
+          {
+            "key": "queueId",
+            "label": "Queue ID",
+            "type": "number",
+            "help": "The number at the end of the queue address: …/queues/custom/<ID>."
+          },
+          {
+            "key": "label",
+            "label": "Name",
+            "required": false,
+            "help": "A short name. Empty: the name of the queue in Jira."
+          }
+        ]
       },
       {
         "key": "slaField",
@@ -65,6 +81,30 @@
       "label": "Paste a link to the queue",
       "placeholder": "https://your-site.atlassian.net/jira/servicedesk/projects/SD/queues/custom/42",
       "help": "Open the queue in Jira Service Management and copy the address. It fills the site, the service desk and the queue ID."
+    },
+    "widgets": {
+      "incidents": {
+        "name": "Incidents",
+        "description": "Your tickets and the unassigned tickets of a queue",
+        "tool": "Jira Service Management",
+        "badge": {
+          "text": "IN",
+          "color": "#1868db"
+        },
+        "title": "Incidents",
+        "list": "queues",
+        "identity": [
+          "serviceDesk",
+          "queueId"
+        ],
+        "single": true,
+        "noun": "queue",
+        "shared": [
+          "jiraUrl",
+          "slaField"
+        ],
+        "limits": []
+      }
     }
   }
 }

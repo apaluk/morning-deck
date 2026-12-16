@@ -219,8 +219,6 @@
         "label": "Android PROD",
         "console": "#",
         "days": 7,
-        "crashFreeMin": 90,
-        "anrMax": 1,
         "anrTracked": true,
         "errors": [],
         "crashFreeUsers": 99.21,
@@ -505,7 +503,7 @@
             "crashFreeSessions": 99.6,
             "users": 52000,
             "sessions": 260000,
-            "anrRate": 0.4
+            "anrRate": 1.17
           },
           "30d": {
             "crashFreeUsers": 99.2,
@@ -521,79 +519,86 @@
             "sessions": 1508000,
             "anrRate": 0.5
           }
-        }
+        },
+        "appId": "1:123456789012:android:0123456789abcdef"
       }
     ]
   },
   "incidents": {
     "generatedAt": "2026-11-22T10:21:21.518Z",
-    "queue": "My Team Open",
-    "queueUrl": "#",
-    "total": 7,
-    "truncated": false,
-    "errors": [],
-    "mine": [
+    "queues": [
       {
-        "key": "SD-1201",
-        "title": "Navigation stops after app update",
-        "url": "#",
-        "status": "In Progress",
-        "statusCategory": "indeterminate",
-        "sla": {
-          "remaining": "5h 10m",
-          "remainingMs": 18600000,
-          "breached": false,
-          "paused": false
-        }
-      },
-      {
-        "key": "SD-1188",
-        "title": "Wrong toll price shown for a route",
-        "url": "#",
-        "status": "Waiting for Reporter",
-        "statusCategory": "indeterminate",
-        "sla": {
-          "remaining": "30h",
-          "remainingMs": 108000000,
-          "breached": false,
-          "paused": true
+        "serviceDesk": "SD",
+        "queueId": 1,
+        "queue": "My Team Open",
+        "queueUrl": "#",
+        "total": 7,
+        "truncated": false,
+        "errors": [],
+        "mine": [
+          {
+            "key": "SD-1201",
+            "title": "Navigation stops after app update",
+            "url": "#",
+            "status": "In Progress",
+            "statusCategory": "indeterminate",
+            "sla": {
+              "remaining": "5h 10m",
+              "remainingMs": 18600000,
+              "breached": false,
+              "paused": false
+            }
+          },
+          {
+            "key": "SD-1188",
+            "title": "Wrong toll price shown for a route",
+            "url": "#",
+            "status": "Waiting for Reporter",
+            "statusCategory": "indeterminate",
+            "sla": {
+              "remaining": "30h",
+              "remainingMs": 108000000,
+              "breached": false,
+              "paused": true
+            }
+          }
+        ],
+        "mineInProgress": 1,
+        "unassigned": [
+          {
+            "key": "SD-1210",
+            "title": "Login fails for some fleet accounts",
+            "url": "#",
+            "status": "New",
+            "statusCategory": "new",
+            "sla": {
+              "remaining": "-40m",
+              "remainingMs": -2400000,
+              "breached": true,
+              "paused": false
+            }
+          },
+          {
+            "key": "SD-1214",
+            "title": "Feedback on version 3.4.0",
+            "url": "#",
+            "status": "New",
+            "statusCategory": "new",
+            "sla": {
+              "remaining": "70h",
+              "remainingMs": 252000000,
+              "breached": false,
+              "paused": false
+            }
+          }
+        ],
+        "othersCount": 3,
+        "othersByPerson": {
+          "Kim Novak": 2,
+          "Sam Lee": 1
         }
       }
-    ],
-    "mineInProgress": 1,
-    "unassigned": [
-      {
-        "key": "SD-1210",
-        "title": "Login fails for some fleet accounts",
-        "url": "#",
-        "status": "New",
-        "statusCategory": "new",
-        "sla": {
-          "remaining": "-40m",
-          "remainingMs": -2400000,
-          "breached": true,
-          "paused": false
-        }
-      },
-      {
-        "key": "SD-1214",
-        "title": "Feedback on version 3.4.0",
-        "url": "#",
-        "status": "New",
-        "statusCategory": "new",
-        "sla": {
-          "remaining": "70h",
-          "remainingMs": 252000000,
-          "breached": false,
-          "paused": false
-        }
-      }
-    ],
-    "othersCount": 3,
-    "othersByPerson": {
-      "Kim Novak": 2,
-      "Sam Lee": 1
-    }
+    ]
   },
   "honeycomb": {
     "generatedAt": "2026-11-22T10:21:21.517Z",
@@ -705,388 +710,395 @@
   },
   "sprint": {
     "generatedAt": "2026-12-08T09:00:00.000Z",
-    "sprint": {
-      "name": "Sprint 25",
-      "startDate": "2026-12-03T10:00:00.000Z",
-      "endDate": "2026-12-16T22:00:00.000Z"
-    },
-    "url": "#",
-    "total": 15,
-    "truncated": false,
-    "summary": {
-      "all": {
-        "count": 15,
-        "unestimated": 1,
-        "byStage": {
-          "open": {
-            "count": 4,
-            "sp": 6
+    "boards": [
+      {
+        "project": "PROJ",
+        "jql": "project = PROJ AND sprint in openSprints() ORDER BY Rank",
+        "components": [],
+        "sprint": {
+          "name": "Sprint 25",
+          "startDate": "2026-12-03T10:00:00.000Z",
+          "endDate": "2026-12-16T22:00:00.000Z"
+        },
+        "url": "#",
+        "total": 15,
+        "truncated": false,
+        "summary": {
+          "all": {
+            "count": 15,
+            "unestimated": 1,
+            "byStage": {
+              "open": {
+                "count": 4,
+                "sp": 6
+              },
+              "progress": {
+                "count": 3,
+                "sp": 15
+              },
+              "review": {
+                "count": 4,
+                "sp": 10
+              },
+              "test": {
+                "count": 1,
+                "sp": 5
+              },
+              "done": {
+                "count": 3,
+                "sp": 5
+              }
+            },
+            "sp": {
+              "planned": 41,
+              "open": 6,
+              "inProgress": 30,
+              "done": 5
+            }
           },
-          "progress": {
+          "android": {
+            "count": 6,
+            "unestimated": 0,
+            "byStage": {
+              "open": {
+                "count": 1,
+                "sp": 2
+              },
+              "progress": {
+                "count": 1,
+                "sp": 5
+              },
+              "review": {
+                "count": 2,
+                "sp": 4
+              },
+              "test": {
+                "count": 1,
+                "sp": 5
+              },
+              "done": {
+                "count": 1,
+                "sp": 2
+              }
+            },
+            "sp": {
+              "planned": 18,
+              "open": 2,
+              "inProgress": 14,
+              "done": 2
+            }
+          },
+          "ios": {
+            "count": 6,
+            "unestimated": 0,
+            "byStage": {
+              "open": {
+                "count": 1,
+                "sp": 1
+              },
+              "progress": {
+                "count": 2,
+                "sp": 10
+              },
+              "review": {
+                "count": 2,
+                "sp": 4
+              },
+              "test": {
+                "count": 0,
+                "sp": 0
+              },
+              "done": {
+                "count": 1,
+                "sp": 1
+              }
+            },
+            "sp": {
+              "planned": 16,
+              "open": 1,
+              "inProgress": 14,
+              "done": 1
+            }
+          },
+          "bff": {
             "count": 3,
-            "sp": 15
+            "unestimated": 0,
+            "byStage": {
+              "open": {
+                "count": 1,
+                "sp": 3
+              },
+              "progress": {
+                "count": 0,
+                "sp": 0
+              },
+              "review": {
+                "count": 1,
+                "sp": 3
+              },
+              "test": {
+                "count": 0,
+                "sp": 0
+              },
+              "done": {
+                "count": 1,
+                "sp": 2
+              }
+            },
+            "sp": {
+              "planned": 8,
+              "open": 3,
+              "inProgress": 3,
+              "done": 2
+            }
           },
-          "review": {
-            "count": 4,
-            "sp": 10
-          },
-          "test": {
-            "count": 1,
-            "sp": 5
-          },
-          "done": {
+          "mine": {
             "count": 3,
-            "sp": 5
+            "unestimated": 0,
+            "byStage": {
+              "open": {
+                "count": 2,
+                "sp": 3
+              },
+              "progress": {
+                "count": 1,
+                "sp": 5
+              },
+              "review": {
+                "count": 0,
+                "sp": 0
+              },
+              "test": {
+                "count": 0,
+                "sp": 0
+              },
+              "done": {
+                "count": 0,
+                "sp": 0
+              }
+            },
+            "sp": {
+              "planned": 8,
+              "open": 3,
+              "inProgress": 5,
+              "done": 0
+            }
           }
         },
-        "sp": {
-          "planned": 41,
-          "open": 6,
-          "inProgress": 30,
-          "done": 5
-        }
-      },
-      "android": {
-        "count": 6,
-        "unestimated": 0,
-        "byStage": {
-          "open": {
-            "count": 1,
-            "sp": 2
+        "issues": [
+          {
+            "key": "PROJ-101",
+            "title": "Android - Offline map download for selected regions",
+            "url": "#",
+            "type": "Task",
+            "status": "In Progress",
+            "stage": "progress",
+            "sp": 5,
+            "assignee": "Kim Novak",
+            "platforms": [
+              "android"
+            ],
+            "mine": true
           },
-          "progress": {
-            "count": 1,
-            "sp": 5
+          {
+            "key": "PROJ-102",
+            "title": "Android - Move search to a feature module",
+            "url": "#",
+            "type": "Task",
+            "status": "In Review",
+            "stage": "review",
+            "sp": 3,
+            "assignee": "Sam Lee",
+            "platforms": [
+              "android"
+            ],
+            "mine": false
           },
-          "review": {
-            "count": 2,
-            "sp": 4
+          {
+            "key": "PROJ-103",
+            "title": "Android - Fix crash when rotating the route screen",
+            "url": "#",
+            "type": "Task",
+            "status": "Done",
+            "stage": "done",
+            "sp": 2,
+            "assignee": "Kim Novak",
+            "platforms": [
+              "android"
+            ],
+            "mine": false
           },
-          "test": {
-            "count": 1,
-            "sp": 5
+          {
+            "key": "PROJ-104",
+            "title": "Android - Dark theme for the settings screen",
+            "url": "#",
+            "type": "Task",
+            "status": "To Do",
+            "stage": "open",
+            "sp": 2,
+            "assignee": null,
+            "platforms": [
+              "android"
+            ],
+            "mine": true
           },
-          "done": {
-            "count": 1,
-            "sp": 2
+          {
+            "key": "PROJ-105",
+            "title": "Android - Upgrade the maps SDK",
+            "url": "#",
+            "type": "Task",
+            "status": "In Test",
+            "stage": "test",
+            "sp": 5,
+            "assignee": "Alex Roe",
+            "platforms": [
+              "android"
+            ],
+            "mine": false
+          },
+          {
+            "key": "PROJ-106",
+            "title": "iOS - Route preview rules for waypoints",
+            "url": "#",
+            "type": "Task",
+            "status": "In Review",
+            "stage": "review",
+            "sp": 3,
+            "assignee": "Jan Kowal",
+            "platforms": [
+              "ios"
+            ],
+            "mine": false
+          },
+          {
+            "key": "PROJ-107",
+            "title": "iOS - Add vehicle change to the transports screen",
+            "url": "#",
+            "type": "Task",
+            "status": "In Progress",
+            "stage": "progress",
+            "sp": 2,
+            "assignee": "Jan Kowal",
+            "platforms": [
+              "ios"
+            ],
+            "mine": false
+          },
+          {
+            "key": "PROJ-108",
+            "title": "iOS - Traffic switch must not turn off the sound",
+            "url": "#",
+            "type": "Task",
+            "status": "Done",
+            "stage": "done",
+            "sp": 1,
+            "assignee": "Pat Doe",
+            "platforms": [
+              "ios"
+            ],
+            "mine": false
+          },
+          {
+            "key": "PROJ-109",
+            "title": "iOS - Long values in the dimension restrictions",
+            "url": "#",
+            "type": "Task",
+            "status": "To Do",
+            "stage": "open",
+            "sp": 1,
+            "assignee": null,
+            "platforms": [
+              "ios"
+            ],
+            "mine": true
+          },
+          {
+            "key": "PROJ-110",
+            "title": "iOS - Complete rewrite of the route planning module",
+            "url": "#",
+            "type": "Task",
+            "status": "In Progress",
+            "stage": "progress",
+            "sp": 8,
+            "assignee": "Pat Doe",
+            "platforms": [
+              "ios"
+            ],
+            "mine": false
+          },
+          {
+            "key": "PROJ-111",
+            "title": "BFF - Version the company vehicle endpoints",
+            "url": "#",
+            "type": "Task",
+            "status": "In Review",
+            "stage": "review",
+            "sp": 3,
+            "assignee": "Sam Lee",
+            "platforms": [
+              "bff"
+            ],
+            "mine": false
+          },
+          {
+            "key": "PROJ-112",
+            "title": "BFF - Return the vehicle filter configuration",
+            "url": "#",
+            "type": "Task",
+            "status": "Done",
+            "stage": "done",
+            "sp": 2,
+            "assignee": "Alex Roe",
+            "platforms": [
+              "bff"
+            ],
+            "mine": false
+          },
+          {
+            "key": "PROJ-113",
+            "title": "BFF - Data platform backfill",
+            "url": "#",
+            "type": "Task",
+            "status": "To Do",
+            "stage": "open",
+            "sp": 3,
+            "assignee": null,
+            "platforms": [
+              "bff"
+            ],
+            "mine": false
+          },
+          {
+            "key": "PROJ-114",
+            "title": "Mobile - Agree on a test-first rule",
+            "url": "#",
+            "type": "Task",
+            "status": "In Review",
+            "stage": "review",
+            "sp": 1,
+            "assignee": "Kim Novak",
+            "platforms": [
+              "android",
+              "ios"
+            ],
+            "mine": false
+          },
+          {
+            "key": "PROJ-115",
+            "title": "Spike: payment provider options",
+            "url": "#",
+            "type": "Task",
+            "status": "To Do",
+            "stage": "open",
+            "sp": null,
+            "assignee": null,
+            "platforms": [],
+            "mine": false
           }
-        },
-        "sp": {
-          "planned": 18,
-          "open": 2,
-          "inProgress": 14,
-          "done": 2
-        }
-      },
-      "ios": {
-        "count": 6,
-        "unestimated": 0,
-        "byStage": {
-          "open": {
-            "count": 1,
-            "sp": 1
-          },
-          "progress": {
-            "count": 2,
-            "sp": 10
-          },
-          "review": {
-            "count": 2,
-            "sp": 4
-          },
-          "test": {
-            "count": 0,
-            "sp": 0
-          },
-          "done": {
-            "count": 1,
-            "sp": 1
-          }
-        },
-        "sp": {
-          "planned": 16,
-          "open": 1,
-          "inProgress": 14,
-          "done": 1
-        }
-      },
-      "bff": {
-        "count": 3,
-        "unestimated": 0,
-        "byStage": {
-          "open": {
-            "count": 1,
-            "sp": 3
-          },
-          "progress": {
-            "count": 0,
-            "sp": 0
-          },
-          "review": {
-            "count": 1,
-            "sp": 3
-          },
-          "test": {
-            "count": 0,
-            "sp": 0
-          },
-          "done": {
-            "count": 1,
-            "sp": 2
-          }
-        },
-        "sp": {
-          "planned": 8,
-          "open": 3,
-          "inProgress": 3,
-          "done": 2
-        }
-      },
-      "mine": {
-        "count": 3,
-        "unestimated": 0,
-        "byStage": {
-          "open": {
-            "count": 2,
-            "sp": 3
-          },
-          "progress": {
-            "count": 1,
-            "sp": 5
-          },
-          "review": {
-            "count": 0,
-            "sp": 0
-          },
-          "test": {
-            "count": 0,
-            "sp": 0
-          },
-          "done": {
-            "count": 0,
-            "sp": 0
-          }
-        },
-        "sp": {
-          "planned": 8,
-          "open": 3,
-          "inProgress": 5,
-          "done": 0
-        }
+        ],
+        "errors": []
       }
-    },
-    "issues": [
-      {
-        "key": "PROJ-101",
-        "title": "Android - Offline map download for selected regions",
-        "url": "#",
-        "type": "Task",
-        "status": "In Progress",
-        "stage": "progress",
-        "sp": 5,
-        "assignee": "Kim Novak",
-        "platforms": [
-          "android"
-        ],
-        "mine": true
-      },
-      {
-        "key": "PROJ-102",
-        "title": "Android - Move search to a feature module",
-        "url": "#",
-        "type": "Task",
-        "status": "In Review",
-        "stage": "review",
-        "sp": 3,
-        "assignee": "Sam Lee",
-        "platforms": [
-          "android"
-        ],
-        "mine": false
-      },
-      {
-        "key": "PROJ-103",
-        "title": "Android - Fix crash when rotating the route screen",
-        "url": "#",
-        "type": "Task",
-        "status": "Done",
-        "stage": "done",
-        "sp": 2,
-        "assignee": "Kim Novak",
-        "platforms": [
-          "android"
-        ],
-        "mine": false
-      },
-      {
-        "key": "PROJ-104",
-        "title": "Android - Dark theme for the settings screen",
-        "url": "#",
-        "type": "Task",
-        "status": "To Do",
-        "stage": "open",
-        "sp": 2,
-        "assignee": null,
-        "platforms": [
-          "android"
-        ],
-        "mine": true
-      },
-      {
-        "key": "PROJ-105",
-        "title": "Android - Upgrade the maps SDK",
-        "url": "#",
-        "type": "Task",
-        "status": "In Test",
-        "stage": "test",
-        "sp": 5,
-        "assignee": "Alex Roe",
-        "platforms": [
-          "android"
-        ],
-        "mine": false
-      },
-      {
-        "key": "PROJ-106",
-        "title": "iOS - Route preview rules for waypoints",
-        "url": "#",
-        "type": "Task",
-        "status": "In Review",
-        "stage": "review",
-        "sp": 3,
-        "assignee": "Jan Kowal",
-        "platforms": [
-          "ios"
-        ],
-        "mine": false
-      },
-      {
-        "key": "PROJ-107",
-        "title": "iOS - Add vehicle change to the transports screen",
-        "url": "#",
-        "type": "Task",
-        "status": "In Progress",
-        "stage": "progress",
-        "sp": 2,
-        "assignee": "Jan Kowal",
-        "platforms": [
-          "ios"
-        ],
-        "mine": false
-      },
-      {
-        "key": "PROJ-108",
-        "title": "iOS - Traffic switch must not turn off the sound",
-        "url": "#",
-        "type": "Task",
-        "status": "Done",
-        "stage": "done",
-        "sp": 1,
-        "assignee": "Pat Doe",
-        "platforms": [
-          "ios"
-        ],
-        "mine": false
-      },
-      {
-        "key": "PROJ-109",
-        "title": "iOS - Long values in the dimension restrictions",
-        "url": "#",
-        "type": "Task",
-        "status": "To Do",
-        "stage": "open",
-        "sp": 1,
-        "assignee": null,
-        "platforms": [
-          "ios"
-        ],
-        "mine": true
-      },
-      {
-        "key": "PROJ-110",
-        "title": "iOS - Complete rewrite of the route planning module",
-        "url": "#",
-        "type": "Task",
-        "status": "In Progress",
-        "stage": "progress",
-        "sp": 8,
-        "assignee": "Pat Doe",
-        "platforms": [
-          "ios"
-        ],
-        "mine": false
-      },
-      {
-        "key": "PROJ-111",
-        "title": "BFF - Version the company vehicle endpoints",
-        "url": "#",
-        "type": "Task",
-        "status": "In Review",
-        "stage": "review",
-        "sp": 3,
-        "assignee": "Sam Lee",
-        "platforms": [
-          "bff"
-        ],
-        "mine": false
-      },
-      {
-        "key": "PROJ-112",
-        "title": "BFF - Return the vehicle filter configuration",
-        "url": "#",
-        "type": "Task",
-        "status": "Done",
-        "stage": "done",
-        "sp": 2,
-        "assignee": "Alex Roe",
-        "platforms": [
-          "bff"
-        ],
-        "mine": false
-      },
-      {
-        "key": "PROJ-113",
-        "title": "BFF - Data platform backfill",
-        "url": "#",
-        "type": "Task",
-        "status": "To Do",
-        "stage": "open",
-        "sp": 3,
-        "assignee": null,
-        "platforms": [
-          "bff"
-        ],
-        "mine": false
-      },
-      {
-        "key": "PROJ-114",
-        "title": "Mobile - Agree on a test-first rule",
-        "url": "#",
-        "type": "Task",
-        "status": "In Review",
-        "stage": "review",
-        "sp": 1,
-        "assignee": "Kim Novak",
-        "platforms": [
-          "android",
-          "ios"
-        ],
-        "mine": false
-      },
-      {
-        "key": "PROJ-115",
-        "title": "Spike: payment provider options",
-        "url": "#",
-        "type": "Task",
-        "status": "To Do",
-        "stage": "open",
-        "sp": null,
-        "assignee": null,
-        "platforms": [],
-        "mine": false
-      }
-    ],
-    "errors": []
+    ]
   },
   "play": {
     "generatedAt": "2026-11-22T10:21:21.518Z",
@@ -1095,7 +1107,6 @@
         "label": "Android PROD",
         "packageName": "com.example.app",
         "consoleUrl": "#",
-        "stalledDays": 3,
         "tracks": [
           {
             "track": "internal",
@@ -1151,7 +1162,6 @@
         "label": "Android BETA",
         "packageName": "com.example.app.beta",
         "consoleUrl": "#",
-        "stalledDays": 3,
         "tracks": [
           {
             "track": "internal",
@@ -1200,8 +1210,6 @@
   },
   "pipelines": {
     "generatedAt": "2026-11-22T10:21:21.519Z",
-    "failWarn": 0.1,
-    "failBad": 0.25,
     "projects": [
       {
         "org": "example",

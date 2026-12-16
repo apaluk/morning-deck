@@ -33,6 +33,7 @@ flowchart TB
   subgraph brd["Board"]
     init["db-init<br/><i>schema, views, board_ro</i>"]
     board["board service<br/><i>notification panel, widgets, layout</i>"]
+    setup["setup service<br/><i>API: widgets, connections, settings</i>"]
   end
 
   you(("You"))
@@ -42,6 +43,8 @@ flowchart TB
   init -. "each start" .-> views
   views -- "SELECT as board_ro" --> board
   board -- ":3000" --> you
+  board -. "/api/setup/* + token" .-> setup
+  setup -. "config.json, credentials, deploy" .-> panels
   you -. "Rerun / Rebuild / Run build" .-> action
   action -. "retry or queue a build" .-> ado
 
@@ -53,13 +56,13 @@ flowchart TB
   class ado,fcr,jsm,gp,hc ext
   class trig,panels,store,action flow
   class state,views db
-  class init,board gr
+  class init,board,setup gr
   class you user
   classDef group fill:none,stroke:#9aa0a8,stroke-dasharray:4 3,color:#7a808a
   class apis,collect,pg,serve,brd group
 ```
 
-Solid lines show the data. Dotted lines show the build buttons and the start of the board. Only the hourly sync (or a
+Solid lines show the data. Dotted lines show the build buttons, the start of the board and the setup service. Only the hourly sync (or a
 POST to `…/refresh`) calls the APIs. The board reads Postgres. n8n does not serve a page.
 
 ## Design choices
@@ -110,10 +113,29 @@ agree. It sends nothing on the dates of `message.skipDates` or when no notificat
 as a second small chain in the same workflow. With `message.syncFirst` it starts a sync first, unless the data is
 fresh.
 
-**The setup page has no sign-in.** The service `setup` is always on at a fixed address. A browser cannot make another
-web page call it, because each request needs a header, the right `Host` and the right `Origin`. A program on this
-computer can still call it. Tokens go from the form into n8n credentials. They are never saved in a file and never
-sent back.
+**A widget is a view on a shared sync.** A widget is `{ id, kind, title, settings }` in `config.json` → `page.widgets`.
+Its settings hold the selection (the repos, queues or apps that it shows), the settings of the kind (for example the
+Crashlytics scope: all versions or the latest release) and its own alert limits. You can add many widgets of one kind.
+The integration section of `config.json` (for example `pipelines`) holds the shared fields (the site, your login) and the
+union of the selections of all its widgets. n8n fetches each thing one time. `page.panels` is made from the widgets: an
+integration is on when a widget uses it. The widget SQL gets its settings as the query parameter `$1` (`jsonb`), so a widget
+filters the shared data by its own selection. A `config.json` from before the widgets (`page.panels`, no `page.widgets`) is
+migrated when it is read: one widget for each card that was on, with the old limits copied into it. The old layout keys are
+the widget ids, so the places that you saved stay. Code: `scripts/widgets.mjs`.
+
+**Limits are per widget.** The notification panel checks each widget with its own limits. A thing that two widgets show gives
+one notification, with the worst severity. The morning message runs the same SQL. The build gives it the widget list as the
+query parameter.
+
+**The setup service is an API only.** There is no setup page: the board is the user interface (edit mode, the Setup panel and
+Board settings). The service `setup` has no published port. Only the board server calls it, through `/api/setup/*`, and adds
+the token `SETUP_TOKEN` of `.env`. The service also checks the `Host` and the `Origin`. The board server accepts a change only
+from its own page (the `Origin` and a JSON body). Without Docker, `npm run board` starts the service in the same process. A
+save writes `config.json` and deploys the workflow only when the build changes: a change of limits or titles needs no deploy.
+Tokens go from the Setup panel into n8n credentials. They are never saved in a file and never sent back.
+
+**The live preview.** The Setup panel sends the unsaved settings to `POST /api/preview`. The board server runs the same query
+as the card, read only, and the page draws the widget with the rows. The widget is marked PREVIEW or EDITING.
 
 ## Notifications
 
@@ -217,7 +239,7 @@ Notification: the sprint ends in 2 days or less and tickets are not done (blue).
 
 ## Setup and deploy
 
-`npm run setup` runs the first steps in the terminal, only when they are necessary. Then it opens the setup page.
-The page creates the n8n credentials, writes `config.json` and deploys. `npm run deploy` builds the workflow and
+`npm run setup` runs the first steps in the terminal, only when they are necessary (n8n, its API key, the database). Then it
+opens the board. You add the widgets there: the setup service creates the n8n credentials, writes `config.json` and deploys. `npm run deploy` builds the workflow and
 replaces the nodes of the workflow in `N8N_WORKFLOW_ID`. Changes made in the n8n editor are lost, so copy them into
 the repo first.

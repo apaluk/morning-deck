@@ -91,6 +91,30 @@
       "label": "Paste a link to a repo",
       "placeholder": "https://dev.azure.com/your-org/YourProject/_git/your-repo",
       "help": "Open the repo in Azure DevOps and copy the address from the browser. It fills the organization, project and repo."
+    },
+    "widgets": {
+      "prs": {
+        "name": "Pull requests",
+        "description": "Your PRs and the PRs that wait for your review",
+        "tool": "Azure DevOps",
+        "badge": {
+          "text": "PR",
+          "color": "#0078d4"
+        },
+        "title": "Pull requests",
+        "list": "repos",
+        "identity": [
+          "org",
+          "project",
+          "label"
+        ],
+        "noun": "repos",
+        "shared": [
+          "me"
+        ],
+        "limits": [],
+        "emptyText": "No repos selected yet."
+      }
     }
   }
 }

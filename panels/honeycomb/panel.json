@@ -109,6 +109,47 @@
       "label": "Paste a link to a Honeycomb query",
       "placeholder": "https://ui.eu1.honeycomb.io/your-team/environments/prod/datasets/your-dataset/result/abc123",
       "help": "Open a query (or any page of the environment) in Honeycomb and copy the address. It fills the region and the environment, and adds a query row with the dataset."
+    },
+    "widgets": {
+      "hc-slos": {
+        "name": "Honeycomb SLOs",
+        "description": "SLOs with error budget, worst first",
+        "tool": "Honeycomb",
+        "badge": {
+          "text": "HC",
+          "color": "#a442e0"
+        },
+        "title": "Honeycomb · SLOs",
+        "list": null,
+        "identity": [],
+        "noun": "SLOs",
+        "shared": [
+          "mcpUrl",
+          "environment"
+        ],
+        "limits": [],
+        "note": "The widget shows the SLOs of the environment. The tags and the texts below limit them for all Honeycomb widgets."
+      },
+      "hc-queries": {
+        "name": "Honeycomb queries",
+        "description": "The result of your saved queries",
+        "tool": "Honeycomb",
+        "badge": {
+          "text": "HQ",
+          "color": "#a442e0"
+        },
+        "title": "Honeycomb · queries",
+        "list": "queries",
+        "identity": [
+          "label"
+        ],
+        "noun": "queries",
+        "shared": [
+          "mcpUrl",
+          "environment"
+        ],
+        "limits": []
+      }
     }
   }
 }

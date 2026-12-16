@@ -33,14 +33,16 @@ npm run setup
 ```
 
 The first time, the setup asks some questions in the terminal: it starts n8n, Postgres and the board in Docker (it
-installs Docker if needed) and gets an n8n API key. Then it opens the **setup page** in your browser. There you turn
-integrations on and off, fill in their settings and deploy. Tokens go straight
-into n8n credentials, never into a file. The setup page stays on at http://localhost:5680: the **⚙ Setup** button of
-the board opens it.
+installs Docker if needed) and gets an n8n API key. Then it opens the **board** in your browser. You add the widgets on the
+board itself. An empty board starts in edit mode with the list of widget kinds open. Select a kind. The **Setup panel**
+opens on the right: it asks for the connection (a token), for what to show, and for the title and alert limits.
+A live preview of the widget shows on the board. Tokens go straight into n8n credentials, never into a file.
 
-The board has a slim header with the time range, **⚙ Setup**, **↻ Refresh** and **✥ Edit layout**. Edit layout lets
-you drag, resize and remove widgets (the layout is saved in the Docker volume `board_data`). Your layout stays when
-Morning Deck gets an update. **Reset layout** puts the widgets back, and **Show removed widgets** brings a removed widget back.
+The board has a slim header with the time range, **Board settings** (the gear), **↻ Refresh** and **✎ Edit board**.
+Edit board shows a toolbar on each widget (drag, edit, remove) and the **Add widget** tile at the end. You can add many
+widgets of one kind, each with its own selection and alert limits. The layout is saved in the Docker volume `board_data`.
+Your layout stays when Morning Deck gets an update. **Reset layout** puts the widgets back. **Board settings** sets the
+morning message and the schedule of the sync.
 The port is `BOARD_PORT` in `.env` (default 3000). `npm run setup` starts the board. To start it yourself, run
 `docker compose up -d --build board`.
 
@@ -68,7 +70,7 @@ npm run deploy
   `BOARD_PORT` (default 3000), not `GRAFANA_PORT`: if you changed the Grafana port, set `BOARD_PORT` to it. You can
   delete `GRAFANA_ADMIN_PASSWORD`, `GRAFANA_PORT` and `GRAFANA_VERSION`.
 - Old Grafana links (`/d/morning-deck/…`) open the board.
-- The board does not take the places of the widgets that you saved in Grafana. Use **✥ Edit layout** to arrange the widgets again.
+- The board does not take the places of the widgets that you saved in Grafana. Use **✎ Edit board** to arrange the widgets again.
 - The Grafana data stays in the Docker volume `morning-deck_grafana_data`. When you do not need it, delete it with
   `docker volume rm morning-deck_grafana_data`. You cannot get it back.
 
@@ -92,9 +94,9 @@ workflow/              template.json (n8n nodes, with %%config%% and @file: plac
                        (the answer of the refresh webhook)
 panels/<name>/         one folder per integration: panel.json (nodes and setup fields), setup.mjs, Code node sources, store.sql
 db/                    schema.sql (tables), board.sql (read-only role and views)
-board/                 the board: index.html, board.js, board.css, layout-merge.js, the Dockerfile, ui/ (Board UI:
+board/                 the board: index.html, board.js, setup-panel.js, board-settings.js, board.css, layout-merge.js, the Dockerfile, ui/ (Board UI:
                        the shared styles and helpers) and cards/ (templates, styles and scripts of the widgets)
-scripts/               setup page and wizard, build, deploy, board (board-server.mjs: the server; board.mjs and cards.mjs: the widgets)
+scripts/               setup service (an API) and wizard, widgets model, build, deploy, board (board-server.mjs: the server; board.mjs and cards.mjs: the widgets)
 test/                  node:test tests and fixtures (made-up data only)
 ```
 
@@ -102,9 +104,10 @@ test/                  node:test tests and fixtures (made-up data only)
 
 - API tokens stay in n8n credentials. `config.json` (logins, project names) and `.env` (API key, passwords) are
   git-ignored.
-- n8n, the board and the setup page listen only on `127.0.0.1`. Postgres has no published port.
+- n8n and the board listen only on `127.0.0.1`. The setup service has no published port. Postgres has no published port.
 - The board has no login. It reads the database as the read-only role `board_ro` and accepts a change of its layout
   only from its own page.
-- The setup page has no login. It accepts requests only from its own page, not from other web pages. A program on
-  this computer can call it. It can change the settings.
+- The setup service is an API that only the board server reaches (inside Docker, with the token `SETUP_TOKEN` of `.env`).
+  The board server passes a request of the Setup panel only when it comes from the board page. The board has no login:
+  a program on this computer can change the widgets through it.
 - The n8n webhooks (refresh and build actions) have no login. Anyone who can reach n8n can start a sync or a build.

@@ -44,18 +44,32 @@
         "help": "The start of the address of your Jira, for example https://your-site.atlassian.net."
       },
       {
-        "key": "project",
-        "label": "Jira project key",
-        "pattern": "^[A-Z][A-Z0-9_]+$",
-        "patternHelp": "use the project key in capitals, for example ABC.",
-        "help": "The letters in the ticket keys (ABC in ABC-123)."
-      },
-      {
-        "key": "components",
-        "label": "Components of your team",
-        "type": "list",
-        "required": false,
-        "help": "Only tickets with one of these components. Empty: the whole project. \"Check the token\" lists the components of the project."
+        "key": "boards",
+        "label": "Boards",
+        "type": "rows",
+        "help": "One row for each sprint board that a widget shows.",
+        "columns": [
+          {
+            "key": "project",
+            "label": "Jira project key",
+            "pattern": "^[A-Z][A-Z0-9_]+$",
+            "patternHelp": "use the project key in capitals, for example ABC.",
+            "help": "The letters in the ticket keys (ABC in ABC-123)."
+          },
+          {
+            "key": "components",
+            "label": "Components of your team",
+            "type": "list",
+            "required": false,
+            "help": "Only tickets with one of these components. Empty: the whole project. \"Check the token\" lists the components of the project."
+          },
+          {
+            "key": "customJql",
+            "label": "Own JQL (advanced)",
+            "required": false,
+            "help": "Empty: the JQL is built from the project and the components (project = ABC AND sprint in openSprints() AND component in (…) ORDER BY Rank). Type a JQL to use it instead."
+          }
+        ]
       },
       {
         "key": "storyPointsField",
@@ -70,18 +84,36 @@
         "pattern": "^customfield_\\d+$",
         "patternHelp": "use the form customfield_12345.",
         "help": "For example customfield_10002. \"Check the token\" finds it. By hand: the same address, search for \"Sprint\"."
-      },
-      {
-        "key": "customJql",
-        "label": "Own JQL (advanced)",
-        "required": false,
-        "help": "Empty: the JQL is built from the project and the components (project = ABC AND sprint in openSprints() AND component in (…) ORDER BY Rank). Type a JQL to use it instead."
       }
     ],
     "link": {
       "label": "Paste a link to your board or project",
       "placeholder": "https://your-site.atlassian.net/jira/software/c/projects/ABC/boards/1",
       "help": "Open your sprint board in Jira and copy the address. It fills the site and the project key."
+    },
+    "widgets": {
+      "sprint": {
+        "name": "Sprint",
+        "description": "The tickets of the current sprint by stage",
+        "tool": "Jira",
+        "badge": {
+          "text": "SP",
+          "color": "#1868db"
+        },
+        "title": "Sprint",
+        "list": "boards",
+        "identity": [
+          "jql"
+        ],
+        "single": true,
+        "noun": "board",
+        "shared": [
+          "jiraUrl",
+          "storyPointsField",
+          "sprintField"
+        ],
+        "limits": []
+      }
     }
   }
 }

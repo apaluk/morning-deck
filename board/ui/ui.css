@@ -175,3 +175,105 @@
   .mdk .ui-filter { min-height: 32px; display: inline-flex; align-items: center; }
   .ui-back .ui-link-btn { display: inline-block; padding: 6px 0; }
 }
+
+/* ==== Parts of the page of the board: the edit mode, the Setup panel and the Board settings panel (docs/ui.md) =======
+   They are not inside a widget (no .mdk), so they use the tokens of :root. The icons are drawn by script (ui/icons.js). */
+.ui-icon { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+/* ---- Icon button and button ---- */
+.ui-icon-btn { width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: pointer; padding: 0; }
+.ui-icon-btn:hover { background: var(--track); color: var(--text); }
+.ui-icon-btn.danger:hover { color: var(--bad-ink); background: var(--bad-bg); }
+.ui-icon-btn.grip { cursor: grab; }
+.ui-btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--card); color: var(--text); padding: 6px 12px; border-radius: 6px; font: inherit; font-size: var(--fs-s); font-weight: 600; cursor: pointer; }
+.ui-btn:hover { border-color: var(--link); }
+.ui-btn:disabled { opacity: .5; cursor: default; }
+.ui-btn-primary { background: var(--link); border-color: var(--link); color: var(--on-tone); }
+.ui-btn-danger { background: var(--bad); border-color: var(--bad); color: var(--on-tone); }
+.ui-btn-ghost { border-color: transparent; background: none; color: var(--muted); }
+
+/* ---- Toolbar: on the corner of a widget in the edit mode ---- */
+.ui-toolbar { position: absolute; top: 6px; right: 6px; display: none; gap: 2px; padding: 2px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 2px 8px rgba(0, 0, 0, .15); z-index: 3; }
+body.editing .ui-toolbar { display: flex; }
+
+/* ---- Confirm: the question on top of a widget ---- */
+.ui-confirm { position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; justify-content: center; gap: 8px; padding: 16px; background: color-mix(in srgb, var(--card) 92%, transparent); backdrop-filter: blur(2px); }
+.ui-confirm b { font-size: var(--fs-l); }
+.ui-confirm-acts { display: flex; gap: 8px; margin-top: 4px; }
+
+/* ---- Popover and pick list ---- */
+.ui-popover { position: absolute; z-index: 20; top: 100%; left: 0; margin-top: 6px; width: 360px; max-width: calc(100vw - 16px); background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 32px rgba(0, 0, 0, .28); padding: 6px; text-align: left; }
+.ui-search { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; color: var(--muted); margin-bottom: 4px; }
+.ui-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font: inherit; color: var(--text); }
+.ui-pick { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px; border: 0; border-radius: 6px; background: none; font: inherit; color: var(--text); text-align: left; cursor: pointer; }
+.ui-pick:hover, .ui-pick:focus-visible { background: var(--track); outline: 0; }
+.ui-pick-text { min-width: 0; flex: 1; }
+.ui-pick-name { display: block; font-weight: 600; }
+.ui-pick-desc { display: block; font-size: var(--fs-s); color: var(--muted); }
+.ui-pick-count { font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; }
+.ui-logo { display: grid; place-items: center; border-radius: 8px; color: #fff; font-weight: 700; font-size: var(--fs-s); flex: none; }
+
+/* ---- Add tile: the last box of the board in the edit mode ---- */
+.ui-add-tile { display: grid; place-items: center; width: 100%; min-height: 110px; border: 2px dashed var(--line); border-radius: 6px; background: transparent; color: var(--link); font: inherit; cursor: pointer; }
+.ui-add-tile:hover, .ui-add-tile.on { border-color: var(--link); background: var(--info-bg); }
+.ui-add-in { display: flex; flex-direction: column; align-items: center; gap: 6px; font-weight: 600; }
+.ui-add-plus { width: 40px; height: 40px; border-radius: 20px; display: grid; place-items: center; background: var(--info-bg); }
+.ui-add-plus .ui-icon { width: 22px; height: 22px; }
+
+/* ---- Side sheet: the Setup panel and the Board settings panel (460 px) ---- */
+.ui-sheet { position: fixed; top: 0; right: 0; bottom: 0; width: 460px; max-width: 100vw; background: var(--card); color: var(--text); border-left: 1px solid var(--line); box-shadow: -12px 0 32px rgba(0, 0, 0, .25); z-index: 30; display: flex; flex-direction: column; font-size: var(--fs-m); }
+.ui-sheet-head { padding: 14px 18px 10px; display: flex; gap: 10px; align-items: center; border-bottom: 1px solid var(--line); }
+.ui-sheet-head b { font-size: 16px; display: block; }
+.ui-sheet-title { flex: 1; min-width: 0; }
+.ui-sheet-body { flex: 1; overflow: auto; padding: 14px 18px; display: flex; flex-direction: column; gap: 18px; }
+.ui-sheet-foot { padding: 10px 18px; border-top: 1px solid var(--line); display: flex; gap: 8px; align-items: center; }
+.ui-sheet-foot .ui-sp { flex: 1; }
+.ui-sec h4 { margin: 0 0 8px; font-size: var(--fs-s); text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.ui-sec-body { display: flex; flex-direction: column; gap: 12px; }
+.ui-cap { font-size: var(--fs-s); color: var(--muted); }
+
+/* ---- Form parts ---- */
+.ui-field { display: flex; flex-direction: column; }
+.ui-label { font-weight: 600; font-size: var(--fs-s); margin-bottom: 4px; display: block; }
+.ui-help { font-size: var(--fs-s); color: var(--muted); margin-top: 4px; }
+.ui-input { width: 100%; border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; background: var(--card); font: inherit; color: var(--text); }
+.ui-input:focus { outline: 2px solid var(--link); outline-offset: -1px; }
+.ui-drop { border: 2px dashed var(--line); border-radius: 8px; padding: 18px; text-align: center; cursor: pointer; display: flex; flex-direction: column; gap: 4px; align-items: center; background: none; color: var(--text); font: inherit; }
+.ui-drop:hover, .ui-drop.over { border-color: var(--link); background: var(--info-bg); }
+.ui-drop b { font-weight: 600; }
+.ui-ok { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px; background: var(--good-bg); }
+.ui-ok-mark { width: 22px; height: 22px; border-radius: 11px; display: grid; place-items: center; background: var(--good); color: var(--on-tone); flex: none; }
+.ui-ok-mark .ui-icon { width: 14px; height: 14px; stroke-width: 3; }
+.ui-ok-text { flex: 1; min-width: 0; }
+.ui-ok-text b { display: block; }
+.ui-checks { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; max-height: 280px; overflow-y: auto; }
+.ui-check { display: flex; align-items: center; gap: 10px; padding: 8px 12px; cursor: pointer; }
+.ui-check + .ui-check { border-top: 1px solid var(--line); }
+.ui-check:hover { background: var(--track); }
+.ui-check input { width: 16px; height: 16px; accent-color: var(--link); margin: 0; }
+.ui-check-name { font-weight: 600; }
+.ui-check-sub { font-size: var(--fs-s); color: var(--muted); }
+.ui-fold { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+.ui-fold > summary { cursor: pointer; font-weight: 600; font-size: var(--fs-s); list-style: none; display: flex; gap: 6px; align-items: center; }
+.ui-fold > summary::-webkit-details-marker { display: none; }
+.ui-fold > summary .ui-icon { transition: transform .15s; }
+.ui-fold[open] > summary .ui-icon { transform: rotate(90deg); }
+.ui-fold-inner { padding-top: 10px; display: flex; flex-direction: column; gap: 10px; }
+.ui-limits { display: grid; grid-template-columns: 1fr 90px; gap: 6px 12px; align-items: center; font-size: var(--fs-s); }
+.ui-limits .ui-input { padding: 5px 8px; text-align: right; }
+.ui-or { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: var(--fs-s); }
+.ui-or::before, .ui-or::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+.ui-segs { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; align-self: flex-start; }
+.ui-segs button { border: 0; background: none; padding: 6px 12px; cursor: pointer; font: inherit; font-size: var(--fs-s); font-weight: 600; color: var(--muted); }
+.ui-segs button + button { border-left: 1px solid var(--line); }
+.ui-segs button.on { background: var(--info-bg); color: var(--link); }
+.ui-row-inputs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.ui-sheet .ui-error, .ui-confirm .ui-error { color: var(--bad-ink); font-size: var(--fs-s); white-space: pre-line; }
+.ui-warn-line { color: var(--warn-ink); font-size: var(--fs-s); white-space: pre-line; }
+.ui-spin { width: 16px; height: 16px; border: 2px solid var(--line); border-top-color: var(--link); border-radius: 50%; animation: ui-spin .8s linear infinite; flex: none; }
+@keyframes ui-spin { to { transform: rotate(360deg); } }
+.ui-busy { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: var(--fs-s); }
+
+/* ---- Preview: the widget on the board that shows the unsaved settings ---- */
+.preview-slot { outline: 2px solid var(--link); outline-offset: 2px; position: relative; }
+.preview-tag { position: absolute; top: -1px; left: 10px; transform: translateY(-50%); background: var(--link); color: var(--on-tone); font-size: var(--fs-xs); font-weight: 700; padding: 1px 6px; border-radius: 4px; z-index: 6; }

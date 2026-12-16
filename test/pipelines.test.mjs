@@ -53,7 +53,7 @@ test('snapshot: results, partial = succeeded, canceled listed, URLs, newest firs
     [7, 'Backend', 'def-7', 'https://dev.azure.com/org-b/Proj%20Two/_build?definitionId=7'],
   ]);
   assert.deepEqual(d.projects, [{ org: 'org-a', project: 'Proj One', url: 'https://dev.azure.com/org-a/Proj%20One/_build' }, { org: 'org-b', project: 'Proj Two', url: 'https://dev.azure.com/org-b/Proj%20Two/_build' }]);
-  assert.deepEqual([d.failWarn, d.failBad, d.truncated, d.errors], [0.1, 0.25, false, []]);
+  assert.deepEqual([d.failWarn, d.failBad, d.truncated, d.errors], [undefined, undefined, false, []], 'the failure limits are settings of the widgets, not of the snapshot');
 });
 
 test('snapshot: a failed request is listed as an error and the other project still works', () => {
@@ -131,15 +131,15 @@ test('add run details: merges the commit and the failed step into the snapshot r
   assert.equal(output[0].generatedAt, 'g');
 });
 
-test('setup page: the credential, a pipeline link and the thresholds', async () => {
+test('setup page: the credential and a pipeline link', async () => {
   const hooks = await import('../panels/pipelines/setup.mjs');
   assert.deepEqual(hooks.credentialData({ pat: 'x' }), { user: 'pat', password: 'x' });
   assert.deepEqual(hooks.fromLink('https://dev.azure.com/acme/My%20App/_build?definitionId=42').row, { key: 'definitions', values: { org: 'acme', project: 'My App', definitionId: 42 } });
   assert.deepEqual(hooks.fromLink('https://acme.visualstudio.com/App/_build').row, { key: 'definitions', values: { org: 'acme', project: 'App' } });
   assert.equal(hooks.fromLink('https://example.com/'), null);
-  assert.deepEqual(hooks.normalize({ failWarn: '0.3', failBad: 0.2 }), { failWarn: 0.3, failBad: 0.3 });
-  await assert.rejects(hooks.lookup({ values: { definitions: [] }, input: {}, http: null }), /first pipeline row/);
+  await assert.rejects(hooks.lookup({ values: { definitions: [] }, input: {}, http: null }), /organization and project first/);
   const http = async () => ({ value: [{ id: 2, name: 'iOS CI' }, { id: 1, name: 'Android CI' }] });
   const res = await hooks.lookup({ values: { definitions: [{ org: 'acme', project: 'App' }] }, input: { pat: 'x' }, http });
-  assert.deepEqual(res.options['definitions.definitionId'], [{ value: 1, label: 'Android CI' }, { value: 2, label: 'iOS CI' }]);
+  assert.deepEqual(res.items, [{ org: 'acme', project: 'App', definitionId: 1, label: 'Android CI' }, { org: 'acme', project: 'App', definitionId: 2, label: 'iOS CI' }]);
+  await assert.rejects(hooks.lookup({ values: { definitions: [{ org: 'acme', project: 'App' }] }, input: {}, http, saved: false }), /Personal Access Token first/);
 });

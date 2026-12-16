@@ -23,18 +23,10 @@ test('config: one item per app with packageName, label and console', () => {
     },
   };
   const { output } = runAll(CONFIG_JS, { config });
-  // stalledDays: a rollout at the same percent for this many days is stalled (default 3)
   assert.deepEqual(output, [
-    { label: 'Android PROD', packageName: 'com.example.app', console: 'https://play.google.com/console/example', stalledDays: 3 },
-    { label: 'Android BETA', packageName: 'com.example.app.beta', console: null, stalledDays: 3 },
+    { label: 'Android PROD', packageName: 'com.example.app', console: 'https://play.google.com/console/example' },
+    { label: 'Android BETA', packageName: 'com.example.app.beta', console: null },
   ]);
-  const custom = runAll(CONFIG_JS, { config: { ...config, googleplay: { ...config.googleplay, stalledDays: 5 } } }).output;
-  assert.deepEqual(custom.map((a) => a.stalledDays), [5, 5]);
-});
-
-test('snapshot: each app has stalledDays from Play config (3 when missing)', () => {
-  const [s] = snapshot([{ ...app('A', 'com.example.app'), stalledDays: 5 }, app('B', 'com.example.app.beta')], [{ tracks: [] }, { error: { message: 'x' } }]);
-  assert.deepEqual(s.apps.map((a) => [a.label, a.stalledDays]), [['A', 5], ['B', 3]]);
 });
 
 test('snapshot: maps statuses and rollout percent', () => {

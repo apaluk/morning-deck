@@ -14,13 +14,20 @@ const issue = (key, status, sp, components = [], extra = {}) => ({
     ...extra,
   },
 });
-const run = (issues, config = exampleConfig, extra = {}, nodes = {}) => runAll('panels/sprint/sprint-snapshot.js', { input: [{ issues, isLast: true, ...extra }], config, nodes }).output[0];
+const BOARD = S.boards[0];
+const SPRINT_NODE = { 'Sprint config': [{ request: {}, board: BOARD }] };
+// the snapshot has one entry for each board; these tests use one board
+const run = (issues, config = exampleConfig, extra = {}, nodes = {}) => runAll('panels/sprint/sprint-snapshot.js', { input: [{ issues, isLast: true, ...extra }], config, nodes: { ...SPRINT_NODE, ...nodes } }).output[0].boards[0];
 
 test('config node: the search asks for the JQL and the fields of the config', () => {
   const { output } = runAll('panels/sprint/sprint-config.js');
-  assert.equal(output[0].jql, S.jql);
-  assert.ok(output[0].fields.includes(S.storyPointsField) && output[0].fields.includes(S.sprintField));
-  assert.equal(output[0].maxResults, 100);
+  assert.equal(output[0].request.jql, BOARD.jql);
+  assert.deepEqual(output[0].board, BOARD);
+  assert.ok(output[0].request.fields.includes(S.storyPointsField) && output[0].request.fields.includes(S.sprintField));
+  assert.equal(output[0].request.maxResults, 100);
+  // one item for each board
+  const two = { ...exampleConfig, sprint: { ...S, boards: [BOARD, { project: 'TWO', components: [], jql: 'project = TWO' }] } };
+  assert.deepEqual(runAll('panels/sprint/sprint-config.js', { config: two }).output.map((o) => o.request.jql), [BOARD.jql, 'project = TWO']);
 });
 
 test('stages come from the status: the config first, then the category, then the name', () => {
@@ -81,7 +88,7 @@ test('the sprint is the active one with most tickets; the link and the ticket UR
   ]);
   assert.deepEqual(d.sprint, { name: 'Sprint 7', startDate: ACTIVE.startDate, endDate: ACTIVE.endDate });
   assert.equal(d.issues[0].url, `${S.jiraUrl}/browse/A-1`);
-  assert.equal(d.url, `${S.jiraUrl}/issues/?jql=${encodeURIComponent(S.jql)}`);
+  assert.equal(d.url, `${S.jiraUrl}/issues/?jql=${encodeURIComponent(BOARD.jql)}`);
   assert.equal(run([]).sprint, null);
 });
 
@@ -91,14 +98,23 @@ test('no tickets, truncation and request errors are reported, not thrown', () =>
   assert.equal(empty.summary.all.sp.planned, 0);
   assert.deepEqual(empty.errors, []);
   assert.equal(run([issue('A-1', 'To Do', 1)], exampleConfig, { isLast: false }).truncated, true);
-  const { output } = runAll('panels/sprint/sprint-snapshot.js', { input: [{ error: { message: 'Unauthorized' } }] });
-  assert.deepEqual(output[0].errors, ['Unauthorized']);
+  const { output } = runAll('panels/sprint/sprint-snapshot.js', { input: [{ error: { message: 'Unauthorized' } }], nodes: SPRINT_NODE });
+  assert.deepEqual(output[0].boards[0].errors, ['Unauthorized']);
   // a response without an issue list is an error too, not an empty sprint
   for (const [body, message] of [[{}, 'Jira did not return a list of issues.'], [{ errorMessages: ['The JQL is invalid.'], errors: {} }, 'The JQL is invalid.'], [{ message: 'Gateway Timeout' }, 'Gateway Timeout']]) {
-    const r = runAll('panels/sprint/sprint-snapshot.js', { input: [body] }).output[0];
+    const r = runAll('panels/sprint/sprint-snapshot.js', { input: [body], nodes: SPRINT_NODE }).output[0].boards[0];
     assert.deepEqual([r.total, r.errors], [0, [message]], JSON.stringify(body));
   }
-  assert.deepEqual(output[0].issues, []);
+  assert.deepEqual(output[0].boards[0].issues, []);
+});
+
+test('two boards: one entry for each, in the order of the config', () => {
+  const other = { project: 'TWO', components: [], jql: 'project = TWO' };
+  const { output } = runAll('panels/sprint/sprint-snapshot.js', {
+    input: [{ issues: [issue('A-1', 'To Do', 1)], isLast: true }, { issues: [issue('B-1', 'Done', 2), issue('B-2', 'Done', 3)], isLast: true }],
+    nodes: { 'Sprint config': [{ request: {}, board: BOARD }, { request: {}, board: other }] },
+  });
+  assert.deepEqual(output[0].boards.map((b) => [b.project, b.jql, b.total]), [['PROJ', BOARD.jql, 1], ['TWO', 'project = TWO', 2]]);
 });
 
 test('mine: the tickets assigned to the owner of the credential, on all platforms', () => {
@@ -117,4 +133,11 @@ test('mine: the tickets assigned to the owner of the credential, on all platform
   assert.equal(run([issue('A-1', 'To Do', 2, [], by('me-1'))]).summary.mine.count, 0);
   const failed = run([issue('A-1', 'To Do', 2, [], by('me-1'))], exampleConfig, {}, { 'Get sprint user': [{ error: { message: 'Forbidden' } }] });
   assert.deepEqual([failed.summary.mine.count, failed.errors], [0, ['Forbidden']]);
+});
+
+test('a board with a JQL and no project keeps its JQL; a project builds the JQL; a custom JQL wins', async () => {
+  const { withJql } = await import('../panels/sprint/setup.mjs');
+  assert.equal(withJql({ jql: 'project = X ORDER BY Rank' }).jql, 'project = X ORDER BY Rank');
+  assert.equal(withJql({ project: 'ABC' }).jql, 'project = ABC AND sprint in openSprints() ORDER BY Rank');
+  assert.equal(withJql({ project: 'ABC', customJql: ' my jql ', jql: 'old' }).jql, 'my jql');
 });

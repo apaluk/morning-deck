@@ -145,7 +145,8 @@ export function credentialData(input) {
  * Reads the key file, then opens and deletes a Play edit for each app with a package name. A failed call only warns:
  * the invite can take hours to work. Never returns the key or the token.
  */
-export async function lookup({ values, input }) {
+export async function lookup({ values, input, saved }) {
+  if (!input.keyFile && saved) return { message: 'The connection is saved in n8n. Google Play has no list of apps: type the package name of each app.', values: {} };
   const key = parseKey(input.keyFile);
   const apps = (values?.apps ?? []).filter((a) => a?.packageName);
   const lines = [`Service account: ${key.client_email}. Delete the file after the setup.`];

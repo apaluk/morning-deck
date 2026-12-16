@@ -1,13 +1,10 @@
-// Script of the brief: the Setup and Refresh buttons.
+// Script of the brief: the Refresh button.
 // Refresh fetches new data, then shows it: it calls the n8n webhook <path>/refresh, which runs the whole workflow and
 // answers when the run is done (about 20 to 60 s), then runs the queries of all panels again (context.board.refresh,
 // else a page reload). The address is the dashboard variable action_url with /refresh in place of /action. The body is
 // form-encoded, so the browser sends a simple CORS request without a preflight. If n8n fails or does not answer in
 // 3 minutes, the board still shows the data that is in the database, and the button title says what failed.
 const root = context.element || document;
-// The Setup button: its address is the hidden variable setup_url (the setup service sets it)
-const setup = root.querySelector('.mdk .setup');
-if (setup && typeof context.board?.replaceVariables === 'function') setup.href = context.board.replaceVariables('${setup_url}');
 const DEFAULT_URL = 'http://localhost:5678/webhook/morning-deck/refresh';
 let url = DEFAULT_URL;
 if (typeof context.board?.replaceVariables === 'function') {

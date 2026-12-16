@@ -4,8 +4,13 @@
 // - Each card is drawn with Handlebars, with the helpers of board/ui/ui.js (Board UI) and board/cards/helpers.js. Then its script runs. The scripts
 //   and helpers use a `context` object (context.element, context.handlebars, context.data and context.board). makeContext builds it.
 // - Gridstack moves and resizes the cards (24 columns). The layout goes to /api/layout.
+// - Edit board: a toolbar on each widget (move, edit, remove), the Add widget tile, and the Setup panel (board/setup-panel.js).
+//   The Board settings panel (board/board-settings.js) opens from the header. Both talk to the setup service through /api/setup/*.
 // - The expanded view: ?viewPanel=panel-<id> shows one card on the whole page (the helpers expanded and viewUrl).
+import { el, icon, iconBtn, toolbar, confirmOverlay, popover, addTile, kindLogo } from '/ui/parts.js';
+
 const REFRESH_MS = 5 * 60 * 1000;
+const ADD_ID = '__add'; // the grid item of the "Add widget" tile
 const ROW = 38; // a row of the grid: 30 px and an 8 px gap
 const $ = (id) => document.getElementById(id);
 
@@ -37,7 +42,14 @@ const state = {
   range: pick('range', vars.ranges, vars.rangeDefault),
   platform: pick('platform', vars.platforms, vars.platformDefault),
 };
-const variable = (name) => ({ ...state, action_url: vars.action_url, setup_url: vars.setup_url })[name];
+const variable = (name) => ({ ...state, action_url: vars.action_url })[name];
+
+// ---- Helpers of the edit mode (defined before the board starts)
+const narrow = window.matchMedia('(max-width: 1099.98px)');
+const widgetCards = () => [...cards.values()].filter((c) => c.kind);
+const nameOf = (card) => card.title || card.name;
+// After a change of the widgets the page loads again. The edit mode stays on (the page remembers it for one load).
+const reloadEditing = () => { window.sessionStorage.setItem('md-edit', '1'); window.location.reload(); };
 
 // ---- The context of a card, what the scripts and helpers of the cards get ----------------------------------------------------
 function makeContext(card, hb) {
@@ -65,7 +77,8 @@ function makeContext(card, hb) {
 
 // Draws a card from its rows: the template, or the empty one when there are no rows. Then its script runs.
 function draw(card) {
-  if (!card.box) return;
+  // a widget that the Setup panel previews keeps the preview until the panel closes
+  if (!card.box || card.hold) return;
   card.cleanup?.();
   card.cleanup = null;
   const box = card.box;
@@ -156,27 +169,33 @@ if (viewPanel) {
 // ---- The board --------------------------------------------------------------------------------------------------
 async function start() {
   const layout = await get('/api/layout');
-  let hidden = [...layout.hidden];
   const gridEl = $('grid');
-  const defaults = layout.defaults;
 
   // The range chooser is in the header
   const range = [...cards.values()].find((c) => c.header);
   if (range) range.box = boxOf($('range-host'));
-  $('setup').href = vars.setup_url;
   $('refresh').addEventListener('click', refresh);
 
   // The items of the grid, in reading order (the order of the stacked cards on a phone)
   const placed = [...cards.values()].filter((c) => layout.places[c.key]);
   placed.sort((a, b) => layout.places[a.key].y - layout.places[b.key].y || layout.places[a.key].x - layout.places[b.key].x);
   const itemOf = (card, p) => {
-    const el = document.createElement('div');
-    el.className = 'grid-stack-item' + (card.transparent ? ' transparent' : '');
-    el.setAttribute('gs-id', card.key);
-    for (const [k, v] of Object.entries(p)) el.setAttribute(`gs-${k}`, String(v));
-    el.innerHTML = '<div class="grid-stack-item-content"><button class="rm-btn" type="button" title="Remove this widget" aria-label="Remove this widget">✕</button></div>';
-    card.box = boxOf(el.firstElementChild);
-    return el;
+    const item = document.createElement('div');
+    item.className = 'grid-stack-item' + (card.transparent ? ' transparent' : '');
+    item.setAttribute('gs-id', card.key);
+    for (const [k, v] of Object.entries(p)) item.setAttribute(`gs-${k}`, String(v));
+    item.innerHTML = '<div class="grid-stack-item-content"></div>';
+    const content = item.firstElementChild;
+    card.box = boxOf(content);
+    // The toolbar of a widget: move, edit, remove. The notification panel has no toolbar (it has no settings): only the drag.
+    if (card.kind) {
+      content.appendChild(toolbar(
+        iconBtn({ icon: 'grip', title: 'Drag to move this widget', cls: 'grip' }),
+        iconBtn({ icon: 'pencil', title: 'Edit this widget', onClick: () => openSetup({ widget: card.key }) }),
+        iconBtn({ icon: 'trash', title: 'Remove this widget', cls: 'danger', onClick: () => askRemove(card, content) }),
+      ));
+    }
+    return item;
   };
   for (const card of placed) gridEl.appendChild(itemOf(card, layout.places[card.key]));
 
@@ -184,74 +203,188 @@ async function start() {
 
   // Saves the places of the cards (only while the user edits)
   let timer = 0;
-  const placesNow = () => Object.fromEntries(grid.getGridItems().map((el) => [el.gridstackNode.id, { x: el.gridstackNode.x, y: el.gridstackNode.y, w: el.gridstackNode.w, h: el.gridstackNode.h }]));
+  const placesNow = () => Object.fromEntries(grid.getGridItems().filter((item) => item.gridstackNode.id !== ADD_ID).map((item) => [item.gridstackNode.id, { x: item.gridstackNode.x, y: item.gridstackNode.y, w: item.gridstackNode.w, h: item.gridstackNode.h }]));
   const save = () => {
     window.clearTimeout(timer);
     timer = window.setTimeout(() => send('PUT', '/api/layout', { places: placesNow() }).catch((e) => showError(`The layout is not saved: ${e.message}`)), 300);
   };
   grid.on('change', () => { if (document.body.classList.contains('editing')) save(); });
 
-  const removedList = () => {
-    $('removed').textContent = `Show removed widgets (${hidden.length})`;
-    const list = $('removed-list');
-    list.replaceChildren(...(hidden.length ? hidden.map((key) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.textContent = cards.get(key).name;
-      b.addEventListener('click', () => bring(key));
-      return b;
-    }) : [Object.assign(document.createElement('div'), { className: 'muted', textContent: 'No widget is removed.' })]));
-  };
-  function bring(key) {
-    const card = cards.get(key);
-    const bottom = Math.max(0, ...grid.getGridItems().map((el) => el.gridstackNode.y + el.gridstackNode.h));
-    hidden = hidden.filter((k) => k !== key);
-    const el = itemOf(card, { ...defaults[key], y: bottom });
-    gridEl.appendChild(el);
-    grid.makeWidget(el);
-    $('removed-list').hidden = true;
-    removedList();
-    load([key]).catch((e) => showError(e.message));
-    save();
+  // ---- Remove: the question is on the widget itself
+  function askRemove(card, content) {
+    if (content.querySelector('.ui-confirm')) return;
+    const overlay = confirmOverlay({
+      title: `Remove "${nameOf(card)}"?`,
+      text: 'The widget goes from the board. Your data stays. You can add the widget again.',
+      confirmText: 'Remove',
+      onCancel: () => overlay.remove(),
+      onConfirm: async () => {
+        await send('DELETE', `/api/setup/widgets/${encodeURIComponent(card.key)}`);
+        reloadEditing();
+      },
+    });
+    content.appendChild(overlay);
   }
-  gridEl.addEventListener('click', (e) => {
-    const button = e.target.closest('.rm-btn');
-    if (!button) return;
-    const el = button.closest('.grid-stack-item');
-    const card = cards.get(el.getAttribute('gs-id'));
-    card.cleanup?.();
-    card.box = null;
-    grid.removeWidget(el);
-    hidden.push(card.key);
-    removedList();
-    save();
-  });
 
-  // The buttons of the header
-  $('edit').addEventListener('click', () => {
-    const on = !document.body.classList.contains('editing');
+  // ---- Add widget: a tile at the end of the widgets, and a picker under it. The tile is a locked item of the grid in the
+  // widget area (right of the notification panel), under the last widget. The preview of a new widget takes its place.
+  // It is not a place of the layout: placesNow() leaves it out.
+  const addHost = $('add-host');
+  const previewHost = $('preview-host');
+  let picker = null;
+  const tile = addTile({ onClick: () => openPicker() });
+  addHost.appendChild(tile);
+  const addItem = el('div', { class: 'grid-stack-item add-item' }, el('div', { class: 'grid-stack-item-content' }, addHost, previewHost));
+  const TILE_SIZE = { w: 6, h: 3 };
+  // The left column of the widget area: right of the notification panel when it is on the left
+  const widgetLeft = () => {
+    const brief = grid.getGridItems().find((item) => item.gridstackNode.id === 'brief')?.gridstackNode;
+    return brief && brief.x === 0 && brief.w < 24 ? brief.w : 0;
+  };
+  const showAddItem = (on) => {
+    if (on && !addItem.gridstackNode) {
+      // The row under the lowest widget in the columns of the tile (a locked item does not move up by itself)
+      const x = widgetLeft();
+      const y = Math.max(0, ...grid.getGridItems().map((item) => item.gridstackNode)
+        .filter((n) => n.id !== ADD_ID && n.x < x + TILE_SIZE.w && n.x + n.w > x).map((n) => n.y + n.h));
+      const opts = { id: ADD_ID, x, y, ...TILE_SIZE, 'no-move': true, 'no-resize': true, locked: true };
+      for (const [k, v] of Object.entries(opts)) addItem.setAttribute(`gs-${k}`, String(v));
+      gridEl.appendChild(addItem);
+      grid.makeWidget(addItem);
+    } else if (!on && addItem.gridstackNode) {
+      grid.removeWidget(addItem, false);
+      addItem.remove();
+    }
+  };
+  const sizeAddItem = (size) => { if (addItem.gridstackNode) grid.update(addItem, { ...size, x: Math.min(widgetLeft(), 24 - size.w) }); };
+  function openPicker() {
+    if (picker) return;
+    tile.classList.add('on');
+    const input = el('input', { type: 'search', placeholder: 'Search widgets', 'aria-label': 'Search widgets' });
+    const list = el('div', { class: 'ui-pick-list' });
+    const fill = () => {
+      const q = input.value.trim().toLowerCase();
+      const shown = board.kinds.filter((k) => !q || [k.name, k.description, k.tool].some((t) => String(t ?? '').toLowerCase().includes(q)));
+      list.replaceChildren(...(shown.length ? shown.map((k) => {
+        const n = widgetCards().filter((c) => c.kind === k.kind).length;
+        return el('button', { type: 'button', class: 'ui-pick', on: { click: () => { picker.close(); openSetup({ kind: k.kind }); } } },
+          kindLogo(k.badge),
+          el('span', { class: 'ui-pick-text' }, el('span', { class: 'ui-pick-name', text: k.name }), el('span', { class: 'ui-pick-desc', text: `${k.description ?? ''}${k.tool ? ` · ${k.tool}` : ''}` })),
+          n ? el('span', { class: 'ui-pick-count', text: `${n} on board` }) : null);
+      }) : [el('div', { class: 'muted', text: 'No widget matches.' })]));
+    };
+    input.addEventListener('input', fill);
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') list.querySelector('.ui-pick')?.click(); });
+    fill();
+    picker = popover({ anchor: tile, parent: addHost, content: [el('div', { class: 'ui-search' }, icon('search'), input), list], onClose: () => { picker = null; tile.classList.remove('on'); } });
+    input.focus();
+  }
+
+  // ---- The Setup panel and the Board settings panel: loaded when they are needed
+  const sheetContext = () => ({ get, send, showError, cards, board, params: () => ({ range: state.range, platform: state.platform }), preview, onSaved: reloadEditing });
+  let sheet = null;
+  async function openSheet(load) {
+    sheet?.close();
+    sheet = null;
+    try {
+      sheet = await load();
+      document.body.classList.add('sheet-open');
+    } catch (e) {
+      showError(`The panel could not open: ${e.message}`);
+    }
+  }
+  const onSheetClose = () => { document.body.classList.remove('sheet-open'); sheet = null; };
+  const openSetup = (target) => openSheet(async () => (await import('/setup-panel.js')).openSetupPanel({ ...sheetContext(), ...target, onClose: onSheetClose }));
+  $('settings').addEventListener('click', () => openSheet(async () => (await import('/board-settings.js')).openBoardSettings({ ...sheetContext(), onClose: onSheetClose })));
+
+  // ---- The preview of the Setup panel: the widget with the settings that are not saved yet
+  const preview = (() => {
+    let slot = null;
+    let target = null;
+    const clear = () => {
+      if (target) { target.hold = false; draw(target); }
+      slot?.remove();
+      slot = null;
+      target = null;
+      if (!previewHost.hidden) {
+        previewHost.hidden = true;
+        addHost.hidden = false;
+        sizeAddItem(TILE_SIZE);
+        if (!document.body.classList.contains('editing')) showAddItem(false);
+      }
+      document.querySelectorAll('.preview-slot').forEach((n) => n.classList.remove('preview-slot'));
+      document.querySelectorAll('.preview-tag').forEach((n) => n.remove());
+    };
+    return {
+      // result: the answer of /api/preview ({ card, rows } or { card, error }). widgetId: the widget that the panel edits.
+      show(result, widgetId) {
+        const existing = widgetId ? cards.get(widgetId) : null;
+        const drawn = { ...result.card, rows: result.rows ?? [], error: result.error ?? null, cleanup: null };
+        if (existing?.box) {
+          if (!target) {
+            clear();
+            target = existing;
+            drawn.cleanup = existing.cleanup;
+            const item = existing.box.closest('.grid-stack-item');
+            item.classList.add('preview-slot');
+            item.appendChild(el('span', { class: 'preview-tag', text: 'EDITING' }));
+            item.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+          }
+          existing.hold = false;
+          drawn.box = existing.box;
+          draw(drawn);
+          existing.cleanup = drawn.cleanup;
+          existing.hold = true;
+        } else {
+          if (!slot) {
+            slot = el('div', { class: 'preview-frame preview-slot' }, el('span', { class: 'preview-tag', text: 'PREVIEW' }));
+            previewHost.replaceChildren(slot);
+            previewHost.hidden = false;
+            addHost.hidden = true;
+            showAddItem(true);
+            // the base size of the kind, in the place of the tile
+            const [w, h] = board.kinds.find((k) => k.kind === result.card?.kind)?.size ?? [9, 6];
+            sizeAddItem({ w, h });
+            addItem.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+          }
+          if (!slot.preview) slot.preview = boxOf(slot);
+          drawn.box = slot.preview;
+          draw(drawn);
+        }
+      },
+      hide: clear,
+    };
+  })();
+
+  // ---- The edit mode
+  const setEditing = (on) => {
     document.body.classList.toggle('editing', on);
     $('edit').setAttribute('aria-pressed', String(on));
-    $('edit').textContent = on ? '✓ Done' : '✥ Edit layout';
+    $('edit').textContent = on ? '✓ Done' : '✎ Edit board';
     $('editbar').hidden = !on;
-    $('removed-list').hidden = true;
-    grid.setStatic(!on);
-  });
-  $('removed').addEventListener('click', () => {
-    const list = $('removed-list');
-    list.hidden = !list.hidden;
-    $('removed').setAttribute('aria-expanded', String(!list.hidden));
-  });
+    showAddItem(on);
+    // a tablet and a phone have no drag grid: the widgets can be edited and removed, not moved
+    grid.setStatic(!on || narrow.matches);
+    if (!on) { picker?.close(); sheet?.close(); }
+  };
+  narrow.addEventListener('change', () => grid.setStatic(!document.body.classList.contains('editing') || narrow.matches));
+  $('edit').addEventListener('click', () => setEditing(!document.body.classList.contains('editing')));
   $('reset').addEventListener('click', async () => {
     if (!window.confirm('Put all widgets back in their default places?')) return;
     try {
       await send('DELETE', '/api/layout');
-      window.location.reload();
+      reloadEditing();
     } catch (e) {
       showError(`The layout is not reset: ${e.message}`);
     }
   });
-  removedList();
+
+  // An empty board starts the edit mode with the picker open. A page that a save loaded again keeps the edit mode.
+  const empty = !widgetCards().length;
+  $('welcome').hidden = !empty;
+  if (empty || window.sessionStorage.getItem('md-edit')) setEditing(true);
+  window.sessionStorage.removeItem('md-edit');
+  if (empty) openPicker();
 
   // The theme: the cards are drawn again (the helper `mode` gives the class of the card)
   dark.addEventListener('change', () => mounted().forEach(draw));

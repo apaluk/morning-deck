@@ -69,8 +69,6 @@ runs.sort((a, b) => String(b.finishedAt).localeCompare(String(a.finishedAt)));
 
 const snapshot = {
   generatedAt: new Date().toISOString(),
-  failWarn: cfg.failWarn,
-  failBad: cfg.failBad,
   projects: projects.map((p) => ({ org: p.org, project: p.project, url: base(p) })),
   pipelines,
   runs,

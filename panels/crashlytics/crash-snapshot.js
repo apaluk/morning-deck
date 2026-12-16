@@ -78,7 +78,7 @@ responses.forEach((item, i) => {
   const cfg = cfgs[i];
   if (!cfg) return;
   const a = (apps[cfg.appId] ??= {
-    appId: cfg.appId, label: cfg.label, console: cfg.console, days: cfg.days, crashFreeMin: cfg.crashFreeMin, anrMax: cfg.anrMax, anrTracked: cfg.anr,
+    appId: cfg.appId, label: cfg.label, console: cfg.console, days: cfg.days, anrTracked: cfg.anr,
     top: [], fresh: [], topAll: [], errors: [], versions: [], versionsAnr: [], h: {}, tot: {},
   });
   const res = item.json;

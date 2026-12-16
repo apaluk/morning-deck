@@ -31,6 +31,8 @@ DROP VIEW IF EXISTS board_sprint, board_sprint_summary, board_prs, board_inciden
 -- One row per pull request: list 'mine' or 'review'.
 CREATE VIEW board_prs AS
 SELECT r->>'label' AS repo,
+       r->>'org' AS org,
+       r->>'project' AS project,
        -- The place of the repo in config.json (prs.repos): the PR card shows the repos in this order
        rr.repo_pos::int AS repo_pos,
        l.list,
@@ -110,43 +112,50 @@ SELECT l.bucket,
          WHEN (i->'sla'->>'remainingMs')::bigint < 86400000 THEN 'due soon'
          ELSE 'ok'
        END AS sla_state,
-       s.data->>'queue' AS queue,
-       s.data->>'queueUrl' AS queue_url,
+       q->>'serviceDesk' AS service_desk,
+       (q->>'queueId')::int AS queue_id,
+       q->>'queue' AS queue,
+       q->>'queueUrl' AS queue_url,
        s.generated_at
 FROM panel_state s
-CROSS JOIN LATERAL (VALUES ('mine', s.data->'mine'), ('unassigned', s.data->'unassigned')) AS l(bucket, items)
+CROSS JOIN LATERAL jsonb_array_elements(board_array(s.data->'queues')) q
+CROSS JOIN LATERAL (VALUES ('mine', q->'mine'), ('unassigned', q->'unassigned')) AS l(bucket, items)
 CROSS JOIN LATERAL jsonb_array_elements(board_array(l.items)) i
 WHERE s.panel = 'incidents';
 
--- The queue: one row.
+-- The queues: one row for each queue of config.json (incidents.queues).
 CREATE VIEW board_incident_queue AS
-SELECT s.data->>'queue' AS queue,
-       s.data->>'queueUrl' AS queue_url,
-       (s.data->>'total')::int AS total,
-       (s.data->>'othersCount')::int AS others,
-       COALESCE((s.data->>'truncated')::boolean, false) AS truncated,
+SELECT q->>'serviceDesk' AS service_desk,
+       (q->>'queueId')::int AS queue_id,
+       q->>'queue' AS queue,
+       q->>'queueUrl' AS queue_url,
+       (q->>'total')::int AS total,
+       (q->>'othersCount')::int AS others,
+       COALESCE((q->>'truncated')::boolean, false) AS truncated,
        s.generated_at
 FROM panel_state s
+CROSS JOIN LATERAL jsonb_array_elements(board_array(s.data->'queues')) q
 WHERE s.panel = 'incidents';
 
--- Incidents of other people: one row per person.
+-- Incidents of other people: one row per queue and person.
 CREATE VIEW board_incident_others AS
-SELECT o.key AS person, o.value::int AS incidents, s.generated_at
+SELECT q->>'serviceDesk' AS service_desk, (q->>'queueId')::int AS queue_id, o.key AS person, o.value::int AS incidents, s.generated_at
 FROM panel_state s
-CROSS JOIN LATERAL jsonb_each_text(CASE WHEN jsonb_typeof(s.data->'othersByPerson') = 'object' THEN s.data->'othersByPerson' ELSE '{}'::jsonb END) o
+CROSS JOIN LATERAL jsonb_array_elements(board_array(s.data->'queues')) q
+CROSS JOIN LATERAL jsonb_each_text(CASE WHEN jsonb_typeof(q->'othersByPerson') = 'object' THEN q->'othersByPerson' ELSE '{}'::jsonb END) o
 WHERE s.panel = 'incidents';
 
 -- Each app in the latest Crashlytics snapshot: all versions and the latest release. console_url is the app in the
--- Firebase console (config.json), build is the build number of the latest release.
+-- Firebase console (config.json), build is the build number of the latest release. The alert limits are not here: each
+-- widget has its own (settings.limits). app_id is what a widget selects its apps by.
 CREATE VIEW board_crash_apps AS
 SELECT a->>'label' AS app,
+       a->>'appId' AS app_id,
        (a->>'crashFreeUsers')::numeric AS crash_free_users,
        (a->>'crashFreeSessions')::numeric AS crash_free_sessions,
        (a->>'anrRate')::numeric AS anr_rate,
        (a->>'users')::bigint AS users,
        (a->>'days')::int AS days,
-       (a->>'crashFreeMin')::numeric AS crash_free_min,
-       (a->>'anrMax')::numeric AS anr_max,
        a->'latest'->>'version' AS version,
        (a->'latest'->>'crashFreeUsers')::numeric AS release_crash_free_users,
        (a->'latest'->>'crashFreeSessions')::numeric AS release_crash_free_sessions,
@@ -162,6 +171,7 @@ WHERE s.panel = 'crash';
 -- Crashes of the latest snapshot: kind 'top' or 'new' (latest release), or 'all' (top crashes of all versions).
 CREATE VIEW board_crash_issues AS
 SELECT a->>'label' AS app,
+       a->>'appId' AS app_id,
        l.kind,
        l.rank::int AS rank,
        i->>'title' AS title,
@@ -186,6 +196,7 @@ WHERE s.panel = 'crash';
 -- version), granularity 'hour' (last 7 days) or 'day' (last 90 days). young: the release has fewer than 7 daily points.
 CREATE VIEW board_crash_history AS
 SELECT a->>'label' AS app,
+       a->>'appId' AS app_id,
        l.scope,
        l.version,
        g.granularity,
@@ -207,6 +218,7 @@ WHERE s.panel = 'crash';
 -- users are distinct users in the whole range, not a sum of the points.
 CREATE VIEW board_crash_totals AS
 SELECT a->>'label' AS app,
+       a->>'appId' AS app_id,
        l.scope,
        r.key AS range,
        (r.value->>'crashFreeUsers')::numeric AS crash_free_users,
@@ -273,13 +285,13 @@ ORDER BY l.first_seen DESC, l.package_name, l.track, l.version_code DESC;
 --     production. last_release_baseline: it was already out at the first run, so the days are "at least".
 --   rollout_*: the production release in rollout (inProgress or halted, newer than the stable one), and since when it
 --     has its status and percent (rollout log; baseline: since the tracking started, so "at least").
---   stalled: in progress at the same percent for stalled_days_limit days or more (googleplay.stalledDays, default 3).
---     A halted rollout is never stalled (it is worse: the brief shows it in red). False when there is no rollout.
+--   A rollout is stalled when it is in progress at the same percent for the days of the widget (settings.limits.stalledDays).
+--     The widgets decide that with rollout_status and rollout_days. A halted rollout is never stalled (it is worse: the
+--     notification panel shows it in red).
 -- The days are whole days up to now().
 CREATE VIEW board_play_process AS
 WITH apps AS (
   SELECT a->>'label' AS app, a->>'packageName' AS package_name, a->>'consoleUrl' AS console_url,
-         COALESCE(CASE WHEN jsonb_typeof(a->'stalledDays') = 'number' THEN (a->>'stalledDays')::numeric END, 3) AS stalled_days_limit,
          s.generated_at, x.n
   FROM panel_state s
   CROSS JOIN LATERAL jsonb_array_elements(board_array(s.data->'apps')) WITH ORDINALITY x(a, n)
@@ -328,8 +340,6 @@ SELECT a.app,
        ro.status_since AS rollout_since,
        CASE WHEN ro.status_since IS NOT NULL THEN GREATEST(0, floor(extract(epoch FROM now() - ro.status_since) / 86400))::int END AS rollout_days,
        ro.status_baseline AS rollout_baseline,
-       COALESCE(ro.status = 'inProgress' AND floor(extract(epoch FROM now() - ro.status_since) / 86400) >= a.stalled_days_limit, false) AS stalled,
-       a.stalled_days_limit,
        a.generated_at
 FROM apps a
 LEFT JOIN lead_stats ls ON ls.package_name = a.package_name
@@ -382,10 +392,12 @@ CROSS JOIN LATERAL jsonb_array_elements(board_array(s.data->'queries')) WITH ORD
 CROSS JOIN LATERAL jsonb_array_elements(board_array(q.query->'rows')) WITH ORDINALITY AS r(item, rank)
 WHERE s.panel = 'honeycomb';
 
--- One row per ticket of the current sprint. stage: open, progress, review, test or done (stage_order sorts them).
+-- One row per ticket of the current sprint of each board (sprint.boards of config.json). jql names the board: it is what
+-- a widget selects its board by. stage: open, progress, review, test or done (stage_order sorts them).
 -- platforms: the names for display; is_android, is_ios and is_bff filter (a ticket can have two platforms).
 CREATE VIEW board_sprint AS
-SELECT i->>'key' AS key,
+SELECT b->>'jql' AS jql,
+       i->>'key' AS key,
        i->>'title' AS title,
        i->>'url' AS url,
        i->>'type' AS type,
@@ -401,13 +413,16 @@ SELECT i->>'key' AS key,
        board_array(i->'platforms') @> '"bff"' AS is_bff,
        s.generated_at
 FROM panel_state s
-CROSS JOIN LATERAL jsonb_array_elements(board_array(s.data->'issues')) i
+CROSS JOIN LATERAL jsonb_array_elements(board_array(s.data->'boards')) b
+CROSS JOIN LATERAL jsonb_array_elements(board_array(b->'issues')) i
 WHERE s.panel = 'sprint';
 
 -- The numbers of each filter: one row per platform ('all', 'android', 'ios', 'bff'), with the tickets and the story
 -- points (SP) of each stage, and the sprint itself. SP: planned = all, done, in progress (progress + review + test), open.
 CREATE VIEW board_sprint_summary AS
-SELECT p.key AS platform,
+SELECT b->>'jql' AS jql,
+       b->>'project' AS project,
+       p.key AS platform,
        (p.value->>'count')::int AS tickets,
        COALESCE((p.value->>'unestimated')::int, 0) AS unestimated,
        COALESCE((p.value->'sp'->>'planned')::numeric, 0) AS sp_planned,
@@ -424,15 +439,16 @@ SELECT p.key AS platform,
        COALESCE((p.value->'byStage'->'test'->>'sp')::numeric, 0) AS test_sp,
        COALESCE((p.value->'byStage'->'done'->>'count')::int, 0) AS done_tickets,
        COALESCE((p.value->'byStage'->'done'->>'sp')::numeric, 0) AS done_sp,
-       s.data->'sprint'->>'name' AS sprint,
-       (s.data->'sprint'->>'startDate')::timestamptz AS start_at,
-       (s.data->'sprint'->>'endDate')::timestamptz AS end_at,
-       s.data->>'url' AS sprint_url,
-       (s.data->>'total')::int AS total,
-       COALESCE((s.data->>'truncated')::boolean, false) AS truncated,
+       b->'sprint'->>'name' AS sprint,
+       (b->'sprint'->>'startDate')::timestamptz AS start_at,
+       (b->'sprint'->>'endDate')::timestamptz AS end_at,
+       b->>'url' AS sprint_url,
+       (b->>'total')::int AS total,
+       COALESCE((b->>'truncated')::boolean, false) AS truncated,
        s.generated_at
 FROM panel_state s
-CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(s.data->'summary') = 'object' THEN s.data->'summary' ELSE '{}'::jsonb END) p
+CROSS JOIN LATERAL jsonb_array_elements(board_array(s.data->'boards')) b
+CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(b->'summary') = 'object' THEN b->'summary' ELSE '{}'::jsonb END) p
 WHERE s.panel = 'sprint';
 
 -- One row per completed pipeline run. result: succeeded (also partially succeeded, then partial is true), failed or
@@ -458,13 +474,15 @@ SELECT r->>'pipeline' AS pipeline,
        r->'commit'->>'url' AS commit_url,
        r->>'failedStep' AS failed_step,
        r->>'failedMessage' AS failed_message,
+       r->>'org' AS org,
+       r->>'project' AS project,
        s.generated_at
 FROM panel_state s
 CROSS JOIN LATERAL jsonb_array_elements(board_array(s.data->'runs')) r
 WHERE s.panel = 'pipelines';
 
--- One row per selected pipeline, with the link to its page and to the pipelines of its project, and the thresholds
--- (fractions, 0.1 = 10 % of the runs failed).
+-- One row per selected pipeline, with the link to its page and to the pipelines of its project. The failure rate limits
+-- are not here: each widget has its own (settings.limits).
 CREATE VIEW board_pipelines AS
 SELECT p->>'label' AS pipeline,
        (p->>'id')::int AS pipeline_id,
@@ -472,8 +490,6 @@ SELECT p->>'label' AS pipeline,
        p->>'org' AS org,
        p->>'project' AS project,
        'https://dev.azure.com/' || (p->>'org') || '/' || replace(p->>'project', ' ', '%20') || '/_build' AS project_url,
-       COALESCE((s.data->>'failWarn')::numeric, 0.1) AS fail_warn,
-       COALESCE((s.data->>'failBad')::numeric, 0.25) AS fail_bad,
        COALESCE((s.data->>'truncated')::boolean, false) AS truncated,
        s.generated_at
 FROM panel_state s
@@ -491,8 +507,9 @@ FROM panel_state s CROSS JOIN LATERAL jsonb_array_elements(board_array(s.data->'
 CROSS JOIN LATERAL jsonb_array_elements_text(board_array(a->'errors')) e
 WHERE s.panel = 'crash'
 UNION ALL
-SELECT 'Incidents', s.data->>'queue', e, s.generated_at
-FROM panel_state s CROSS JOIN LATERAL jsonb_array_elements_text(board_array(s.data->'errors')) e
+SELECT 'Incidents', q->>'queue', e, s.generated_at
+FROM panel_state s CROSS JOIN LATERAL jsonb_array_elements(board_array(s.data->'queues')) q
+CROSS JOIN LATERAL jsonb_array_elements_text(board_array(q->'errors')) e
 WHERE s.panel = 'incidents'
 UNION ALL
 SELECT 'Google Play', a->>'label', e, s.generated_at
@@ -508,8 +525,9 @@ SELECT 'Honeycomb', s.data->>'environment', e, s.generated_at
 FROM panel_state s CROSS JOIN LATERAL jsonb_array_elements_text(board_array(s.data->'errors')) e
 WHERE s.panel = 'honeycomb'
 UNION ALL
-SELECT 'Sprint', s.data->'sprint'->>'name', e, s.generated_at
-FROM panel_state s CROSS JOIN LATERAL jsonb_array_elements_text(board_array(s.data->'errors')) e
+SELECT 'Sprint', COALESCE(b->'sprint'->>'name', b->>'project'), e, s.generated_at
+FROM panel_state s CROSS JOIN LATERAL jsonb_array_elements(board_array(s.data->'boards')) b
+CROSS JOIN LATERAL jsonb_array_elements_text(board_array(b->'errors')) e
 WHERE s.panel = 'sprint'
 UNION ALL
 SELECT 'Pipelines', 'Azure DevOps', e, s.generated_at

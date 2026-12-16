@@ -22,6 +22,177 @@
       "honeycomb",
       "sprint",
       "pipelines"
+    ],
+    "widgets": [
+      {
+        "id": "crash-all",
+        "kind": "crash",
+        "settings": {
+          "scope": "all",
+          "apps": [
+            {
+              "label": "Android PROD",
+              "projectNumber": "123456789012",
+              "appId": "1:123456789012:android:0123456789abcdef",
+              "console": "https://console.firebase.google.com/project/your-firebase-project/crashlytics/app/android:com.example.app",
+              "anr": true
+            }
+          ],
+          "limits": {
+            "crashFreeMin": 90,
+            "anrMax": 1,
+            "days": 7
+          }
+        }
+      },
+      {
+        "id": "crash-release",
+        "kind": "crash",
+        "settings": {
+          "scope": "release",
+          "apps": [
+            {
+              "label": "Android PROD",
+              "projectNumber": "123456789012",
+              "appId": "1:123456789012:android:0123456789abcdef",
+              "console": "https://console.firebase.google.com/project/your-firebase-project/crashlytics/app/android:com.example.app",
+              "anr": true
+            }
+          ],
+          "limits": {
+            "crashFreeMin": 90,
+            "anrMax": 1,
+            "days": 7
+          }
+        }
+      },
+      {
+        "id": "prs",
+        "kind": "prs",
+        "settings": {
+          "repos": [
+            {
+              "label": "Android",
+              "org": "your-org",
+              "project": "YourProject",
+              "repo": "your-android-repo"
+            },
+            {
+              "label": "iOS",
+              "org": "your-org",
+              "project": "YourProject",
+              "repo": "your-ios-repo"
+            }
+          ],
+          "limits": {}
+        }
+      },
+      {
+        "id": "pipelines",
+        "kind": "pipelines",
+        "settings": {
+          "definitions": [
+            {
+              "label": "Android CI",
+              "org": "your-org",
+              "project": "YourProject",
+              "definitionId": 1
+            }
+          ],
+          "limits": {
+            "failWarn": 0.1,
+            "failBad": 0.25
+          }
+        }
+      },
+      {
+        "id": "incidents",
+        "kind": "incidents",
+        "settings": {
+          "queues": [
+            {
+              "serviceDesk": "SD",
+              "queueId": 1
+            }
+          ],
+          "limits": {}
+        }
+      },
+      {
+        "id": "play",
+        "kind": "play",
+        "settings": {
+          "apps": [
+            {
+              "label": "Android PROD",
+              "packageName": "com.example.app",
+              "console": "https://play.google.com/console/developers/0000000000000000000/app/0000000000000000000/app-dashboard"
+            }
+          ],
+          "limits": {
+            "stalledDays": 3
+          }
+        }
+      },
+      {
+        "id": "sprint",
+        "kind": "sprint",
+        "settings": {
+          "boards": [
+            {
+              "project": "PROJ",
+              "components": [],
+              "jql": "project = PROJ AND sprint in openSprints() ORDER BY Rank"
+            }
+          ],
+          "limits": {}
+        }
+      },
+      {
+        "id": "hc-slos",
+        "kind": "hc-slos",
+        "settings": {
+          "limits": {}
+        }
+      },
+      {
+        "id": "hc-queries",
+        "kind": "hc-queries",
+        "settings": {
+          "queries": [
+            {
+              "label": "Android failing requests",
+              "dataset": "your-android-dataset",
+              "window": "24h",
+              "spec": {
+                "calculations": [
+                  {
+                    "op": "COUNT"
+                  }
+                ],
+                "breakdowns": [
+                  "http.url"
+                ],
+                "filters": [
+                  {
+                    "column": "http.status_code",
+                    "op": ">=",
+                    "value": 300
+                  }
+                ],
+                "orders": [
+                  {
+                    "op": "COUNT",
+                    "order": "descending"
+                  }
+                ],
+                "limit": 20
+              }
+            }
+          ],
+          "limits": {}
+        }
+      }
     ]
   },
   "message": {
@@ -53,9 +224,6 @@
     ]
   },
   "crashlytics": {
-    "days": 7,
-    "crashFreeMin": 90,
-    "anrMax": 1,
     "quotaProject": "your-firebase-project",
     "apps": [
       {
@@ -65,16 +233,20 @@
         "console": "https://console.firebase.google.com/project/your-firebase-project/crashlytics/app/android:com.example.app",
         "anr": true
       }
-    ]
+    ],
+    "days": 7
   },
   "incidents": {
     "jiraUrl": "https://your-site.atlassian.net",
-    "serviceDesk": "SD",
-    "queueId": 1,
-    "slaField": "customfield_10000"
+    "slaField": "customfield_10000",
+    "queues": [
+      {
+        "serviceDesk": "SD",
+        "queueId": 1
+      }
+    ]
   },
   "googleplay": {
-    "stalledDays": 3,
     "apps": [
       {
         "label": "Android PROD",
@@ -126,9 +298,6 @@
   },
   "sprint": {
     "jiraUrl": "https://your-site.atlassian.net",
-    "project": "PROJ",
-    "components": [],
-    "jql": "project = PROJ AND sprint in openSprints() ORDER BY Rank",
     "storyPointsField": "customfield_10001",
     "sprintField": "customfield_10002",
     "statuses": {
@@ -158,11 +327,16 @@
       "bff": [
         "BFF"
       ]
-    }
+    },
+    "boards": [
+      {
+        "project": "PROJ",
+        "components": [],
+        "jql": "project = PROJ AND sprint in openSprints() ORDER BY Rank"
+      }
+    ]
   },
   "pipelines": {
-    "failWarn": 0.1,
-    "failBad": 0.25,
     "definitions": [
       {
         "label": "Android CI",
