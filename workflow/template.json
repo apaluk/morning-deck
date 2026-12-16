@@ -463,6 +463,21 @@
       }
     },
     {
+      "id": "c47e2b9a-1f35-4d80-a6e3-9b5d0c7f2e18",
+      "name": "Incidents config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4800,
+        100
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "@file:panels/incidents/incidents-config.js"
+      }
+    },
+    {
       "id": "44c14504-ac88-4c1e-904b-ab6a68fead93",
       "name": "Get incident queue",
       "type": "n8n-nodes-base.httpRequest",
@@ -472,7 +487,7 @@
         100
       ],
       "parameters": {
-        "url": "%%incidents.jiraUrl%%/rest/servicedeskapi/servicedesk/%%incidents.serviceDesk%%/queue/%%incidents.queueId%%",
+        "url": "={{ $json.jiraUrl }}/rest/servicedeskapi/servicedesk/{{ $json.serviceDesk }}/queue/{{ $json.queueId }}",
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "jiraSoftwareCloudApi",
         "options": {}
@@ -519,7 +534,7 @@
         "sendBody": true,
         "contentType": "json",
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ jql: $('Get incident queue').first().json.jql, fields: ['summary', 'status', 'assignee', 'priority', 'issuetype', 'created', '%%incidents.slaField%%'], maxResults: 100 }) }}",
+        "jsonBody": "={{ JSON.stringify({ jql: $('Get incident queue').item.json.jql, fields: ['summary', 'status', 'assignee', 'priority', 'issuetype', 'created', '%%incidents.slaField%%'], maxResults: 100 }) }}",
         "options": {}
       },
       "onError": "continueRegularOutput",
@@ -1174,7 +1189,7 @@
         "sendBody": true,
         "contentType": "json",
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify($('Sprint config').first().json) }}",
+        "jsonBody": "={{ JSON.stringify($('Sprint config').item.json.request) }}",
         "options": {}
       },
       "onError": "continueRegularOutput",
@@ -1261,7 +1276,9 @@
       "parameters": {
         "operation": "executeQuery",
         "query": "@sql:brief",
-        "options": {}
+        "options": {
+          "queryReplacement": "@param:widgets"
+        }
       },
       "id": "ad4fc085-6a7c-4e9d-bf4a-8b5cad2e3f64",
       "name": "Message items",
@@ -2069,6 +2086,17 @@
           }
         ]
       ]
+    },
+    "Incidents config": {
+      "main": [
+        [
+          {
+            "node": "Get incident queue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "settings": {
@@ -2124,6 +2152,7 @@
       "id": "8f0207ce-e26e-45b0-a193-af3bf93d2d63",
       "name": "Incidents",
       "nodeNames": [
+        "Incidents config",
         "Get incident queue",
         "Get Jira user",
         "Search incidents",

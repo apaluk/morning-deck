@@ -12,27 +12,31 @@ const saved = (m, change = (places) => places) => ({ places: change(structuredCl
 test('the first start: every card is in its default place', () => {
   const m = mergeLayout(v1, null);
   assert.deepEqual(at(m), { a: '0 0 6 4', b: '6 0 6 4', c: '12 0 6 4' });
-  assert.deepEqual(m.hidden, []);
+  assert.equal(m.hidden, undefined, 'a deleted widget is gone: there is no list of hidden cards');
   assert.deepEqual(Object.keys(m.defaults), ['a', 'b', 'c']);
 });
 
-test('nothing changed: the saved places stay, also after the user moved, resized or removed a card', () => {
+test('nothing changed: the saved places stay, also after the user moved or resized a card', () => {
   const first = mergeLayout(v1, null);
-  const edited = saved(first, (p) => { p.a = { x: 0, y: 9, w: 24, h: 2 }; delete p.b; return p; });
+  const edited = saved(first, (p) => { p.a = { x: 0, y: 9, w: 24, h: 2 }; return p; });
   const m = mergeLayout(v1, edited);
-  assert.deepEqual(at(m), { a: '0 9 24 2', c: '12 0 6 4' });
-  assert.deepEqual(m.hidden, ['b'], 'a card that the user removed stays away');
+  assert.deepEqual(at(m), { a: '0 9 24 2', b: '6 0 6 4', c: '12 0 6 4' });
 });
 
-test('a new source: the places of the user stay, a removed card stays away, a new card goes to the bottom', () => {
-  const edited = saved(mergeLayout(v1, null), (p) => { p.a = { x: 0, y: 9, w: 24, h: 2 }; delete p.b; return p; });
-  // the update: c has a new default place, and d is new
-  const v2 = [card('d', 0, 0, 8, 5), card('a', 8, 0), card('b', 14, 0), card('c', 0, 4)];
+test('a deleted widget is gone, the places of the others stay, a new widget goes to the bottom', () => {
+  const edited = saved(mergeLayout(v1, null), (p) => { p.a = { x: 0, y: 9, w: 24, h: 2 }; return p; });
+  // b is deleted (no card), and d is new
+  const v2 = [card('d', 0, 0, 8, 5), card('a', 8, 0), card('c', 0, 4)];
   const m = mergeLayout(v2, edited);
   assert.deepEqual(at(m), { d: '0 11 8 5', a: '0 9 24 2', c: '12 0 6 4' }, 'a and c: where the user has them; d: under them');
-  assert.deepEqual(m.hidden, ['b']);
   // the next load reads the layout of this save
   assert.deepEqual(at(mergeLayout(v2, saved(m))), at(m));
+});
+
+test('deleting a widget does not count as a change of the layout: the others follow the default places', () => {
+  const first = saved(mergeLayout(v1, null), (p) => { delete p.b; return p; });
+  const v2 = [card('a', 0, 0, 12, 4), card('c', 12, 0, 12, 4)];
+  assert.deepEqual(at(mergeLayout(v2, first)), { a: '0 0 12 4', c: '12 0 12 4' });
 });
 
 test('a layout that the user never changed follows the new default layout', () => {
@@ -41,7 +45,7 @@ test('a layout that the user never changed follows the new default layout', () =
   assert.deepEqual(at(m), { a: '0 0 12 4', b: '12 0 12 4', c: '0 4 6 4', d: '6 4 6 4' });
 });
 
-test('a card of a panel that is turned off leaves the board, and comes back under the other cards when it is on again', () => {
+test('a widget that is deleted leaves the board, and a widget with the same id comes back under the other cards', () => {
   const moved = saved(mergeLayout(v1, null), (p) => { p.a = { x: 0, y: 9, w: 24, h: 2 }; return p; });
   // b is off: the cards of the board are a and c
   const off = mergeLayout([card('a', 0, 0), card('c', 12, 0)], moved);

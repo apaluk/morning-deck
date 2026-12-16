@@ -5,7 +5,7 @@ It has three parts:
 
 - n8n nodes that fetch the data and save the snapshot in Postgres,
 - a view and a widget on the board,
-- setup questions for `npm run setup`.
+- the settings that the Setup panel of the board shows (`setup` in `panel.json`, and `setup.mjs`).
 
 ## 1. Describe it: panel.json
 
@@ -22,11 +22,11 @@ It has three parts:
 
 | Key | Meaning |
 |---|---|
-| `title` | Name on the setup page. |
-| `order` | Position on the setup page and default order in the workflow. |
+| `title` | Name of the integration. |
+| `order` | Default order in the workflow and in the lists. |
 | `credentials` | Config key and n8n credential type, for each credential. |
 | `entry`, `exit` | First and last node of the chain. The `exit` node is the Store node. The build connects the integrations one after the other. |
-| `nodes` | All nodes of the integration, also webhooks. The build removes them when the integration is not in `page.panels`. |
+| `nodes` | All nodes of the integration, also webhooks. The build removes them when no widget uses the integration (`page.panels` is made from `page.widgets`). |
 
 ## 2. Fetch the data (n8n)
 
@@ -48,21 +48,21 @@ Tip: build the nodes in the n8n editor first, then copy them into the template.
 ## 3. Show the data (the board)
 
 1. Add a view `board_<name>` to `db/board.sql`. Add it to the `DROP VIEW` and `GRANT SELECT` lines.
-2. Add a widget in `scripts/cards.mjs` with `card('<key>', …)`. The templates are in `board/cards`.
-   - The key saves the place of the widget for each user. A widget key never changes.
-   - A user with an own layout gets a new widget under the others.
+2. Add a widget kind: a `KIND_CARDS` entry in `scripts/cards.mjs` and `setup.widgets.<kind>` in `panel.json` (see below). The templates are in `board/cards`.
+   - The id of a widget is the key of its place. It never changes. The user can add many widgets of one kind.
+   - The widget SQL reads its settings from `$1` (`jsonb`): filter the shared data by the selection list, and read the alert limits with `COALESCE(($1::jsonb->'limits'->>'key')::float8, default)`.
+   - A widget without a saved place goes under the others.
    - If the widget has a detail view, put the "← Back to the board" link first, at the top left.
 3. Run `docker compose up -d --build db-init board`.
 
 ## 4. Setup: panel.json and setup.mjs
 
-### The form of the setup page
+### The Setup panel and the widget kinds
 
-The setup page builds the form from `panel.json` → `setup`:
+The Setup panel builds its form from `panel.json` → `setup`:
 
 ```json
 "setup": {
-  "intro": "A line of help above the form.",
   "credential": {
     "key": "weatherApi",
     "defaultName": "Weather API",
@@ -72,9 +72,17 @@ The setup page builds the form from `panel.json` → `setup`:
   "lookup": "Check the key and load the cities",
   "link": { "label": "Paste a link to the city page", "placeholder": "https://weather.example.com/cities/brno", "help": "What the link fills." },
   "fields": [
-    { "key": "city", "label": "City", "help": "Shown under the field." },
-    { "key": "units.temperature", "label": "Unit", "type": "select", "default": "C", "options": [{ "value": "C", "label": "Celsius" }] }
-  ]
+    { "key": "units", "label": "Unit", "type": "select", "default": "C", "options": [{ "value": "C", "label": "Celsius" }] },
+    { "key": "cities", "label": "Cities", "type": "rows", "help": "One row for each city.",
+      "columns": [{ "key": "name", "label": "City", "help": "Shown under the field." }] }
+  ],
+  "widgets": {
+    "weather": {
+      "name": "Weather", "description": "The forecast of some cities", "tool": "Open-Meteo", "badge": { "text": "WX", "color": "#2b8a3e" },
+      "title": "Weather", "list": "cities", "identity": ["name"], "noun": "cities", "shared": ["units"],
+      "fields": [], "limits": [{ "key": "maxTemp", "label": "Hot above", "type": "number", "default": 30, "unit": "°C", "min": -50, "max": 60, "help": "For example 30." }]
+    }
+  }
 }
 ```
 
@@ -82,25 +90,34 @@ The setup page builds the form from `panel.json` → `setup`:
 - A field `key` is a path in the config section of the integration. The values of `config.example.json` show as
   placeholders.
 - Field types: text (the default), `number`, `bool`, `select`, `list`, `json` and `rows`. A field is necessary
-  unless it has `"required": false`.
+  unless it has `"required": false`. A column with `"repeat": true` keeps its value for the next row that the user adds.
 - Give each field a `help` text that says where to find the value, with an example.
+- `widgets.<kind>` describes a widget kind. `list` is the field with the selection of the widget (the rows), and `identity`
+  lists the columns that make a row unique. `single: true` lets a widget show one row only. `shared` lists the fields of the
+  integration (the connection, the site) that the Setup panel shows in the Connection section. `fields` are the settings of
+  one widget (for example a scope). `limits` are the alert limits of one widget. The Add widget list shows `name`,
+  `description`, `tool` and `badge`.
+- The section of the integration in `config.json` holds the shared fields and the union of the lists of its widgets
+  (`scripts/widgets.mjs` → `unionConfig`). Do not edit the lists there: edit the widgets.
 - `test/setup-ui.test.mjs` checks the example config, the `help` texts and the `link` placeholder.
 
-`panels/<name>/setup.mjs` has the functions of the form:
+`panels/<name>/setup.mjs` has the functions of the Setup panel:
 
 ```js
 // Necessary: the data of the n8n credential.
 export const credentialData = (input, config) => ({ name: 'X-Api-Key', value: input.apiKey });
 // Optional, with "lookup": checks the token and loads lists. Throw an Error with a message for the user.
-export async function lookup({ values, input, http }) {
-  return { message: 'The key works.', options: { city: ['Brno', 'Prague'] }, values: {} };
+// `saved` is true when the connection is a saved n8n credential: then `http` calls through n8n and `input` is empty.
+// items: the rows for the checklist of the widget. values: fills shared fields.
+export async function lookup({ values, input, http, saved }) {
+  return { message: 'The key works.', items: [{ name: 'Brno' }, { name: 'Prague' }], values: {} };
 }
 // Optional, with "link": reads values from a pasted address. Return null when the address is not for this integration.
 export function fromLink(link) {
   const m = /\/cities\/([^/]+)/.exec(new URL(link).pathname);
   return m && { message: 'Filled the city.', values: { city: m[1] }, row: null };
 }
-// Optional: changes the settings before they are saved.
+// Optional: changes the section of the integration before it is saved.
 export const normalize = (config) => config;
 ```
 
@@ -108,7 +125,8 @@ The token inputs exist only in the request. Never save them, log them or return 
 
 ### The questions of the setup wizard
 
-`npm run setup:cli` calls the default export of `setup.mjs`:
+`npm run setup:cli` calls the default export of `setup.mjs`. The questions are for the first setup: the widgets of an integration are
+added and changed on the board afterwards.
 
 ```js
 export default async function setup(ctx, { previous, defaults, credentials }) {

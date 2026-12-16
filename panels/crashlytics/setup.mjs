@@ -33,7 +33,7 @@ export default async function setup(ctx, { previous, defaults, credentials }) {
     },
   });
 
-  const prev = previous ?? { days: defaults.days, crashFreeMin: defaults.crashFreeMin, anrMax: defaults.anrMax, apps: [] };
+  const prev = previous ?? { apps: [] };
   const quotaProject = await ask('Firebase project ID (Firebase console → Project settings)', prev.quotaProject ?? keyProject);
 
   let apps = prev.apps ?? [];
@@ -66,7 +66,8 @@ export function credentialData(input) {
 }
 
 /** Reads the key file: shows the service account and gives the project ID. */
-export async function lookup({ input }) {
+export async function lookup({ input, saved }) {
+  if (!input.keyFile && saved) return { message: 'The connection is saved in n8n. Crashlytics has no list of apps: type the App ID of each app.', values: {} };
   const key = parseKey(input.keyFile);
   return { message: `Service account: ${key.client_email}. Delete the file after the setup.`, values: key.project_id ? { quotaProject: key.project_id } : {} };
 }

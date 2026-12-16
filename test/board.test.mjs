@@ -10,7 +10,7 @@ import Handlebars from 'handlebars';
 import { buildBoard, fillQuery, VARS } from '../scripts/board.mjs';
 import { createBoardApp, connect } from '../scripts/board-server.mjs';
 import { ROOT } from './harness.mjs';
-import { available, startDemoDb, RO_PASSWORD } from './board-db.mjs';
+import { available, startDemoDb, RO_PASSWORD, demoWidgets } from './board-db.mjs';
 
 const read = (file) => readFileSync(join(ROOT, file), 'utf8').replace(/\r\n/g, '\n');
 const helpers = read('board/cards/helpers.js');
@@ -20,7 +20,7 @@ const grid = (b = buildBoard()) => b.cards.filter((c) => !c.header);
 test('the cards: unique keys and ids, the range chooser in the header', () => {
   const b = buildBoard();
   assert.deepEqual(b.cards.map((c) => c.key), ['brief', 'range', 'crash-all', 'crash-release', 'prs', 'pipelines', 'incidents', 'play', 'sprint', 'hc-slos', 'hc-queries']);
-  assert.deepEqual(b.cards.map((c) => c.id), b.cards.map((_, i) => i + 1), 'the ids are the numbers 1, 2, 3 … in the order of the cards');
+  assert.deepEqual(b.cards.map((c) => c.id), b.cards.map((c) => c.key), 'the id of a card is the id of its widget');
   assert.equal(new Set(b.cards.map((c) => c.key)).size, b.cards.length);
   assert.equal(new Set(b.cards.map((c) => c.id)).size, b.cards.length);
   assert.deepEqual(b.cards.filter((c) => c.header).map((c) => c.key), ['range']);
@@ -63,13 +63,35 @@ test('a panel that is off is not on the board, and the cards that stay fill its 
   assert.ok(noPipes.cards.find((c) => c.key === 'range').template.includes('>for Crashlytics<'), 'the range caption names only the cards that are on');
   const [prs, inc] = ['prs', 'incidents'].map((k) => noPipes.cards.find((c) => c.key === k).pos);
   assert.deepEqual([prs.y, inc.y, prs.x, inc.x + inc.w], [inc.y, prs.y, 6, 24], 'the PR card and the incidents share the line');
-  // no range chooser when neither Crashlytics nor Pipelines is on, and then nothing moves
+  // no range chooser when neither Crashlytics nor Pipelines is on
   const noRange = buildBoard({ enabled: ['prs', 'sprint'] });
   assert.ok(!noRange.cards.some((c) => c.key === 'range'));
   assert.deepEqual(noRange.cards.map((c) => c.key), ['brief', 'prs', 'sprint']);
-  assert.deepEqual(noRange.cards.find((c) => c.key === 'prs').pos, { x: 6, y: 0, w: 18, h: 5 });
+  // the 2 widgets share one line of 18 columns, in the ratio of their base widths (5 and 9)
+  assert.deepEqual(noRange.cards.filter((c) => c.key !== 'brief').map((c) => c.pos), [{ x: 6, y: 0, w: 6, h: 6 }, { x: 12, y: 0, w: 12, h: 6 }]);
   // nothing on: the brief takes the whole width
   assert.deepEqual(buildBoard({ enabled: [] }).cards.map((c) => [c.key, c.pos.w]), [['brief', 24]]);
+  assert.deepEqual(buildBoard({ widgets: [] }).cards.map((c) => [c.key, c.pos.w]), [['brief', 24]], 'a board without widgets');
+});
+
+test('the widgets flow into rows of 18 columns in the order of the list; two widgets of one kind are two cards', () => {
+  const w = (id, kind) => ({ id, kind, settings: {} });
+  const b = buildBoard({ widgets: [w('wp1', 'pipelines'), w('wp2', 'pipelines'), w('wp3', 'pipelines'), w('wp4', 'pipelines'), w('wsl', 'hc-slos')] });
+  assert.deepEqual(b.cards.map((c) => c.key), ['brief', 'range', 'wp1', 'wp2', 'wp3', 'wp4', 'wsl']);
+  const at = Object.fromEntries(grid(b).map((c) => [c.key, [c.pos.x, c.pos.y, c.pos.w, c.pos.h]]));
+  assert.deepEqual([at.wp1, at.wp2, at.wp3], [[6, 0, 6, 5], [12, 0, 6, 5], [18, 0, 6, 5]], '3 of the 5-column widgets fill a line');
+  assert.deepEqual([at.wp4, at.wsl], [[6, 5, 6, 5], [12, 5, 12, 5]]);
+  assert.equal(at.brief[3], 10, 'the brief is as high as the right side');
+  // each card has its own settings and its own id for the detail view
+  assert.ok(b.cards.find((c) => c.key === 'wp2').template.includes('(expanded "wp2")'));
+  assert.deepEqual(b.widgets.map((x) => x.id), ['wp1', 'wp2', 'wp3', 'wp4', 'wsl'], 'the list of the brief query');
+  // the title of the user is text, not HTML and not a template
+  const t = buildBoard({ widgets: [{ id: 'wt', kind: 'prs', title: '<b>{{x}} "mine"</b>', settings: {} }] }).cards.find((c) => c.key === 'wt');
+  assert.ok(t.template.includes('&lt;b&gt;&#123;&#123;x&#125;&#125; &quot;mine&quot;&lt;/b&gt;'), t.template.slice(0, 300));
+  assert.equal(t.name, '<b>{{x}} "mine"</b>', 'the plain name');
+  assert.ok(!/\{\{x\}\}/.test(t.template) && !t.template.includes('<b>'));
+  // a widget of an unknown kind has no card
+  assert.deepEqual(buildBoard({ widgets: [w('wz', 'nope')] }).cards.map((c) => c.key), ['brief']);
 });
 
 test('a panel that is off: no gaps, every line of the right side is full, the ids stay', () => {
@@ -79,7 +101,7 @@ test('a panel that is off: no gaps, every line of the right side is full, the id
   const noHc = buildBoard({ enabled: ['prs', 'crashlytics', 'incidents', 'googleplay', 'sprint', 'pipelines'] });
   assert.ok(!noHc.cards.some((c) => /hc-/.test(c.key)));
   assert.equal(grid(noHc)[0].pos.h, grid(all)[0].pos.h - 5);
-  // the ids of the cards that stay are the ones they have with all panels on (the expanded views link to them)
+  // the ids of the cards that stay are the ones they have with all panels on (the detail views link to them)
   for (const c of noHc.cards) assert.equal(c.id, all.cards.find((a) => a.key === c.key).id, c.key);
   // each line starts where the one above ends, and every line is full (18 columns right of the brief)
   for (const d of [noHc, buildBoard({ enabled: ['prs', 'crashlytics', 'incidents'] }), buildBoard({ enabled: ['sprint'] }), buildBoard({ enabled: ['googleplay', 'honeycomb'] })]) {
@@ -96,13 +118,13 @@ test('a panel that is off: no gaps, every line of the right side is full, the id
 });
 
 test('every expanded card view has the back link at the top, before the content', () => {
-  const cards = buildBoard().cards.filter((c) => /\(expanded \d+\)/.test(c.template));
+  const cards = buildBoard().cards.filter((c) => /\(expanded "[^"]+"\)/.test(c.template));
   assert.ok(cards.length >= 3);
   for (const c of cards) {
     const html = c.template;
-    const back = html.search(/\{\{backLink \d+\}\}/);
+    const back = html.search(/\{\{backLink "[^"]+"\}\}/);
     assert.ok(back > 0, `${c.key}: no back link`);
-    const content = html.indexOf('{{#each', html.search(/\(expanded \d+\)/));
+    const content = html.indexOf('{{#each', html.search(/\(expanded "[^"]+"\)/));
     assert.ok(content === -1 || back < content, `${c.key}: the back link is not at the top`);
   }
 });
@@ -113,21 +135,22 @@ test('the scripts and helpers are valid JavaScript; the scripts have no layout c
   for (const c of buildBoard().cards) {
     assert.doesNotThrow(() => new Function('context', c.script), c.key);
     assert.ok(!c.script.includes('react-grid-item'), `${c.key}: no grid code`);
-    assert.match(c.template, /^<div class="mdk [a-z]+ \{\{mode\}\}[^"]*">/, c.key);
+    assert.match(c.template, /^<div class="mdk [a-z]+ \{\{mode\}\}(?:[^"]|\{\{[^}]*\}\})*">/, c.key);
   }
   // the cards that set the variables use the context of the board
   assert.match(buildBoard().cards.find((c) => c.key === 'range').script, /context\.board\?\.setVars/);
 });
 
-test('the brief has the Setup and Refresh buttons; the board hides them (its header has them)', () => {
+test('the brief has the Refresh button; the board hides it (its header has it); the header has the buttons', () => {
   const brief = buildBoard().cards[0];
   for (const t of [brief.template, brief.emptyTemplate]) {
-    assert.match(t, /<span class="brief-btns"><a class="setup ui-link-btn"[^>]*>⚙ Setup<\/a><span class="refresh ui-link-btn"[^>]*>↻ Refresh<\/span><\/span>/);
+    assert.match(t, /<span class="brief-btns"><span class="refresh ui-link-btn"[^>]*>↻ Refresh<\/span><\/span>/);
+    assert.doesNotMatch(t, /class="setup/, 'the setup is on the board: there is no link to a setup page');
   }
   assert.match(read('board/board.css'), /\.mdk \.brief-btns \{ display: none; \}/);
-  // the header: the title, the range chooser, Setup, Refresh and Edit layout, left to right; light and dark colours
+  // the header: the title, the range chooser, Board settings, Refresh and Edit board, left to right; light and dark colours
   const html = read('board/index.html');
-  const at = ['Morning Deck</span>', 'id="range-host"', 'id="setup"', 'id="refresh"', 'id="edit"'].map((s) => html.indexOf(s));
+  const at = ['Morning Deck</span>', 'id="range-host"', 'id="settings"', 'id="refresh"', 'id="edit"'].map((s) => html.indexOf(s));
   assert.ok(at.every((n, i) => n > 0 && (i === 0 || n > at[i - 1])), 'the order of the header');
   const css = read('board/board.css');
   assert.match(css, /\.hdr \{[^}]*height: 32px;/);
@@ -176,7 +199,7 @@ test('every card runs as board_ro against the demo data, and board_ro cannot wri
   if (db.why) return t.skip(db.why);
   const sql = await connect({ PGHOST: '127.0.0.1', PGPORT: String(db.port), PGUSER: 'board_ro', PGPASSWORD: RO_PASSWORD, PGDATABASE: 'morning_deck' });
   after(() => sql.end({ timeout: 1 }));
-  const app = createBoardApp({ sql, getBoard: () => buildBoard(), dataDir: mkdtempSync(join(tmpdir(), 'md-board-')), log: () => {} });
+  const app = createBoardApp({ sql, getBoard: () => buildBoard({ widgets: demoWidgets() }), dataDir: mkdtempSync(join(tmpdir(), 'md-board-')), log: () => {} });
   const server = http.createServer(app.handler());
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   after(() => { server.close(); server.closeAllConnections?.(); });
@@ -184,7 +207,7 @@ test('every card runs as board_ro against the demo data, and board_ro cannot wri
 
   assert.deepEqual(await get('/api/health'), { ok: true });
   const { cards: answers } = await get('/api/cards?range=7d&platform=all');
-  const board = buildBoard();
+  const board = buildBoard({ widgets: demoWidgets() });
   assert.deepEqual(answers.map((a) => a.key), board.cards.map((c) => c.key));
   for (const a of answers) {
     assert.equal(a.error, undefined, `${a.key}: ${a.error}`);
@@ -220,7 +243,7 @@ test('every card runs as board_ro against the demo data, and board_ro cannot wri
   };
   for (const card of board.cards) {
     const views = [['', by[card.key]], ['', []]];
-    if (/\(expanded \d+\)/.test(card.template)) views.push([`?viewPanel=panel-${card.id}`, by[card.key]]);
+    if (/\(expanded "[^"]+"\)/.test(card.template)) views.push([`?viewPanel=panel-${card.id}`, by[card.key]]);
     for (const [search, rows] of views) {
       const html = render(card, rows, search);
       const text = textOf(html);
@@ -231,4 +254,70 @@ test('every card runs as board_ro against the demo data, and board_ro cannot wri
     }
   }
   delete globalThis.window;
+});
+
+// ---- Edit board, the Setup panel and Board settings (the page of the board) ---------------------------------------------
+test('edit board: the header, the edit bar, the Add widget tile and the welcome text are in the page', () => {
+  const html = read('board/index.html');
+  for (const id of ['edit', 'editbar', 'reset', 'welcome', 'grid', 'add-host', 'preview-host']) assert.ok(html.includes(`id="${id}"`), id);
+  assert.match(html, /Edit board/);
+  assert.doesNotMatch(html, /<svg|Edit layout|Setup page|removed/i, 'no svg in the page (a script draws the icons), the old names are gone');
+  assert.match(html, /Welcome to Morning Deck/);
+  const js = read('board/board.js');
+  // the toolbar of a widget: drag, edit, remove; the remove question is on the widget; the picker lists the kinds with "N on board"
+  for (const part of ["icon: 'grip'", "icon: 'pencil'", "icon: 'trash'", 'confirmOverlay(', 'addTile(', 'on board', '/api/setup/widgets/', "import('/setup-panel.js')", "import('/board-settings.js')"]) assert.ok(js.includes(part), part);
+  assert.doesNotMatch(js, /layout\.hidden|setup_url|rm-btn/, 'the hidden list and the setup link are gone');
+  // start() runs while the module loads: what it uses must be defined above that call (a const is not usable before its line)
+  const at = (t) => js.indexOf(t);
+  for (const name of ['const narrow', 'const widgetCards', 'const nameOf', 'const reloadEditing']) assert.ok(at(name) > 0 && at(name) < at('await start();'), name);
+  // an empty board starts the edit mode with the picker open
+  assert.match(js, /if \(empty \|\| window\.sessionStorage\.getItem\('md-edit'\)\) setEditing\(true\);[\s\S]*if \(empty\) openPicker\(\);/);
+  // a tablet and a phone: no drag, but edit, remove and add
+  const css = read('board/board.css');
+  assert.match(css, /\.ui-icon-btn\.grip \{ display: none; \}/);
+  assert.doesNotMatch(css, /#edit, #editbar \{ display: none/);
+  assert.match(js, /staticGrid: true/);
+  assert.match(js, /grid\.setStatic\(!on \|\| narrow\.matches\)/);
+});
+
+test('the icons: a script draws them, and every icon name that the page uses exists', () => {
+  const icons = read('board/ui/icons.js');
+  const names = [...icons.matchAll(/^  (\w+): \[/gm)].map((m) => m[1]);
+  assert.deepEqual(names.sort(), ['check', 'chevron', 'gear', 'grip', 'pencil', 'plus', 'search', 'trash', 'upload', 'x']);
+  for (const file of ['board/board.js', 'board/setup-panel.js', 'board/board-settings.js', 'board/ui/parts.js']) {
+    const text = read(file);
+    for (const m of text.matchAll(/(?:icon: |icon\()'(\w+)'/g)) assert.ok(names.includes(m[1]), `${file}: icon ${m[1]}`);
+    assert.doesNotMatch(text, /<svg/, `${file}: no <svg> in a string`);
+  }
+});
+
+test('the page scripts are valid ES modules, and Board UI documents every class of the page parts', async () => {
+  const { spawnSync } = await import('node:child_process');
+  for (const file of ['board/board.js', 'board/setup-panel.js', 'board/board-settings.js', 'board/ui/icons.js', 'board/ui/parts.js']) {
+    const run = spawnSync(process.execPath, ['--check', join(ROOT, file)], { encoding: 'utf8' });
+    assert.equal(run.status, 0, `${file}: ${run.stderr}`);
+  }
+  const css = read('board/ui/ui.css');
+  const doc = read('docs/ui.md');
+  for (const cls of ['ui-icon-btn', 'ui-btn', 'ui-toolbar', 'ui-confirm', 'ui-popover', 'ui-add-tile', 'ui-sheet', 'ui-field', 'ui-ok', 'ui-checks', 'ui-fold', 'ui-limits', 'ui-drop', 'ui-spin', 'ui-logo']) {
+    assert.ok(css.includes(`.${cls}`), `${cls} is in ui.css`);
+    assert.ok(doc.includes(`\`${cls}`), `${cls} is in docs/ui.md`);
+  }
+  // the page parts do not change the lines of the widgets: .ui-more and .ui-error of a widget stay under .mdk
+  assert.doesNotMatch(css.slice(css.indexOf('Parts of the page of the board')), /^\.ui-more\b/m);
+});
+
+test('the Setup panel has the three sections, the connection line, the folded limits and the preview', () => {
+  const js = read('board/setup-panel.js');
+  for (const part of ["section('Connection'", "'What to show'", "section('On the board'", 'Uses your ${detail.tool} connection', "'Alert limits'", "'Add by hand'", '/api/preview', 'Syncing the first data', 'preview.show(', '/api/setup/lookup', '/api/setup/link']) {
+    assert.ok(js.includes(part), part);
+  }
+  assert.ok(read('board/board.js').includes("text: 'PREVIEW'") && read('board/board.js').includes("text: 'EDITING'"), 'the tag of the preview slot');
+  assert.match(js, /400/, 'the preview waits 400 ms after the last change');
+  // a typed token goes only into the request body of the save and of a lookup; it is dropped after the save
+  assert.match(js, /st\.input = \{\};/);
+  assert.doesNotMatch(js, /localStorage|sessionStorage|console\./, 'a token is never stored or logged');
+  const settings = read('board/board-settings.js');
+  for (const part of ['Morning message', 'Sync schedule', '/api/setup/settings', '/api/setup/message/send', 'npm run setup']) assert.ok(settings.includes(part), part);
+  assert.doesNotMatch(settings, /localStorage|sessionStorage|console\./);
 });

@@ -8,13 +8,17 @@
 // - Code sources use `__CONFIG__`, replaced with the config (without credentials). SQL files use `__SCHEMA__`,
 //   replaced with db/schema.sql.
 // - Credentials are written as "@credential:<key>" and resolved from config.credentials (a name, or { name, id }).
-// - Only the panels in config.page.panels are kept. The board shows the data that they save in Postgres.
+// - The config is read through prepare() (scripts/widgets.mjs): a config from before the widgets is migrated, and the
+//   sections of the integrations and page.panels come from page.widgets. Only the panels of page.panels are kept.
+//   The board shows the data that they save in Postgres.
 // - The morning message (the nodes MESSAGE_NODES) is kept only when config.message.enabled. "@sql:brief" is the brief
-//   query of the dashboard, and %%message.cron%% comes from message.time (Monday to Friday).
+//   query of the dashboard, "@param:widgets" is the list of the widgets as the query parameter ($1) of that query, and
+//   %%message.cron%% comes from message.time (Monday to Friday).
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { messageSql } from './cards.mjs';
+import { prepare } from './widgets.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const arg = (name, fallback) => {
@@ -55,12 +59,17 @@ export function messageCron(time) {
 }
 
 /** Returns the n8n workflow object for the given config. */
-export function buildWorkflow(input) {
+export function buildWorkflow(raw) {
+  const input = prepare(raw);
   // message.cron is made here, so config.json has only the time
   const minutes = Number(input.message?.skipSyncMinutes ?? 0);
   if (!Number.isInteger(minutes) || minutes < 0) throw new Error(`message.skipSyncMinutes must be a number of minutes, not "${input.message?.skipSyncMinutes}"`);
   const config = input.message?.enabled ? { ...input, message: { ...input.message, cron: messageCron(input.message.time), skipSyncMinutes: minutes } } : input;
-  const { credentials, ...publicConfig } = config;
+  // The widgets stay out of the Code nodes: their limits and titles are only in the board, so changing them needs no new deploy.
+  // The message query gets the widgets as its own parameter (@param:widgets).
+  const { credentials, ...withPage } = config;
+  const { widgets: _widgets, ...page } = withPage.page ?? {};
+  const publicConfig = { ...withPage, page };
   const configJson = JSON.stringify(publicConfig, null, 2);
   const lookup = (path) => {
     const value = path.split('.').reduce((o, k) => (o == null ? undefined : o[k]), config);
@@ -76,6 +85,12 @@ export function buildWorkflow(input) {
         return code;
       }
       if (value === '@sql:brief') return messageSql();
+      // The widgets of the board are the parameter of the message query: each widget has its own alert limits. The braces
+      // are escaped, because n8n ends an expression at the first "}}".
+      if (value === '@param:widgets') {
+        const widgets = (config.page?.widgets ?? []).map(({ id, kind, settings }) => ({ id, kind, settings }));
+        return `={{ [${JSON.stringify(JSON.stringify(widgets)).replaceAll('{', '\\u007b').replaceAll('}', '\\u007d')}] }}`;
+      }
       if (value.startsWith('@credential:')) {
         // credentials.<key> is a name, or { name, id } to bind to an existing n8n credential
         const cred = config.credentials?.[value.slice('@credential:'.length)];

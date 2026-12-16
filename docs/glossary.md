@@ -11,7 +11,7 @@ _Avoid_: dashboard, deck, page
 _In code_: `board/`, `scripts/board-server.mjs`
 
 **Header**:
-The slim bar at the top of the board. It holds the title, the time range and the buttons Setup, Refresh and Edit layout.
+The slim bar at the top of the board. It holds the title, the time range and the buttons Board settings, Refresh and Edit board.
 _Avoid_: control bar, toolbar
 _In code_: the `<header>` of `board/index.html`
 
@@ -31,9 +31,29 @@ _Avoid_: tone, level, priority
 _In code_: the columns `severity` and `tone`
 
 **Widget**:
-One box on the right side of the board. It shows the data of one integration in numbers and small graphs.
+One box on the right side of the board. It shows the data of one integration in numbers and small graphs. You can add many widgets of one kind, each with its own selection and alert limits.
 _Avoid_: card, panel, tile
-_In code_: `card()` in `scripts/cards.mjs`, `board/cards/`
+_In code_: `card()` in `scripts/cards.mjs`, `board/cards/`, `page.widgets` in `config.json`
+
+**Widget kind**:
+The type of a widget, for example Pull requests, Pipelines or Crashlytics. Each kind belongs to one integration. The Add widget list shows the kinds.
+_Avoid_: widget type, template
+_In code_: `setup.widgets.<kind>` in `panels/<name>/panel.json`, `scripts/widgets.mjs`
+
+**Edit mode**:
+The state of the board in which you add, edit, move, resize and remove widgets. Each widget has a toolbar on its corner. The Add widget tile is the last box. You start it with Edit board.
+_Avoid_: edit layout, customize
+_In code_: `body.editing`, `board/board.js`
+
+**Setup panel**:
+The side panel that opens when you add or edit a widget. It has the sections Connection, What to show and On the board, and a live preview on the board.
+_Avoid_: setup page, wizard, form
+_In code_: `board/setup-panel.js`
+
+**Board settings**:
+The side panel that opens from the gear in the header. It sets the morning message and the schedule of the sync.
+_Avoid_: global settings, preferences
+_In code_: `board/board-settings.js`
 
 **Widget title bar**:
 The top line of a widget. It has the title and the links to the tools of the data, for example Jira.
@@ -63,9 +83,14 @@ _In code_: `layout.json` in the volume `board_data`
 ## The data
 
 **Integration**:
-One source of data that you can turn on or off, for example Pull requests or Crashlytics. It fetches its data and gives it to its widgets and notifications.
+One source of data, for example Azure DevOps or Crashlytics. It is on when at least one widget uses it. It fetches its data and gives it to its widgets and notifications.
 _Avoid_: panel, module, plugin
-_In code_: `panels/<name>/`, `page.panels` in `config.json`
+_In code_: `panels/<name>/`, `page.panels` in `config.json` (made from the widgets)
+
+**Connection**:
+The access of an integration to its tool: an n8n credential that holds the token. You set it in the Setup panel. Widgets of the same integration share it.
+_Avoid_: login, account, secret
+_In code_: `credentials` in `config.json`
 
 **Snapshot**:
 The latest data of one integration, as the last sync saved it. A new sync replaces it.
@@ -82,12 +107,7 @@ The optional message in Microsoft Teams. It lists the notifications that need yo
 _Avoid_: digest, report
 _In code_: `workflow/message.js`
 
-**Setup page**:
-The web page where you turn integrations on or off, fill in their settings and deploy.
-_Avoid_: wizard (for the page), admin page
-_In code_: `scripts/setup-ui.mjs`, `scripts/setup-ui.html`
-
 **Setup wizard**:
-The questions in the terminal. They prepare n8n, the API key and the database, and they can also set up every integration.
+The questions in the terminal. They prepare n8n, the API key and the database. After that, you add the widgets on the board. `npm run setup:cli` can also ask for every integration.
 _Avoid_: installer
 _In code_: `scripts/setup.mjs`, `npm run setup:cli`

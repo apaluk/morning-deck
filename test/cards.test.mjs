@@ -8,8 +8,9 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { buildWorkflow } from '../scripts/build.mjs';
-import { ACTION_URL, SETUP_URL, briefIcons, buildBoard } from '../scripts/cards.mjs';
+import { ACTION_URL, briefIcons, buildBoard, widgetCard } from '../scripts/cards.mjs';
 import { ROOT, exampleConfig } from './harness.mjs';
+import { demoWidgets } from './board-db.mjs';
 
 const HOUR = 3600000;
 const DAY = 86400000;
@@ -32,21 +33,33 @@ function retime(app, clock, sizes) {
 }
 
 const demo = JSON.parse(readFileSync(join(ROOT, 'test', 'fixtures', 'demo-data.json'), 'utf8'));
+// The widgets of the demo board: each widget selects everything that the demo data has. The queries run in a throwaway
+// database as text, so $1 (the settings of a widget, or the list of the widgets for the brief) is put in as a literal.
+const DEMO_WIDGETS = demoWidgets(['com.example.app', 'com.example.stall', 'com.example.stage', 'com.example.bad', 'com.example.other']);
+const lit = (v) => `'${JSON.stringify(v).replaceAll("'", "''")}'`;
+const bindSql = (c, widgets) => (c.sql.includes('$1') ? c.sql.replaceAll('$1', lit(c.key === 'brief' ? widgets : c.settings)) : c.sql);
+// The board with the demo widgets and the queries with $1 filled in (for the database tests)
+const bindBoard = (widgets = DEMO_WIDGETS) => {
+  const b = buildBoard({ widgets });
+  return { ...b, cards: b.cards.map((c) => ({ ...c, sql: bindSql(c, b.widgets) })) };
+};
+let useDb = false; // the helpers below read the demo board in the database tests
+const current = () => (useDb ? bindBoard() : buildBoard());
 const allPanels = (d) => d.cards;
 const helpersSource = readFileSync(join(ROOT, 'board', 'cards', 'helpers.js'), 'utf8').replace(/\r\n/g, '\n');
 const STYLES = readFileSync(join(ROOT, 'board', 'cards', 'cards.css'), 'utf8').replace(/\r\n/g, '\n');
 const UI_STYLES = readFileSync(join(ROOT, 'board', 'ui', 'ui.css'), 'utf8').replace(/\r\n/g, '\n');
 const uiSource = readFileSync(join(ROOT, 'board', 'ui', 'ui.js'), 'utf8').replace(/\r\n/g, '\n');
 // The Google Play card: its title is the first text of the card
-const rolloutCard = (d = buildBoard()) => allPanels(d).find((p) => p.template?.startsWith('<div class="mdk play '));
+const rolloutCard = (d = current()) => allPanels(d).find((p) => p.template?.startsWith('<div class="mdk play '));
 // The title of a card is in its title bar (class ui-title). It can have Handlebars.
 const cardName = (p) => p.template?.match(/<span class="ui-title one">([^<]+)</)?.[1] || '';
-const byName = (name, d = buildBoard()) => allPanels(d).find((p) => cardName(p) === name);
+const byName = (name, d = current()) => allPanels(d).find((p) => cardName(p) === name);
 const CRASH_ALL = 'Crashlytics · All versions';
 const CRASH_RELEASE = 'Crashlytics · Release {{version}}';
 const PIPES = 'Pipelines{{#if names}} · {{names}}{{/if}}';
 const SPRINT = 'Sprint · {{sprint}}';
-const queries = () => allPanels(buildBoard()).map((p) => [cardName(p) || p.key, p.sql]);
+const queries = () => allPanels(current()).map((p) => [cardName(p) || p.key, p.sql]);
 
 test('the cards: the brief, the range chooser and the cards of the right side have their templates, scripts and queries', () => {
   const d = buildBoard();
@@ -55,12 +68,8 @@ test('the cards: the brief, the range chooser and the cards of the right side ha
   assert.deepEqual([brief.key, chooser.key], ['brief', 'range']);
   assert.deepEqual([chooser.header, chooser.pos], [true, null], 'the range chooser is in the header of the board, not in the grid');
   for (const c of [brief.template, brief.emptyTemplate]) assert.match(c, /class="refresh ui-link-btn"/, 'the brief has the refresh button');
-  // the Setup button of the brief opens the always-on setup page: its address is a variable of the board
-  for (const c of [brief.template, brief.emptyTemplate]) assert.match(c, /<a class="setup ui-link-btn" target="_blank"/, 'the brief has the Setup button');
-  assert.match(brief.script, /replaceVariables\('\$\{setup_url\}'\)/);
-  assert.equal(SETUP_URL, 'http://localhost:5680');
-  const compose = readFileSync(join(ROOT, 'docker-compose.yml'), 'utf8');
-  assert.match(compose, /\n  setup:\n[\s\S]*?"127\.0\.0\.1:\$\{SETUP_PORT:-5680\}:\$\{SETUP_PORT:-5680\}"/, 'the setup page is published on this computer only');
+  // the setup is on the board itself (the header has the Board settings button): the brief has no Setup link
+  for (const c of [brief.template, brief.emptyTemplate]) assert.doesNotMatch(c, /class="setup/, 'no Setup link in the brief');
   assert.match(brief.script, /context\.board\?\.refresh/);
   // every card except the brief and the range chooser has the title bar
   for (const p of top.slice(2)) {
@@ -76,15 +85,18 @@ test('the cards: the brief, the range chooser and the cards of the right side ha
   const crash = top.filter((p) => cardName(p).startsWith('Crashlytics'));
   assert.equal(crash.length, 2);
   for (const c of crash) {
-    assert.ok(c.template.includes('{{toolLink link "Crashlytics"}}') && !c.template.includes(`{{viewUrl ${c.id} true}}`), cardName(c));
+    assert.ok(c.template.includes('{{toolLink link "Crashlytics"}}') && !c.template.includes(`{{viewUrl "${c.id}" true}}`), cardName(c));
     assert.ok(!/Top crashes|Numbers:/.test(c.template), cardName(c));
     assert.match(c.sql, /AS link/, cardName(c));
     assert.match(c.script, /querySelectorAll\('\.mdk \.chart'\)/, cardName(c));
     assert.match(c.sql, /AS users_series,[\s\S]*AS anr_series/, cardName(c));
-    // one threshold from config.json (through the snapshot) for the colors and the red line
-    assert.match(c.sql, /COALESCE\(a\.crash_free_min, 90\) AS users_limit, COALESCE\(a\.anr_max, 1\) AS anr_limit/, cardName(c));
-    assert.match(c.sql, /t\.crash_free_users > COALESCE\(a\.crash_free_min, 90\)/, cardName(c));
-    assert.match(c.sql, /t\.anr_rate <= COALESCE\(a\.anr_max, 1\)/, cardName(c));
+    // the limits are settings of the widget ($1) for the colors and the red line; the default is the old default
+    const cf = "COALESCE\\(\\(\\$1::jsonb->'limits'->>'crashFreeMin'\\)::float8, 90\\)";
+    const anr = "COALESCE\\(\\(\\$1::jsonb->'limits'->>'anrMax'\\)::float8, 1\\)";
+    assert.match(c.sql, new RegExp(`${cf} AS users_limit, ${anr} AS anr_limit`), cardName(c));
+    assert.match(c.sql, new RegExp(`t\\.crash_free_users > ${cf}`), cardName(c));
+    assert.match(c.sql, new RegExp(`t\\.anr_rate <= ${anr}`), cardName(c));
+    assert.ok(c.sql.includes("jsonb_array_elements(COALESCE($1::jsonb->'apps'"), 'the widget shows only its apps');
   }
   // pull requests, pipelines and incidents; the PR card opens its own expanded view with the tables
   const [prs, pipes] = top.slice(4);
@@ -94,20 +106,20 @@ test('the cards: the brief, the range chooser and the cards of the right side ha
   assert.match(sprint.script, /'var-platform'/);
   assert.deepEqual([...sprint.template.matchAll(/data-value="(\w+)"/g)].map((m) => m[1]), ['all', 'android', 'ios', 'bff', 'mine'], 'the chips are the variable values');
   assert.match(sprint.template, /data-value="mine"[^>]*>Mine <b class="ui-filter-n">\{\{mine_tickets\}\}<\/b>/, 'the Mine chip has its count');
-  assert.match(sprint.sql, /WHERE platform = 'mine'\) AS mine_tickets/);
+  assert.match(sprint.sql, /WHERE platform = 'mine' AND jql = s\.jql\) AS mine_tickets/);
   assert.match(slos.sql, /FROM board_honeycomb_slos ORDER BY rank/);
-  assert.match(hcQueries.sql, /FROM board_honeycomb_queries q ORDER BY q\.rank/);
+  assert.match(hcQueries.sql, /FROM board_honeycomb_queries q\nWHERE [\s\S]*m->>'label' IS NOT DISTINCT FROM q\.label[\s\S]*ORDER BY q\.rank/);
   // pipelines: ring, chips, run list
   assert.match(pipes.template, /class="ring"[^>]*data-runs="\{\{ring\}\}"/);
   assert.match(pipes.script, /createElementNS/, 'the script draws the ring');
-  assert.ok(pipes.template.includes(`(expanded ${pipes.id})`) && pipes.template.includes(`{{viewUrl ${pipes.id} true}}`));
+  assert.ok(pipes.template.includes(`(expanded "${pipes.id}")`) && pipes.template.includes(`{{viewUrl "${pipes.id}" true}}`));
   assert.deepEqual([...pipes.template.matchAll(/data-filter="(\w+)" aria-pressed="(\w+)"/g)].map((m) => [m[1], m[2]]), [['all', 'true'], ['succeeded', 'false'], ['failed', 'false']], 'chips are buttons with aria-pressed');
   assert.match(pipes.template, /<button type="button" class="ui-filter" data-filter="all"/);
   assert.match(pipes.script, /aria-pressed/);
   assert.match(pipes.template, /\{\{#each links\}\}\{\{toolLink url text tip\}\}\{\{\/each\}\}/, 'the DevOps links');
   assert.match(pipes.sql, /finished_at > now\(\) - interval '\$\{range\}'/, 'the card follows the range variable');
   assert.match(brief.sql, /interval '\$\{range\}'/, 'so does the brief');
-  assert.ok(prs.template.includes(`(expanded ${prs.id})`) && prs.template.includes(`{{viewUrl ${prs.id} true}}`));
+  assert.ok(prs.template.includes(`(expanded "${prs.id}")`) && prs.template.includes(`{{viewUrl "${prs.id}" true}}`));
   assert.match(prs.sql, /reviewer_votes, action/);
   // the build buttons: in my rows only, with a click handler and the webhook URL as a variable of the board
   const mine = prs.template.match(/<div class="prt mine[\s\S]*?<div class="prt review/)[0];
@@ -143,7 +155,7 @@ test('the PR card: my PRs, their problems and my reviews; 6 filter chips; the fi
   assert.equal(h.prTags(rows[3]), ' f-review');
   const prs = byName('Pull requests');
   assert.match(prs.template, /\{\{#with \(prCard data\)\}\}/);
-  assert.match(prs.template, /<a class="pt pt-\{\{key\}\} ui-count-row \{\{tone\}\}" href="\{\{viewUrl \d+ true\}\}"/);
+  assert.match(prs.template, /<a class="pt pt-\{\{key\}\} ui-count-row \{\{tone\}\}" href="\{\{viewUrl "[^"]+" true\}\}"/);
   assert.match(prs.script, /querySelectorAll\('\.mdk \.pr-b \.pt'\)/);
   // a click anywhere else on the card opens the panel view with all PRs
   assert.match(prs.script, /querySelector\('\.mdk\.prs:not\(\.open\)'\)[\s\S]*open\.click\(\);\s*window\.__mdkPrFilter = \[\];/);
@@ -185,11 +197,12 @@ const incPanel = () => byName('Incidents');
 test('the Incidents card: my count, a bar by status, the time limit rows, the unassigned tile; a click opens the panel view', () => {
   const inc = incPanel();
   assert.match(inc.template, /\{\{#with \(incCard data\)\}\}/);
-  assert.ok(inc.template.includes(`<a class="ui-headline" href="{{viewUrl ${inc.id} true}}"`), 'my count opens the panel view');
-  assert.ok(inc.template.includes(`(expanded ${inc.id})`) && inc.template.includes('{{#with (incLists data)}}'));
+  assert.ok(inc.template.includes(`<a class="ui-headline" href="{{viewUrl "${inc.id}" true}}"`), 'my count opens the panel view');
+  assert.ok(inc.template.includes(`(expanded "${inc.id}")`) && inc.template.includes('{{#with (incLists data)}}'));
   // a click anywhere else on the card opens the panel view
   assert.match(inc.script, /querySelector\('\.mdk\.sla:not\(\.open\)'\)[\s\S]*open\.click\(\)/);
-  assert.match(inc.sql, /FROM board_incident_queue q LEFT JOIN board_incidents i ON true/, 'the total also without incidents');
+  assert.match(inc.sql, /FROM board_incident_queue q\nLEFT JOIN board_incidents i ON /, 'the total also without incidents');
+  assert.match(inc.sql, /m->>'serviceDesk' IS NOT DISTINCT FROM q\.service_desk::text AND m->>'queueId' IS NOT DISTINCT FROM q\.queue_id::text/, 'the widget shows its own queue');
   // the title bar has the Jira link on the right, which opens the queue in a new tab (on the board and in the panel view)
   assert.equal(inc.template.split('<div class="ui-title-bar"><span class="ui-title one">Incidents</span>{{toolLink queueUrl "Jira" "Open the queue in Jira"}}</div>').length, 3);
   assert.match(inc.emptyTemplate, /class="ui-title one">Incidents</, 'the empty card has the title too');
@@ -243,19 +256,19 @@ test('the card helpers are valid JavaScript and every card template has a root w
   assert.doesNotThrow(() => new Function('context', helpersSource));
   for (const c of cards) {
     if (c.script) assert.doesNotThrow(() => new Function('context', c.script));
-    assert.match(c.template, /^<div class="mdk [a-z]+ \{\{mode\}\}[^"]*">/);
+    assert.match(c.template, /^<div class="mdk [a-z]+ \{\{mode\}\}(?:[^"]|\{\{[^}]*\}\})*">/);
     assert.doesNotMatch(c.template, /\n/, 'templates are one line');
   }
 });
 
 test('every expanded card view has the back link at the top, before the content', () => {
-  const cards = allPanels(buildBoard()).filter((p) => /\(expanded \d+\)/.test(p.template));
+  const cards = allPanels(buildBoard()).filter((p) => /\(expanded "[^"]+"\)/.test(p.template));
   assert.ok(cards.length >= 3);
   for (const c of cards) {
     const html = c.template;
-    const back = html.search(/\{\{backLink \d+\}\}/);
+    const back = html.search(/\{\{backLink "[^"]+"\}\}/);
     assert.ok(back > 0, `${cardName(c)}: no back link`);
-    const content = html.indexOf('{{#each', html.search(/\(expanded \d+\)/));
+    const content = html.indexOf('{{#each', html.search(/\(expanded "[^"]+"\)/));
     assert.ok(content === -1 || back < content, `${cardName(c)}: the back link is not at the top`);
   }
 });
@@ -291,7 +304,7 @@ test('the Refresh button runs n8n (webhook <path>/refresh), then the queries of 
     const root = { querySelector: (q) => (q === '.mdk .refresh' ? button : null) };
     const calls = [];
     let refreshed = 0;
-    const vars = { '${action_url}': 'http://n8n.test/webhook/demo/action', '${setup_url}': 'http://setup.test' };
+    const vars = { '${action_url}': 'http://n8n.test/webhook/demo/action' };
     const g = { fetch: globalThis.fetch, console: globalThis.console };
     globalThis.fetch = (url, opts) => { calls.push([url, opts.method, String(opts.body)]); return fetchImpl(); };
     globalThis.console = { ...console, error: () => {} };
@@ -558,8 +571,8 @@ test('the Google Play helper: one band per app, errors as red lines, the console
 
 test('the brief has no health banner; the query still gives the verdict over all items (for the Teams message)', () => {
   const brief = buildBoard().cards[0];
-  assert.match(brief.sql, /count\(\*\) OVER \(\) AS total, CASE WHEN bool_or\(tone = 'bad'\) OVER \(\) THEN 'bad' WHEN bool_or\(tone = 'warn'\) OVER \(\) THEN 'warn' ELSE 'good' END AS verdict, view, ico,\n/);
-  assert.match(brief.sql, /\n  \(SELECT round\(extract\(epoch FROM max\(generated_at\)\) \* 1000\) FROM board_updates\) AS upd_ms,\n  \(SELECT panel FROM board_updates ORDER BY generated_at LIMIT 1\) AS old_panel,\n  \(SELECT round\(extract\(epoch FROM min\(generated_at\)\) \* 1000\) FROM board_updates\) AS old_ms\nFROM items ORDER BY sev, ord, title LIMIT 8$/);
+  assert.match(brief.sql, /count\(\*\) OVER \(\) AS total, CASE WHEN bool_or\(tone = 'bad'\) OVER \(\) THEN 'bad' WHEN bool_or\(tone = 'warn'\) OVER \(\) THEN 'warn' ELSE 'good' END AS verdict, widget, ico,\n/);
+  assert.match(brief.sql, /\n  \(SELECT round\(extract\(epoch FROM max\(generated_at\)\) \* 1000\) FROM board_updates\) AS upd_ms,\n  \(SELECT panel FROM board_updates ORDER BY generated_at LIMIT 1\) AS old_panel,\n  \(SELECT round\(extract\(epoch FROM min\(generated_at\)\) \* 1000\) FROM board_updates\) AS old_ms\nFROM picked ORDER BY sev, ord, title LIMIT 8$/);
   assert.equal(cardHelpers().health, undefined, 'no health helper');
   const c = brief.template;
   const e = brief.emptyTemplate;
@@ -575,28 +588,30 @@ test('the brief has no health banner; the query still gives the verdict over all
   assert.match(c, /\{\{#if url\}\}\{\{#extLink url class="todo-go" title="Open in the console"\}\}↗\{\{\/extLink\}\}\{\{\/if\}\}/);
 });
 
-test('the brief title opens the panel view of its card (column view), else the console URL', () => {
+test('the brief title opens the detail view of its widget (column widget), else the console URL', () => {
   const d = buildBoard();
   const brief = d.cards[0];
   const c = brief.template;
-  // the map from card keys to panel ids replaces __VIEWS__: the 5 cards with a panel view
+  // the list of widget ids replaces __VIEWS__: the widgets that have a detail view
   assert.doesNotMatch(c, /__VIEWS__/);
-  const map = JSON.parse(/\{\{#if \(briefView view '([^']+)'\)\}\}/.exec(c)[1]);
-  const idOf = (key) => d.cards.find((p) => p.key === key).id;
-  assert.deepEqual(map, Object.fromEntries(['prs', 'pipelines', 'incidents', 'crash-all', 'crash-release'].map((k) => [k, idOf(k)])));
-  assert.match(c, /\{\{#if \(briefView view '[^']+'\)\}\}<a class="todo-t" href="\{\{briefView view '[^']+'\}\}" title="Open the widget">\{\{title\}\}<\/a>\{\{else if url\}\}\{\{#extLink url class="todo-t"\}\}\{\{title\}\}\{\{\/extLink\}\}/);
-  // a board with only some panels on: only their cards are in the map
+  const ids = JSON.parse(/\{\{#if \(briefView widget '([^']+)'\)\}\}/.exec(c)[1]);
+  assert.deepEqual(ids, ['crash-all', 'crash-release', 'prs', 'pipelines', 'incidents']);
+  assert.match(c, /\{\{#if \(briefView widget '[^']+'\)\}\}<a class="todo-t" href="\{\{briefView widget '[^']+'\}\}" title="Open the widget">\{\{title\}\}<\/a>\{\{else if url\}\}\{\{#extLink url class="todo-t"\}\}\{\{title\}\}\{\{\/extLink\}\}/);
+  // a board with only some widgets: only these are in the list
   const live = buildBoard({ enabled: ['prs', 'incidents'] });
-  assert.deepEqual(Object.keys(JSON.parse(/briefView view '([^']+)'/.exec(live.cards[0].template)[1])).sort(), ['incidents', 'prs']);
-  // the helper: the panel view URL of the card, '' without a view or for a card that is not on the board
+  assert.deepEqual(JSON.parse(/briefView widget '([^']+)'/.exec(live.cards[0].template)[1]).sort(), ['incidents', 'prs']);
+  // two widgets of one kind: both have a view, and a user widget has its own id
+  const two = buildBoard({ widgets: [{ id: 'wa1', kind: 'pipelines', settings: {} }, { id: 'wb2', kind: 'pipelines', settings: {} }, { id: 'wc3', kind: 'play', settings: {} }] });
+  assert.deepEqual(JSON.parse(/briefView widget '([^']+)'/.exec(two.cards[0].template)[1]), ['wa1', 'wb2']);
+  // the helper: the detail view URL of the widget, '' without a widget or for a widget that has no view
   const { briefView } = cardHelpers();
   const saved = globalThis.window;
   globalThis.window = { location: { pathname: '/d/morning-deck', search: '?orgId=1&var-range=7d' } };
   try {
-    assert.equal(briefView('prs', JSON.stringify(map)), `/d/morning-deck?orgId=1&var-range=7d&viewPanel=panel-${idOf('prs')}`);
-    assert.equal(briefView(null, JSON.stringify(map)), '');
-    assert.equal(briefView('sprint', JSON.stringify(map)), '');
-    assert.equal(briefView('prs', '{}'), '');
+    assert.equal(briefView('prs', JSON.stringify(ids)), '/d/morning-deck?orgId=1&var-range=7d&viewPanel=panel-prs');
+    assert.equal(briefView(null, JSON.stringify(ids)), '');
+    assert.equal(briefView('sprint', JSON.stringify(ids)), '');
+    assert.equal(briefView('prs', '[]'), '');
   } finally {
     globalThis.window = saved;
   }
@@ -622,6 +637,7 @@ test('every dashboard query runs as board_ro, and board_ro cannot write', { skip
   const run = docker(['run', '-d', '--name', name, '-e', 'POSTGRES_PASSWORD=test', '-e', 'POSTGRES_USER=morning_deck', '-e', 'POSTGRES_DB=morning_deck', 'postgres:16-alpine']);
   if (run.status !== 0) return t.skip(`cannot start postgres:16-alpine: ${run.stderr.trim()}`);
   started = true;
+  useDb = true;
   let ready = 0;
   for (let i = 0; i < 60 && ready < 2; i++) {
     ready = psql('morning_deck', 'select 1').status === 0 ? ready + 1 : 0;
@@ -634,7 +650,7 @@ test('every dashboard query runs as board_ro, and board_ro cannot write', { skip
   sql(init, 'morning_deck', ['-v', 'board_password=ro-test']);
   sql(init, 'morning_deck', ['-v', 'board_password=ro-test']);
 
-  const rawBrief = () => buildBoard().cards[0].sql;
+  const rawBrief = () => current().cards[0].sql;
   const brief = () => rawBrief().replaceAll('${range}', '7d'); // the default range
   assert.match(sql(brief(), 'board_ro'), /^\?\|No data yet\|/, 'before the first run the brief says so');
 
@@ -685,7 +701,7 @@ test('every dashboard query runs as board_ro, and board_ro cannot write', { skip
     'Android CI:canceled:1,Android CI:failed:4,Android CI:succeeded:6,iOS CI:failed:1,iOS CI:succeeded:9');
   assert.equal(counts("select count(*) from board_pipeline_runs where partial"), '1');
   assert.equal(counts("select concat_ws('|', duration_s, requested_by, branch) from board_pipeline_runs where run_id = 5001"), '840|Alex Demo|develop');
-  assert.equal(counts("select string_agg(pipeline || ':' || fail_warn || ':' || fail_bad, ',' order by pipeline) from board_pipelines"), 'Android CI:0.1:0.25,iOS CI:0.1:0.25');
+  assert.equal(counts("select string_agg(pipeline || ':' || org || ':' || project, ',' order by pipeline) from board_pipelines"), 'Android CI:example:App,iOS CI:example:App');
   assert.equal(counts("select count(*) from board_updates where panel = 'Pipelines'"), '1');
   // the DevOps links of the card: the page of each pipeline, not the list of all pipelines of the project
   const pipesCard = byName(PIPES);
@@ -719,7 +735,7 @@ test('every dashboard query runs as board_ro, and board_ro cannot write', { skip
   assert.match(all.end_text, /^16 Dec$/);
   // the brief has a sprint item from 2 days before the end: move the end far away, so that the brief below does not
   // depend on today's date
-  const sprintEnding = (endDate) => sql(withData(store['Store sprint'], { ...sprint, generatedAt: now, sprint: { ...sprint.sprint, endDate } }));
+  const sprintEnding = (endDate) => sql(withData(store['Store sprint'], { ...sprint, generatedAt: now, boards: [{ ...sprint.boards[0], sprint: { ...sprint.boards[0].sprint, endDate } }] }));
   sprintEnding(iso(Date.now() + 90 * 86400000));
 
   assert.deepEqual(sql(brief(), 'board_ro').split('\n').map((l) => l.split('|')[1]), [
@@ -735,7 +751,7 @@ test('every dashboard query runs as board_ro, and board_ro cannot write', { skip
   // the card of each item (column view): the SLA, Android CI, the build, the broken repo, the Play halt and the SLO
   // (no panel view), iOS CI, the comments
   assert.deepEqual(sql(brief(), 'board_ro').split('\n').map((l) => l.split('|')[7]),
-    ['incidents', 'pipelines', 'prs', 'prs', '', '', 'pipelines', 'prs']);
+    ['incidents', 'pipelines', 'prs', 'prs', 'play', 'hc-slos', 'pipelines', 'prs']);
   // the icon of each item (column ico, a Lucide SVG of board/cards/icons)
   assert.deepEqual(sql(brief(), 'board_ro').split('\n').map((l) => l.split('|')[8]),
     ['siren', 'circle-x', 'package-x', 'refresh-cw-off', 'circle-pause', 'flame', 'circle-x', 'message-square-more']);
@@ -811,7 +827,7 @@ test('every dashboard query runs as board_ro, and board_ro cannot write', { skip
   assert.ok(fullBrief().some((r) => r[1] === 'Rolling out 1.9.0 at 0.5%'), 'the brief shows 0.5%');
   // a stalled rollout (5 days at 20%, limit 3) and a release halted 4 days ago: the brief
   const daysAgo = (d) => new Date(Date.now() - d * 86400000 - 3600000).toISOString();
-  const stall = (generatedAt, tracks) => sql(withData(store['Store Play'], { generatedAt, errors: [], apps: [{ label: 'Stall', packageName: 'com.example.stall', consoleUrl: 'https://example.com/stall', stalledDays: 3, errors: [], tracks }] }));
+  const stall = (generatedAt, tracks) => sql(withData(store['Store Play'], { generatedAt, errors: [], apps: [{ label: 'Stall', packageName: 'com.example.stall', consoleUrl: 'https://example.com/stall', errors: [], tracks }] }));
   const stable = { name: '1.0.0', versionCodes: [100], status: 'completed', rolloutPct: 100 };
   const rolling = { name: '1.1.0', versionCodes: [110], status: 'inProgress', rolloutPct: 20 };
   const halted = { track: 'closed', releases: [{ name: '1.2.0', versionCodes: [120], status: 'halted', rolloutPct: 30 }] };
@@ -864,8 +880,9 @@ test('every dashboard query runs as board_ro, and board_ro cannot write', { skip
   assert.deepEqual(newCrash(5), []);
   assert.deepEqual(newCrash(50), [['↯', 'New crash in 3.4.0: Boom.run', 'Android PROD · 50 users', 'https://example.com/boom', 'warn']]);
   assert.deepEqual(newCrash(150), [['↯', 'New crash in 3.4.0: Boom.run', 'Android PROD · 150 users', 'https://example.com/boom', 'bad']]);
-  // crash-free users within 0.1 points above the minimum (90): only with 1000 users or more
-  const near = (users, crashFreeUsers = 90.05) => { storeCrash((a) => ({ ...a, users, crashFreeUsers })); return only(/^Crash-free users at/); };
+  // crash-free users within 0.1 points above the minimum (90): only with 1000 users or more. The brief reads the totals of the
+  // range that the `days` limit of the widget names (7 days here).
+  const near = (users, crashFreeUsers = 90.05) => { storeCrash((a) => ({ ...a, users, crashFreeUsers, totals: { ...a.totals, '7d': { ...a.totals['7d'], users, crashFreeUsers } } })); return only(/^Crash-free users at/); };
   assert.deepEqual(near(500), []);
   assert.deepEqual(near(5000), [['↯', 'Crash-free users at 90.05%, near 90%', 'Android PROD · 5000 users', '', 'warn']]);
   assert.deepEqual(near(5000, 90.3), [], 'not near');
@@ -888,9 +905,18 @@ test('every dashboard query runs as board_ro, and board_ro cannot write', { skip
   storePipes(pipelines.runs);
   sql(withData(store['Store Crashlytics'], { ...crash, generatedAt: now, apps: crash.apps.map((a) => retime(a, Date.now())) }));
   assert.equal(sql(brief(), 'board_ro').split('\n')[0].split('|')[5], '17', 'the demo brief is back');
+  // per widget: each widget checks its own alert limits; an item that two widgets show appears once, with the worst severity
+  const base = DEMO_WIDGETS.find((w) => w.id === 'pipelines');
+  const pipeWidget = (id, limits) => ({ ...base, id, settings: { ...base.settings, limits } });
+  const failItems = (...ws) => sql(bindBoard([...DEMO_WIDGETS.filter((w) => w.id !== 'pipelines'), ...ws]).cards[0].sql.replaceAll('${range}', '7d'), 'board_ro')
+    .split('\n').map((l) => l.split('|')).filter((r) => /^Android CI: \d+% of runs failed/.test(r[1])).map((r) => [r[1], r[4]]);
+  assert.deepEqual(failItems(pipeWidget('a', { failWarn: 0.1, failBad: 0.25 })), [['Android CI: 33% of runs failed', 'bad']]);
+  assert.deepEqual(failItems(pipeWidget('a', { failWarn: 0.1, failBad: 0.5 })), [['Android CI: 33% of runs failed', 'warn']], 'the limits of the widget decide the severity');
+  assert.deepEqual(failItems(pipeWidget('b', { failWarn: 0.4, failBad: 0.5 })), [], 'a widget with higher limits has no alert');
+  assert.deepEqual(failItems(pipeWidget('a', { failWarn: 0.1, failBad: 0.5 }), pipeWidget('b', { failWarn: 0.1, failBad: 0.25 })), [['Android CI: 33% of runs failed', 'bad']], 'two widgets, one notification, the worst severity');
   // a staged rollout through the query: stable 2.8.1 with 2.9.0 at 20%, then only 2.9.0 (completed), then production
   // with only a draft (the internal release instead)
-  const stage = (releases, others = []) => sql(withData(store['Store Play'], { generatedAt: now, errors: [], apps: [{ label: 'Stage', packageName: 'com.example.stage', consoleUrl: '#', errors: [],
+  const stage = (releases, others = []) => sql(withData(store['Store Play'], { generatedAt: new Date().toISOString(), errors: [], apps: [{ label: 'Stage', packageName: 'com.example.stage', consoleUrl: '#', errors: [],
     tracks: [...others, { track: 'production', releases }] }] }));
   stage([{ name: '2.9.0', versionCodes: [290], status: 'inProgress', rolloutPct: 20 }, { name: '2.8.1', versionCodes: [281], status: 'completed', rolloutPct: 100 }]);
   let st = helpers.playApps(playRows())[0];
@@ -955,9 +981,9 @@ test('every dashboard query runs as board_ro, and board_ro cannot write', { skip
   const clock = Date.now();
   const consoleUrl = 'https://console.firebase.google.com/project/demo/crashlytics/app/android:com.example.app/issues';
   const android = { ...retime(crash.apps[0], clock, { hours: 168, days: 90, young: { hours: 72, days: 3 } }), console: consoleUrl };
-  const ios = { ...retime(crash.apps[0], clock, { hours: 168, days: 90, young: { hours: 168, days: 40 } }), label: 'iOS PROD' };
+  const ios = { ...retime(crash.apps[0], clock, { hours: 168, days: 90, young: { hours: 168, days: 40 } }), label: 'iOS PROD', appId: 'ios-app' };
   sql(withData(store['Store Crashlytics'], { ...crash, generatedAt: new Date().toISOString(), apps: [android, ios] }));
-  const dashboard = buildBoard();
+  const dashboard = bindBoard();
   const cardSql = (title) => byName(title, dashboard).sql;
   const asJson = (query, range) => JSON.parse(sql(`select json_agg(row_to_json(q)) from (${query.replaceAll('${range}', range)}) q`, 'board_ro'));
   const stepOf = (series) => (series.length < 2 ? null : (series[1][0] - series[0][0]) / 3600000 === 1 ? 'hour' : (series[1][0] - series[0][0]) / 86400000 === 1 ? 'day' : 'other');
@@ -996,6 +1022,7 @@ test('every dashboard query runs as board_ro, and board_ro cannot write', { skip
   for (const write of ["insert into panel_state values ('x', '{}', now())", 'select * from panel_state']) {
     assert.notEqual(psql('board_ro', write).status, 0, `board_ro must not run: ${write}`);
   }
+  useDb = false;
 });
 
 test('phone and tablet: the cards adapt to their width', () => {
@@ -1072,9 +1099,9 @@ test('Board UI: the tile has the same parts in every widget and state: head, det
   delete globalThis.window;
   // both widgets build their tile with the helper, and their models have the same shape in both states
   const prs = byName('Pull requests');
-  assert.ok(prs.template.includes(`{{tile tile (viewUrl ${prs.id} true) class="pt pt-review"}}`));
+  assert.ok(prs.template.includes(`{{tile tile (viewUrl "${prs.id}" true) class="pt pt-review"}}`));
   const inc = byName('Incidents');
-  assert.ok(inc.template.includes(`{{tile tile (viewUrl ${inc.id} true)}}`));
+  assert.ok(inc.template.includes(`{{tile tile (viewUrl "${inc.id}" true)}}`));
   for (const tpl of [prs.template, inc.template]) assert.doesNotMatch(tpl, /class="[^"]*ui-tile/, 'no hand-made tile');
   const h = cardHelpers();
   const now = Date.now();

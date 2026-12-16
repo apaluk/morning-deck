@@ -1,13 +1,13 @@
 # Setup
 
-Use the setup page: `npm run setup`. This page tells what to prepare, and how to set up without it. The names are in the [glossary](glossary.md).
+Run `npm run setup`, then add widgets on the board. This page tells what to prepare, and how to set up without the board. The names are in the [glossary](glossary.md).
 
 ## What you need
 
 - Node.js 20 or later. With Homebrew: `brew install node`. With winget: `winget install OpenJS.NodeJS.LTS`.
 - Docker. If it is missing, the setup installs Docker Desktop with Homebrew or winget, or shows the steps. You can
   also use an n8n 2.x that you already run.
-- For each integration that you want, the access below. You can add an integration later with `npm run setup`.
+- For each integration that you want, the access below. You can add a widget of a new integration later: select **Edit board** and **Add widget**.
 
 ### Pull requests (Azure DevOps)
 
@@ -69,7 +69,7 @@ n8n fetches the release and rollout state of each app from the Google Play Andro
   page, paste the Play Console address of the app (or its Play Store address, for the package name) into **Fill in**.
 
 The setup reads the key file and creates the n8n credential (type **Google Service Account API**, scope
-`https://www.googleapis.com/auth/androidpublisher`). The button **Check the key file and the access** on the setup page
+`https://www.googleapis.com/auth/androidpublisher`). The check of the key file and the access in the Setup panel
 (and `npm run setup:cli` with a new key) opens and deletes a Play edit for each app to test the access. A failed test
 only shows a warning; the setup continues.
 
@@ -105,8 +105,8 @@ the permission **Manage SLOs**, which can also change them. The MCP server accep
 - For each query: the dataset slug and the query spec, in the JSON form of the Honeycomb query API (`calculations`, `filters`,
   `breakdowns`, `orders`, `limit`).
 
-The setup page has a row for each query. The setup wizard asks for the key and the SLO filter only: add the
-queries on the setup page or in `config.json`.
+The Setup panel of a Honeycomb queries widget has a row for each query. The setup wizard asks for the key and the SLO filter only: add the
+queries in the Setup panel or in `config.json`.
 
 ### Sprint (Jira)
 
@@ -114,7 +114,7 @@ queries on the setup page or in `config.json`.
 - The key of your Jira project, for example `ABC`, and optionally the components of your team.
 
 The setup builds the JQL from these, for example `project = ABC AND sprint in openSprints() AND component in (…) ORDER BY Rank`.
-Type an own JQL (advanced) to use it instead. "Check the token" on the setup page finds the story points field, the
+Type an own JQL (advanced) to use it instead. "Check the token" in the Setup panel finds the story points field, the
 sprint field and the components. n8n does not show a saved token, so type it again for the check; it is not saved.
 `npm run setup:cli` does not need the token for an existing n8n credential: n8n makes the call.
 
@@ -127,10 +127,10 @@ Optional. n8n sends the list of the notification panel to a Teams chat, Monday t
 2. Select **⋯** (More options) at the top right of the chat → **Workflows**.
 3. Select the template **Send webhook alerts to a chat**, give it a name, select **Next**, then **Add workflow**.
 4. Teams shows an address (`https://…/triggers/manual/paths/invoke?…&sig=…`). Copy it.
-5. On the setup page, open **Morning message**, paste the address, set the time, turn the switch on, and select
-   **Save**. Then select **Save and deploy**.
+5. On the board, open **Board settings** (the gear), turn on **Send the morning message to Microsoft Teams**, paste the address,
+   set the time, and select **Save**. The setup service deploys the workflow for you.
 
-The address is a secret: each person who has it can write to the chat. The setup page puts its signature (`sig`) into
+The address is a secret: each person who has it can write to the chat. The setup service puts its signature (`sig`) into
 an n8n credential (`credentials.teams`, type *Query Auth*) and only the rest of the address into `config.json`.
 
 When there is no message:
@@ -140,7 +140,7 @@ When there is no message:
   out-of-office status from Teams or Outlook; that needs a Microsoft Graph app with the consent of an administrator.
 - A quiet day: no notification is red or amber.
 
-**Send a test message** on the setup page sends the message at once, also on a day off and on a quiet day, with a line
+**Send a test message** in Board settings sends the message at once, also on a day off and on a quiet day, with a line
 that says it is a test. Use it to try your webhook. It needs a deployed workflow with the message on.
 
 **Sync the data before the message**: n8n syncs the data of all integrations first, so the message is up to date. With
@@ -149,10 +149,10 @@ no second sync when the scheduled one ran just before.
 
 ### Sync of the data
 
-**Sync of the data** on the setup page sets how often n8n syncs the data of all integrations: every 15 or 30 minutes, every
-hour, every 2 hours, **Manual only**, or **Custom** (a cron expression, for example `*/20 7-18 * * 1-5`). With
-**Manual only** n8n does not sync by itself: the data comes with the Refresh button of the board and with the sync
-before the morning message. The change is live after **Save and deploy**.
+**Sync schedule** in Board settings sets how often n8n syncs the data of all integrations: every 20 minutes on weekdays,
+every hour, **Only when I refresh**, or **Custom** (a cron expression, for example `*/20 7-18 * * 1-5`). With
+**Only when I refresh** n8n does not sync by itself: the data comes with the Refresh button of the board and with the sync
+before the morning message. The change is live after **Save**.
 
 ## The setup
 
@@ -161,7 +161,7 @@ npm run setup
 ```
 
 The steps 1 to 3 are questions in the terminal. They run only when something is missing: n8n does not answer, the API
-key does not work, or the database has no credential. If all is ready, the setup page opens at once.
+key does not work, or the database has no credential. If all is ready, the board opens at once.
 
 1. **n8n.** Type the n8n URL, or press Enter for `http://localhost:5678`. If n8n does not answer, the setup wizard installs or
    starts Docker, finds a free port and starts n8n with `docker compose up -d`. It writes your time zone to `.env`
@@ -172,29 +172,29 @@ key does not work, or the database has no credential. If all is ready, the setup
    If your n8n does not run from `docker-compose.yml`, it asks for a Postgres that n8n can reach.
    Then it generates `BOARD_DB_PASSWORD` in `.env` (the password of the read-only database role) and, when the
    settings exist, starts the **board**.
-4. **The setup page** opens in your browser at `http://localhost:5680`. It runs on this computer only (`127.0.0.1`)
-   and stays on: the **⚙ Setup** button of the board opens it too.
-   - **Integrations.** The switch turns an integration on: the workflow then syncs its data.
-   - **Settings.** Use an existing n8n credential, or type a token to create one. Then fill in the fields and select
-     **Save**. With a typed token, a button checks it and loads lists to select from (repos, queues).
-     You can also paste an address from the service (a repo, a queue, a Crashlytics page, a Honeycomb query): **Fill in**
-     reads the values from it.
-     An integration can be on only when it has a credential and all its fields. If you turn on an integration that is not ready, the
-     page opens its settings and shows in red what is missing. You can save an integration without a credential and add it
-     later.
-   - **Save and deploy** writes `config.json` (the version from before stays as `config.json.bak`), creates or
-     replaces the workflow, publishes it and syncs the data once. Then it shows the link to the board.
-   - **Your board** (at the top) has the address of the board.
-   - **Layout** (at the top) tells how to move, resize or remove a widget.
+4. **The board** opens in your browser at `http://localhost:3000`. An empty board starts in edit mode with the list of widget
+   kinds open. The setup service (the Docker service `setup`) runs next to it. It has no published port.
+   - **Add widget.** Select **Edit board**, then the **Add widget** tile at the end. Select a kind. The list shows how many
+     widgets of each kind are on the board.
+   - **The Setup panel** opens on the right. **Connection**: use the saved connection, an existing n8n credential, or type
+     a token to create one. **What to show**: load a list from the tool (repos, queues) and select, paste an address from the
+     service (a repo, a queue, a Crashlytics page, a Honeycomb query) into **Fill**, or **Add by hand**. **On the board**: the
+     title, and the alert limits of this widget under **Alert limits**. The widget on the board shows a live preview
+     (PREVIEW for a new widget, EDITING for an existing one).
+   - **Add to board** saves `config.json` (the version from before stays as `config.json.bak`), creates the n8n credential,
+     deploys the workflow when it must change, and syncs the data once. The panel says "Syncing the first data…" until
+     this is done. A change of the alert limits or the title needs no deploy.
+   - **Edit** (the pencil on a widget) opens the Setup panel for it. **Remove** (the bin) asks inside the widget. The data
+     stays.
+   - **Board settings** (the gear in the header) sets the morning message and the schedule of the sync.
 
-To move or resize a widget, open the board and select **✥ Edit layout** in the header. Drag a widget by its title, or drag
-its lower right corner. To hide a widget, select **✕** on it. Your layout stays when Morning Deck gets an update. To get
-a removed widget back, select **Show removed widgets**. **Reset layout** puts all widgets in their default places.
+To move or resize a widget, select **✎ Edit board** in the header. Drag a widget, or drag its lower right corner. On a tablet or
+a phone you can edit, add and remove widgets, but not move them. Your layout stays when Morning Deck gets an update.
+**Reset layout** puts all widgets in their default places.
 
-Without Docker (an n8n of your own), the setup page runs only while `npm run setup` runs, at an address that the
-terminal shows. **Close**, or Ctrl+C in the terminal, stops it.
+Without Docker (an n8n of your own), run `npm run board`. It starts the board and the setup service in the same process.
 
-To change something later, run `npm run setup` again, or edit `config.json` and run `npm run deploy`.
+To change something later, use the board, or edit `config.json` and run `npm run deploy`.
 
 `npm run setup:cli` asks all questions in the terminal, also the integrations. Use it on a computer without a browser.
 
@@ -244,7 +244,7 @@ integration with `npm run setup`, or set `page.panels` to the integrations that 
 | `POSTGRES_PASSWORD` | The password of the Postgres container. The setup generates it. `docker compose` needs it to start. |
 | `TZ`, `N8N_PORT`, `N8N_VERSION` | For `docker-compose.yml`: time zone, port and n8n image version. |
 | `BOARD_DB_PASSWORD` | The password of the read-only database role `board_ro`. The setup generates it. An older `.env` has it as `GRAFANA_DB_PASSWORD`: that name still works. |
-| `SETUP_PORT` | The port of the setup page (default 5680). `SETUP_UID` and `SETUP_GID`: the owner of the files that the page writes; the setup sets them on Linux. |
+| `SETUP_TOKEN` | The token between the board server and the setup service. `npm run setup` generates it. `SETUP_UID` and `SETUP_GID`: the owner of the files that the setup service writes; the setup sets them on Linux. |
 | `BOARD_PORT` | The port of the board (default 3000). |
 
 ## Setup without the setup wizard
@@ -281,10 +281,10 @@ Warning: the deploy replaces all nodes. Changes that you made in the n8n editor 
 | Problem | Cause |
 |---|---|
 | The board does not start, and `docker compose logs db-init` says `password authentication failed for user "morning_deck"` | `POSTGRES_PASSWORD` in `.env` is not the password of the database. Postgres takes the password only when it creates its data, and all checkouts share that data (the Docker volume `morning-deck_pg_data`). This happens after a setup in a second folder, which generated a new password. Use the `.env` of the first folder. If it is lost, set the password of the database to the one in `.env`: `set -a; . ./.env; set +a; docker compose exec postgres psql -U morning_deck -d morning_deck -c "ALTER USER morning_deck PASSWORD '$POSTGRES_PASSWORD'"`. Then put the same password in the Postgres credential in n8n. |
-| The deploy fails with HTTP 409 "There is a conflict with one of the webhooks" | Another published workflow in n8n uses the same webhook address (`n8n.webhookPath`). This happens when `N8N_WORKFLOW_ID` in `.env` is empty or wrong, so the deploy created a second workflow. On the setup page, select **Use this workflow** for the published one, and delete the other in n8n. |
+| The deploy fails with HTTP 409 "There is a conflict with one of the webhooks" | Another published workflow in n8n uses the same webhook address (`n8n.webhookPath`). This happens when `N8N_WORKFLOW_ID` in `.env` is empty or wrong, so the deploy created a second workflow. Set `N8N_WORKFLOW_ID` in `.env` to the published workflow, and delete the other in n8n. |
 | The refresh webhook returns 404 "webhook is not registered" | The workflow is not published. |
 | **Send a test message** says "Select Save and deploy, then send again" | The workflow in n8n does not have the message nodes yet: the message was off at the last deploy. |
-| **Send a test message** says "The message was not sent" | n8n could not post to Teams. Open the last execution of the workflow in n8n and look at the node *Send to Teams*. Usually the address is old (the Teams workflow was deleted or turned off): paste the new address on the setup page. |
+| **Send a test message** says "The message was not sent" | n8n could not post to Teams. Open the last execution of the workflow in n8n and look at the node *Send to Teams*. Usually the address is old (the Teams workflow was deleted or turned off): paste the new address in Board settings. |
 | No message, and the run of the Teams workflow (make.powerautomate.com → My flows → run history) says "Call made for a thread which is not a ChatThread" | The workflow was made in a meeting chat or in the chat with yourself. Teams cannot post there. Make the workflow in a normal group chat. Or edit the flow: in the action **Post card in a chat or channel**, set **Post in** to **Chat with Flow bot** and **Recipient** to yourself; then the message comes to you only. |
 | The notification panel shows "No fresh data" | The last run had an error. The notification shows the source and the message. Usually a credential is wrong or has too few rights. |
 | The Pull requests widget shows "404" or "203" for a repo | Wrong Azure DevOps token, or the token has no access to that repo. |
@@ -299,8 +299,8 @@ Warning: the deploy replaces all nodes. Changes that you made in the n8n editor 
 | The setup wizard says Docker has no permission (Linux) | Run `sudo usermod -aG docker $USER`, sign out and sign in again. |
 | The setup wizard says n8n did not start in 3 minutes | Read the log lines that it shows, or run `docker compose logs n8n`. |
 | `npm run setup` says n8n does not accept the key | The key was deleted or has expired. Create a new one in **Settings → n8n API**. |
-| The **⚙ Setup** button opens a page that does not load | The setup service does not run. Run `npm run setup`, or `docker compose up -d setup`. If the port 5680 is in use, set `SETUP_PORT` in `.env`. |
-| The setup page cannot save (`EACCES`) on Linux | The files belong to another user than the service. Set `SETUP_UID` and `SETUP_GID` in `.env` to the output of `id -u` and `id -g`, and run `npm run setup`. |
+| The Setup panel or Board settings shows "The setup service does not answer" | The setup service does not run, or `SETUP_TOKEN` is not the same in the board and in the service. Run `npm run setup`, or `docker compose up -d setup board`. |
+| The Setup panel cannot save (`EACCES`) on Linux | The files belong to another user than the service. Set `SETUP_UID` and `SETUP_GID` in `.env` to the output of `id -u` and `id -g`, and run `npm run setup`. |
 | The board does not start | `db-init` failed. Run `docker compose logs db-init`. |
 | The widgets show "No data" after a change of `db/board.sql` | The views are old. Run `docker compose run --rm db-init`. |
 | A build button shows *Failed* | n8n does not run at `action_url`, or the workflow is not published. See `ACTION_URL` in `scripts/cards.mjs`. |

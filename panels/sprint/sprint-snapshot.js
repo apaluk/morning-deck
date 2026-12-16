@@ -1,5 +1,6 @@
-// Builds the Sprint card data from the Jira search (config.json → sprint), and returns it.
-// The Store sprint node saves it in Postgres.
+// Builds the Sprint widget data from the Jira searches (config.json → sprint.boards), and returns it. The Store sprint
+// node saves it in Postgres. `boards` has one entry for each board, in the order of the config; the search nodes ran once
+// for each board.
 //   stage    = open | progress | review | test | done, from the status (see stageOf)
 //   platform = android | ios | bff, from the components, the labels or the "Android - " style prefix of the summary
 //   summary  = the numbers of each filter (all, android, ios, bff, mine): tickets and story points (SP) of each stage.
@@ -10,11 +11,11 @@ const CONFIG = __CONFIG__;
 const S = CONFIG.sprint;
 const JIRA = S.jiraUrl.replace(/\/$/, '');
 
-const res = $input.first().json;
-// The owner of the credential (/rest/api/3/myself). Without it, the Mine filter is empty.
-let me = {};
-try { me = $('Get sprint user').first().json ?? {}; } catch { me = {}; }
-const errors = [res, me].filter((x) => x.error).map((x) => x.error.message ?? String(x.error));
+const configs = $('Sprint config').all().map((i) => i.json);
+const answers = $input.all().map((i) => i.json);
+// The owners of the credential (/rest/api/3/myself). Without it, the Mine filter is empty.
+let users = [];
+try { users = $('Get sprint user').all().map((i) => i.json ?? {}); } catch { users = []; }
 
 const STAGES = ['open', 'progress', 'review', 'test', 'done'];
 const PLATFORMS = ['android', 'ios', 'bff'];
@@ -65,51 +66,61 @@ function summarize(list) {
   };
 }
 
-// A response without a list of issues is an error (Jira error body, timeout, HTML page), not an empty sprint.
-if (!errors.length && !Array.isArray(res.issues)) {
-  errors.push(res.errorMessages?.[0] ?? res.message ?? 'Jira did not return a list of issues.');
-}
-const raw = Array.isArray(res.issues) ? res.issues : [];
-const issues = raw.map((i) => {
-  const f = i.fields ?? {};
-  const sp = f[S.storyPointsField];
-  return {
-    key: i.key,
-    title: f.summary,
-    url: JIRA + '/browse/' + i.key,
-    type: f.issuetype?.name ?? null,
-    status: f.status?.name ?? null,
-    stage: stageOf(f.status),
-    sp: typeof sp === 'number' ? sp : null,
-    assignee: f.assignee?.displayName ?? null,
-    mine: !!me.accountId && f.assignee?.accountId === me.accountId,
-    platforms: platformsOf(f),
+const boards = configs.map((cfg, n) => {
+  const board = cfg.board ?? {};
+  const res = answers[n] ?? {};
+  const me = users[n] ?? {};
+  const errors = [res, me].filter((x) => x.error).map((x) => x.error.message ?? String(x.error));
+  // A response without a list of issues is an error (Jira error body, timeout, HTML page), not an empty sprint.
+  if (!errors.length && !Array.isArray(res.issues)) {
+    errors.push(res.errorMessages?.[0] ?? res.message ?? 'Jira did not return a list of issues.');
+  }
+  const raw = Array.isArray(res.issues) ? res.issues : [];
+  const issues = raw.map((i) => {
+    const f = i.fields ?? {};
+    const sp = f[S.storyPointsField];
+    return {
+      key: i.key,
+      title: f.summary,
+      url: JIRA + '/browse/' + i.key,
+      type: f.issuetype?.name ?? null,
+      status: f.status?.name ?? null,
+      stage: stageOf(f.status),
+      sp: typeof sp === 'number' ? sp : null,
+      assignee: f.assignee?.displayName ?? null,
+      mine: !!me.accountId && f.assignee?.accountId === me.accountId,
+      platforms: platformsOf(f),
+    };
+  });
+
+  // The sprint: the active sprint that most of the tickets are in (a ticket can also be in older, closed sprints)
+  const sprints = new Map();
+  for (const i of raw) {
+    for (const s of i.fields?.[S.sprintField] ?? []) {
+      if (s.state !== 'active') continue;
+      const e = sprints.get(s.id) ?? { name: s.name, startDate: s.startDate ?? null, endDate: s.endDate ?? null, count: 0 };
+      e.count++;
+      sprints.set(s.id, e);
+    }
+  }
+  const top = [...sprints.values()].sort((a, b) => b.count - a.count)[0];
+
+  const sprintData = {
+    project: board.project ?? null,
+    jql: board.jql,
+    components: board.components ?? [],
+    sprint: top ? { name: top.name, startDate: top.startDate, endDate: top.endDate } : null,
+    url: JIRA + '/issues/?jql=' + encodeURIComponent(board.jql),
+    total: issues.length,
+    truncated: res.isLast === false,
+    summary: {
+      ...Object.fromEntries(['all', ...PLATFORMS].map((p) => [p, summarize(p === 'all' ? issues : issues.filter((i) => i.platforms.includes(p)))])),
+      mine: summarize(issues.filter((i) => i.mine)),
+    },
+    issues,
+    errors,
   };
+  return sprintData;
 });
 
-// The sprint: the active sprint that most of the tickets are in (a ticket can also be in older, closed sprints)
-const sprints = new Map();
-for (const i of raw) {
-  for (const s of i.fields?.[S.sprintField] ?? []) {
-    if (s.state !== 'active') continue;
-    const e = sprints.get(s.id) ?? { name: s.name, startDate: s.startDate ?? null, endDate: s.endDate ?? null, count: 0 };
-    e.count++;
-    sprints.set(s.id, e);
-  }
-}
-const top = [...sprints.values()].sort((a, b) => b.count - a.count)[0];
-
-const sprintData = {
-  generatedAt: new Date().toISOString(),
-  sprint: top ? { name: top.name, startDate: top.startDate, endDate: top.endDate } : null,
-  url: JIRA + '/issues/?jql=' + encodeURIComponent(S.jql),
-  total: issues.length,
-  truncated: res.isLast === false,
-  summary: {
-    ...Object.fromEntries(['all', ...PLATFORMS].map((p) => [p, summarize(p === 'all' ? issues : issues.filter((i) => i.platforms.includes(p)))])),
-    mine: summarize(issues.filter((i) => i.mine)),
-  },
-  issues,
-  errors,
-};
-return [{ json: sprintData }];
+return [{ json: { generatedAt: new Date().toISOString(), boards } }];

@@ -68,26 +68,56 @@
             "help": "A short name, for example Android CI."
           }
         ]
-      },
-      {
-        "key": "failWarn",
-        "label": "Failure rate for a warning",
-        "type": "number",
-        "default": 0.1,
-        "help": "A fraction from 0 to 1: 0.1 means 10 % of the runs failed. The rate is amber from this value."
-      },
-      {
-        "key": "failBad",
-        "label": "Failure rate for an alert",
-        "type": "number",
-        "default": 0.25,
-        "help": "A fraction from 0 to 1, not less than the warning: 0.25 means 25 %. The rate is red and the notification panel has a notification from this value."
       }
     ],
     "link": {
       "label": "Paste a link to a pipeline",
       "placeholder": "https://dev.azure.com/your-org/YourProject/_build?definitionId=1",
       "help": "Open the pipeline in Azure DevOps and copy the address from the browser. It fills the organization, project and pipeline ID."
+    },
+    "widgets": {
+      "pipelines": {
+        "name": "Pipelines",
+        "description": "Failed and passed runs of the pipelines you choose",
+        "tool": "Azure DevOps",
+        "badge": {
+          "text": "CI",
+          "color": "#0078d4"
+        },
+        "title": "Pipelines",
+        "list": "definitions",
+        "identity": [
+          "org",
+          "project",
+          "definitionId"
+        ],
+        "noun": "pipelines",
+        "shared": [],
+        "limits": [
+          {
+            "key": "failWarn",
+            "label": "Failure rate: amber from",
+            "type": "number",
+            "default": 0.1,
+            "scale": 100,
+            "unit": "%",
+            "min": 0,
+            "max": 1,
+            "help": "The share of the runs that failed. The rate is amber from this value."
+          },
+          {
+            "key": "failBad",
+            "label": "Failure rate: red and a notification from",
+            "type": "number",
+            "default": 0.25,
+            "scale": 100,
+            "unit": "%",
+            "min": 0,
+            "max": 1,
+            "help": "Not less than the amber value. The rate is red from this value."
+          }
+        ]
+      }
     }
   }
 }

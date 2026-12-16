@@ -67,11 +67,14 @@ export default async function setup(ctx, { previous, credentials }) {
 // ---- For the setup page (scripts/setup-ui.mjs). The fields are in panel.json → setup. ----
 export const credentialData = (input) => ({ user: 'pat', password: input.pat });
 
-/** Checks the token and loads the repo names of the first row's project, and the login. */
-export async function lookup({ values, input, http }) {
+/**
+ * Checks the token and loads the repos of the first row's project (items: one row for each repo), and the login.
+ * saved: the connection is a saved n8n credential. Then `http` calls through n8n and no token is typed.
+ */
+export async function lookup({ values, input, http, saved }) {
   const { org, project } = (values.repos ?? [])[0] ?? {};
-  if (!org || !project) throw new Error('Type the organization and project in the first repo row first.');
-  if (!input.pat) throw new Error('Type the Personal Access Token first. n8n does not show a saved token.');
+  if (!org || !project) throw new Error('Type the organization and project first.');
+  if (!input.pat && !saved) throw new Error('Type the Personal Access Token first. n8n does not show a saved token.');
   const auth = { user: 'pat', password: input.pat };
   const base = `https://dev.azure.com/${encodeURIComponent(org)}`;
   let repos;
@@ -82,7 +85,7 @@ export async function lookup({ values, input, http }) {
   }
   const data = await http(`${base}/_apis/connectionData`, auth).catch(() => null);
   const me = data?.authenticatedUser?.properties?.Account?.$value ?? '';
-  return { message: `The token works. ${repos.length} repos are in the list of the Repo column.`, options: { 'repos.repo': repos }, values: me ? { me } : {} };
+  return { message: `The token works. ${repos.length} repos found.`, items: repos.map((repo) => ({ org, project, repo, label: repo })), values: me ? { me } : {} };
 }
 
 /** A repo address: https://dev.azure.com/<org>/<project>/_git/<repo> (or https://<org>.visualstudio.com/<project>/_git/<repo>). */

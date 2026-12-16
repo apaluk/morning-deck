@@ -6,7 +6,7 @@ html, body { margin: 0; }
 body { background: var(--page); color: var(--text); font: var(--fs-m)/1.35 var(--font); }
 .muted { color: var(--muted); }
 
-/* The header: 32 px. Title, range chooser, then Setup, Refresh and Edit layout on the right. */
+/* The header: 32 px. Title, range chooser, then Board settings, Refresh and Edit board on the right. */
 .hdr { display: flex; align-items: center; gap: 16px; height: 32px; padding: 0 8px; }
 .hdr-title { font-size: var(--fs-l); font-weight: 600; white-space: nowrap; }
 .hdr-sp { flex: 1; }
@@ -14,15 +14,23 @@ body { background: var(--page); color: var(--text); font: var(--fs-m)/1.35 var(-
 .hdr-range { width: 236px; height: 28px; flex: none; }
 .hdr-range:empty { display: none; }
 .hdr-range .mdk.rng { justify-content: flex-start; padding: 0; }
-/* The Setup and Refresh buttons of the brief are hidden: the header has them. */
+/* The Refresh button of the brief is hidden: the header has it. */
 .mdk .brief-btns { display: none; }
 
-.editbar { display: flex; align-items: center; gap: 16px; padding: 4px 8px; flex-wrap: wrap; }
-.removed { position: relative; }
-.removed-list { position: absolute; z-index: 20; top: 100%; left: 0; min-width: 200px; background: var(--card); border: 1px solid var(--line); border-radius: 4px; padding: 4px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2); }
-.removed-list button { display: block; width: 100%; text-align: left; font: inherit; color: var(--text); background: none; border: 0; padding: 6px 8px; border-radius: 3px; cursor: pointer; }
-.removed-list button:hover { background: var(--page); }
-.removed-list .muted { padding: 6px 8px; }
+/* Edit board: the bar under the header. The corner toolbars and the Add widget tile show only in this mode (ui.css). */
+.editbar { display: flex; align-items: center; gap: 16px; height: 40px; padding: 0 12px; background: var(--info-bg); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.editbar b { font-size: var(--fs-l); }
+.welcome { padding: 20px 8px 4px; }
+.welcome h3 { font-size: 26px; margin: 0 0 6px; }
+.welcome p { color: var(--muted); margin: 0; font-size: var(--fs-l); }
+/* The "Add widget" item of the grid (edit mode): the tile fills it, and the picker can open outside it */
+.grid-stack > .grid-stack-item.add-item { z-index: 5; }
+.grid-stack > .grid-stack-item.add-item > .grid-stack-item-content { overflow: visible; }
+.add-host { position: relative; height: 100%; }
+.add-host[hidden] { display: none; }
+.add-host .ui-add-tile { height: 100%; min-height: 0; }
+.preview-host { position: relative; height: 100%; }
+.preview-host .preview-frame { position: relative; height: 100%; background: var(--card); border: 1px solid var(--line); border-radius: 4px; padding: 8px; overflow: hidden; }
 .err { margin: 4px 12px; padding: 6px 10px; border: 1px solid var(--bad); border-radius: 4px; color: var(--bad-ink); }
 [hidden] { display: none !important; }
 
@@ -40,24 +48,31 @@ body { background: var(--page); color: var(--text); font: var(--fs-m)/1.35 var(-
 .full-card .card-row, .full-card .mdk { height: auto; }
 body.full .hdr, body.full .editbar { display: none; }
 
-/* Edit layout: the cards can be moved. Their content does not react to a click. */
-.rm-btn { display: none; position: absolute; z-index: 5; top: 4px; right: 4px; width: 24px; height: 24px; border: 0; border-radius: 12px; background: var(--page); color: var(--text); font: inherit; font-size: var(--fs-m); cursor: pointer; }
-.rm-btn:hover { color: var(--bad-ink); }
-body.editing .rm-btn { display: block; }
-body.editing .grid-stack > .grid-stack-item > .grid-stack-item-content { outline: 1px dashed var(--muted); outline-offset: -1px; }
+/* Edit board: the widgets can be moved. Their content does not react to a click. */
+body.editing .grid-stack > .grid-stack-item > .grid-stack-item-content { outline: 1px dashed var(--muted); outline-offset: -1px; cursor: grab; }
 body.editing .card-box { pointer-events: none; }
+/* the toolbar sits where the links to the tools are */
+body.editing .grid-stack-item .ui-tool-link { visibility: hidden; }
+body.sheet-open .page { padding-right: 464px; }
+.grid-stack > .grid-stack-item.preview-slot { z-index: 2; }
 
 /* Tablet and phone: no drag grid. The cards stack, each as high as its content (the grid is a CSS grid).
    Up to 768 px one column; 769 to 1099 px two columns, the brief and the incidents span both. Gridstack sets
    inline places on the items: !important wins. */
 @media (max-width: 1099.98px) {
-  #edit, #editbar { display: none !important; }
+  /* no drag on a tablet or a phone: the toolbar keeps edit and remove */
+  .ui-icon-btn.grip { display: none; }
+  body.sheet-open .page { padding-right: 4px; }
+  .ui-sheet { width: 100vw; }
   .hdr { height: auto; flex-wrap: wrap; padding: 6px 8px; row-gap: 4px; }
   .hdr-sp { display: none; }
   #grid.grid-stack { display: grid !important; gap: 8px; height: auto !important; min-height: 0 !important; padding-bottom: 8px; align-items: stretch; }
   #grid.grid-stack > .grid-stack-item { position: relative !important; left: auto !important; top: auto !important; width: auto !important; height: auto !important; transform: none !important; }
   #grid.grid-stack > .grid-stack-item > .grid-stack-item-content { position: relative !important; inset: auto !important; margin: 0 !important; height: auto !important; overflow: visible !important; }
   .card-box { height: auto; overflow: visible; }
+  #grid.grid-stack > .grid-stack-item.add-item:has(.add-host:not([hidden])) { min-height: 110px; }
+  #grid.grid-stack > .grid-stack-item.add-item:has(.preview-host:not([hidden])) { height: 300px !important; }
+  #grid.grid-stack > .grid-stack-item.add-item > .grid-stack-item-content { height: 100% !important; }
   .card-box .card-row { height: auto !important; }
   .mdk:not(.pipes) { height: auto !important; overflow: visible !important; }
   /* the ring of the pipelines scales with its card: a fixed height */

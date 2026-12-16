@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Setup: prepares Morning Deck on this computer.
 //
-//   npm run setup       the first steps in the terminal (only when they are necessary), then the setup page in the
-//                       browser (scripts/setup-ui.mjs): panels on and off, their settings, and the deploy.
-//                       The page stays on (Docker service `setup`).
+//   npm run setup       the first steps in the terminal (only when they are necessary: n8n, its API key and the
+//                       database), then the board starts and opens in the browser. The widgets, their connections and
+//                       the board settings are set on the board itself (Edit board, the gear in the header).
 //   npm run setup:cli   all steps as questions in the terminal (--cli)
 //
 // The steps of the terminal wizard:
@@ -21,6 +21,7 @@ import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { buildWorkflow, PANELS } from './build.mjs';
+import { KINDS, migrate, prepare, seedWidgets, widgetsOf } from './widgets.mjs';
 import { ROOT, n8nEnv, n8nApi, writeDotEnv, readDotEnv, listCredentials, createCredential, deployWorkflow, callWithCredential } from './n8n.mjs';
 import { createPrompt } from './prompt.mjs';
 import { basicGet as http } from './http.mjs';
@@ -50,7 +51,7 @@ try {
   p?.close();
 }
 
-/** The setup page. Before it, the terminal steps for n8n, the API key and the database, when one of them is missing. */
+/** The board. Before it, the terminal steps for n8n, the API key and the database, when one of them is missing. */
 async function page() {
   const env = n8nEnv();
   const config = existsSync(CONFIG_FILE) ? JSON.parse(readFileSync(CONFIG_FILE, 'utf8')) : null;
@@ -58,49 +59,50 @@ async function page() {
   if (!ready) {
     usePrompt();
     say('Morning Deck setup. The first steps are here in the terminal: n8n, its API key and the database.');
-    say('After them, the setup page opens in the browser for the integrations. Press Enter to keep the value in [brackets].');
+    say('After them, the board opens in the browser. There you add the widgets. Press Enter to keep the value in [brackets].');
     const { previous, example, dbCredential } = await bootstrap();
-    const next = previous ? structuredClone(previous) : { n8n: example.n8n, credentials: {}, page: { ...example.page, panels: [] } };
+    const next = previous ? migrate(structuredClone(previous)) : { n8n: example.n8n, credentials: {}, page: { ...example.page, widgets: [] } };
     next.credentials = { ...next.credentials, postgres: dbCredential };
     if (previous) copyFileSync(CONFIG_FILE, CONFIG_FILE + '.bak');
-    writeFileSync(CONFIG_FILE, JSON.stringify(next, null, 2) + '\n');
+    writeFileSync(CONFIG_FILE, JSON.stringify(prepare(next), null, 2) + '\n');
     p.close();
     p = null;
     say = (s = '') => console.log(s);
   }
+  ensureSetupToken();
   boardStep();
-  await openSetupPage();
+  openBoard();
 }
 
 /**
- * Opens the setup page. With Docker it is the service `setup` of docker-compose.yml: it stays on, and the Setup
- * button of the dashboard opens it too. The service starts again here, so it runs the code of this folder as it is
- * now. Without Docker (an n8n of your own), the page runs in this terminal until you close it.
+ * Opens the board. With Docker, the board and the setup service stay on: the board has the Setup panel. The setup service
+ * starts again here, so it runs the code of this folder as it is now. Without Docker, run `npm run board`: it starts the
+ * setup service in the same process.
  */
-async function openSetupPage() {
+function openBoard() {
   const env = readDotEnv();
-  const url = `http://localhost:${env.SETUP_PORT || '5680'}`;
+  const dashboard = boardUrl(env);
   if (run('docker', ['compose', 'version']).ok && env.POSTGRES_PASSWORD) {
     // Linux: the container writes .env and config.json as this user
     const uid = process.getuid?.();
     if (process.platform === 'linux' && uid !== undefined && uid !== 1000 && !env.SETUP_UID) writeDotEnv({ SETUP_UID: uid, SETUP_GID: process.getgid() });
-    say('Starting the setup page (the Docker service `setup`). The first start downloads its image.');
-    if (run('docker', ['compose', 'up', '-d', '--force-recreate', 'setup'], { cwd: ROOT, stdio: 'inherit', timeout: 0 }).ok) {
-      for (let i = 0; i < 60; i++) {
-        const ping = await fetch(`${url}/api/ping`, { signal: AbortSignal.timeout(20000) }).then((r) => (r.ok ? r.json() : null), () => null);
-        if (ping) {
-          say(`The setup page: ${url}\nIt stays on. The Setup button of the board opens it too.`);
-          openUrl(url);
-          return;
-        }
-        await new Promise((r) => setTimeout(r, 1000));
-      }
-      say(`The setup page does not answer at ${url}. Read \`docker compose logs setup\`. If the port is in use, set SETUP_PORT in .env.`);
+    say('Starting the setup service (the Docker service `setup`). The first start downloads its image.');
+    if (!run('docker', ['compose', 'up', '-d', '--force-recreate', 'setup', 'board'], { cwd: ROOT, stdio: 'inherit', timeout: 0 }).ok) {
+      say('The setup service did not start. Read the message above. Then try `docker compose up -d setup board`.');
+      return;
     }
-    say('The setup page now runs in this terminal instead.');
+    say(`The board: ${dashboard}\nAdd the widgets there: select "Edit board", then "Add widget". The gear is for the board settings.`);
+    openUrl(dashboard);
+    return;
   }
-  const { startSetupUi } = await import('./setup-ui.mjs');
-  await startSetupUi();
+  say('Docker is not available. Run `npm run board` in a terminal. It starts the board and the setup service.');
+}
+
+/** The token between the board server and the setup service (SETUP_TOKEN in .env). */
+function ensureSetupToken() {
+  if (readDotEnv().SETUP_TOKEN) return;
+  writeDotEnv({ SETUP_TOKEN: randomBytes(24).toString('hex') });
+  say('Generated SETUP_TOKEN. It is saved in .env (git-ignored).');
 }
 
 /** Steps 1 to 3: n8n, the API key and the database. */
@@ -138,15 +140,17 @@ async function main() {
   title('4. Integrations');
   const names = Object.keys(PANELS);
   const enabled = [];
+  const had = previous ? widgetsOf(previous) : [];
   for (const name of names) {
-    const def = previous ? (previous.page?.panels ?? []).includes(name) : true;
+    const def = previous ? had.some((w) => KINDS[w.kind]?.integration === name) : true;
     if (await yes(`Show the integration "${PANELS[name].title}"?`, def)) enabled.push(name);
   }
 
-  const config = previous
-    ? structuredClone(previous)
-    : { n8n: example.n8n, credentials: {}, page: example.page };
-  config.page = { panels: enabled };
+  let config = previous
+    ? migrate(structuredClone(previous))
+    : { n8n: example.n8n, credentials: {}, page: { ...example.page, widgets: [] } };
+  // The widgets of an integration that is off go away. The first widgets of an integration that is on come after its questions.
+  config.page = { ...config.page, widgets: (config.page.widgets ?? []).filter((w) => enabled.includes(KINDS[w.kind]?.integration)) };
   config.credentials ??= {};
   config.credentials.postgres = dbCredential;
 
@@ -163,7 +167,10 @@ async function main() {
     Object.assign(config.credentials, result.credentials);
   }
 
-  // 4. Config and workflow
+  // 4. Config and workflow. The lists of an integration come from its widgets (see scripts/widgets.mjs).
+  for (const name of enabled) config = seedWidgets(config, name);
+  config = prepare(config);
+  ensureSetupToken();
   title('5. Workflow');
   if (previous) copyFileSync(CONFIG_FILE, CONFIG_FILE + '.bak');
   writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2) + '\n');
@@ -199,7 +206,7 @@ async function main() {
   }
   const dashboard = boardUrl(readDotEnv());
   say(`\nYour board: ${dashboard}`);
-  say('To change a setting later, run `npm run setup` (the setup page), or edit config.json and run `npm run deploy`.');
+  say('To change a setting later, use the board (Edit board, and the gear for the board settings), or edit config.json and run `npm run deploy`.');
   if (await yes('Open the board in the browser now?', true)) openUrl(dashboard);
 }
 

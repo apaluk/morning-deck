@@ -64,3 +64,24 @@ export async function startDemoDb() {
   const port = Number(mapped.slice(mapped.lastIndexOf(':') + 1));
   return { port, psql, sql, stop };
 }
+
+/**
+ * The widgets of the demo board: every widget selects everything that the demo data has (so the cards show the demo
+ * rows). packages: more Google Play packages that a test stores.
+ */
+export function demoWidgets(packages = []) {
+  const demo = JSON.parse(readFileSync(join(ROOT, 'test', 'fixtures', 'demo-data.json'), 'utf8'));
+  const appId = demo.crash.apps[0].appId;
+  const crash = (scope) => ({ scope, apps: [{ appId }, { appId: 'ios-app' }], limits: { crashFreeMin: 90, anrMax: 1, days: 7 } });
+  return [
+    { id: 'crash-all', kind: 'crash', settings: crash('all') },
+    { id: 'crash-release', kind: 'crash', settings: crash('release') },
+    { id: 'prs', kind: 'prs', settings: { repos: demo.repos.map((r) => ({ org: r.org, project: r.project, label: r.label })) } },
+    { id: 'pipelines', kind: 'pipelines', settings: { definitions: demo.pipelines.pipelines.map((p) => ({ org: p.org, project: p.project, definitionId: p.id, label: p.label })), limits: { failWarn: 0.1, failBad: 0.25 } } },
+    { id: 'incidents', kind: 'incidents', settings: { queues: [{ serviceDesk: 'SD', queueId: 1 }] } },
+    { id: 'play', kind: 'play', settings: { apps: [...demo.play.apps.map((a) => a.packageName), ...packages].map((packageName) => ({ packageName })), limits: { stalledDays: 3 } } },
+    { id: 'sprint', kind: 'sprint', settings: { boards: [{ jql: demo.sprint.boards[0].jql }] } },
+    { id: 'hc-slos', kind: 'hc-slos', settings: {} },
+    { id: 'hc-queries', kind: 'hc-queries', settings: { queries: demo.honeycomb.queries.map((q) => ({ label: q.label })) } },
+  ];
+}

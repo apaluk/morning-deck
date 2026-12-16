@@ -60,9 +60,9 @@ test('store and load queries keep the latest panel data; the old crash_metrics t
     sql(withData(q['Store Crashlytics'], last));
   }
   sql(withData(q['Store PRs'], { generatedAt: '2026-01-01T00:00:00Z', repos: [] }));
-  sql(withData(q['Store incidents'], { generatedAt: '2026-01-01T00:00:00Z', mine: [] }));
+  sql(withData(q['Store incidents'], { generatedAt: '2026-01-01T00:00:00Z', queues: [] }));
   sql(withData(q['Store PRs'], { generatedAt: '2026-01-02T00:00:00Z', repos: [] }));
-  sql(withData(q['Store pipelines'], { generatedAt: '2026-01-01T00:00:00Z', failWarn: 0.2, failBad: 0.5, truncated: false, errors: ['org/proj: HTTP 401'],
+  sql(withData(q['Store pipelines'], { generatedAt: '2026-01-01T00:00:00Z', truncated: false, errors: ['org/proj: HTTP 401'],
     pipelines: [{ id: 3, label: "Pipe's CI", url: '#', org: 'org', project: 'My Proj' }],
     runs: [
       { id: 1, pipelineId: 3, pipeline: "Pipe's CI", number: '1', result: 'partial', branch: 'main', by: null, startedAt: '2026-01-01T00:00:00Z', finishedAt: '2026-01-01T00:02:30Z', url: '#' },
@@ -91,7 +91,7 @@ test('store and load queries keep the latest panel data; the old crash_metrics t
 
   // The views board_pipeline_runs and board_pipelines: partial is succeeded, a missing start time gives no duration
   assert.equal(sql("select string_agg(result || ':' || partial || ':' || coalesce(duration_s::text, 'none'), ',' order by run_id) from board_pipeline_runs"), 'succeeded:true:150,failed:false:none');
-  assert.equal(sql("select concat_ws('|', pipeline, fail_warn, fail_bad, project_url) from board_pipelines"), "Pipe's CI|0.2|0.5|https://dev.azure.com/org/My%20Proj/_build");
+  assert.equal(sql("select concat_ws('|', pipeline, org, project, project_url) from board_pipelines"), "Pipe's CI|org|My Proj|https://dev.azure.com/org/My%20Proj/_build");
   assert.equal(sql("select panel || ': ' || message from board_errors where panel = 'Pipelines'"), 'Pipelines: org/proj: HTTP 401');
 
   // The view board_crash_totals: one row per scope and range, for the card numbers
@@ -221,7 +221,7 @@ test('Store Play logs rollout changes: baseline on the first run of a package, a
 
 // The view board_play_process: lead time, days since the last production release and the rollout state, one row per
 // app of the latest snapshot. Times relative to now, because the view counts days up to now().
-test('the view board_play_process: lead time, time since the last production release, stalled and halted rollouts', { skip: !available && 'Docker is not available' }, (t) => {
+test('the view board_play_process: lead time, time since the last production release, halted rollouts', { skip: !available && 'Docker is not available' }, (t) => {
   if (!started) return t.skip('postgres did not start');
   const DAY = 86400000;
   // one hour earlier than whole days, so a small clock difference between the host and the container moves no day
@@ -234,7 +234,7 @@ test('the view board_play_process: lead time, time since the last production rel
   const cols = "concat_ws('|', app, coalesce(round(extract(epoch FROM lead_time_last) / 86400, 2)::text, '-'), coalesce(round(extract(epoch FROM lead_time_median5) / 86400, 2)::text, '-'), "
     + "coalesce(last_release_version, '-'), coalesce(last_release_baseline::text, '-'), coalesce(days_since_release::text, '-'), "
     + "coalesce(rollout_version, '-'), coalesce(rollout_pct::text, '-'), coalesce(rollout_status, '-'), coalesce(rollout_days::text, '-'), "
-    + "coalesce(rollout_baseline::text, '-'), coalesce(stalled::text, '-'), stalled_days_limit)";
+    + "coalesce(rollout_baseline::text, '-'))";
   const proc = (pkg) => asRo(`select ${cols} from board_play_process where package_name = '${pkg}'`);
 
   // com.example.proc: 1.0.0 and 1.1.0 were out at the first run (baseline); 1.1.0 reaches production later, but its first
@@ -249,25 +249,22 @@ test('the view board_play_process: lead time, time since the last production rel
   store(at(19), [app(pkg, [track('production', r('1.3.0', 130, 'completed'))])]);
   store(at(10), [app(pkg, [track('internal', r('1.4.0', 140, 'completed'))])]);
   store(at(6), [app(pkg, [track('production', r('1.4.0', 140, 'inProgress', 20), r('1.3.0', 130, 'completed'))])]);
-  // now: 1.4.0 is still at 20% after 6 days (limit 3): stalled. The last stable release (1.3.0) came out 19 days ago.
-  const now = [app(pkg, [track('internal', r('1.4.0', 140, 'completed')), track('production', r('1.4.0', 140, 'inProgress', 20), r('1.3.0', 130, 'completed'))], { stalledDays: 3 })];
+  // now: 1.4.0 is still at 20% after 6 days (the widgets decide with their own limit if it is stalled). The last stable release (1.3.0) came out 19 days ago.
+  const now = [app(pkg, [track('internal', r('1.4.0', 140, 'completed')), track('production', r('1.4.0', 140, 'inProgress', 20), r('1.3.0', 130, 'completed'))])];
   store(at(0), now);
-  assert.equal(proc(pkg), `Proc ${pkg}|4.00|2.00|1.3.0|false|19|1.4.0|20|inProgress|6|false|true|3`,
+  assert.equal(proc(pkg), `Proc ${pkg}|4.00|2.00|1.3.0|false|19|1.4.0|20|inProgress|6|false`,
     'lead time of the last release and the median of 3; 19 days since 1.3.0; 1.4.0 stalled at 20% for 6 days');
   assert.equal(asRo(`select concat_ws('|', console_url, to_char(last_release_at at time zone 'utc', 'YYYY-MM-DD'), to_char(rollout_since at time zone 'utc', 'YYYY-MM-DD')) from board_play_process where package_name = '${pkg}'`),
     `https://example.com/play|${at(19).slice(0, 10)}|${at(6).slice(0, 10)}`);
   // the same run again changes nothing (idempotent)
   store(at(0), now);
-  assert.equal(proc(pkg), `Proc ${pkg}|4.00|2.00|1.3.0|false|19|1.4.0|20|inProgress|6|false|true|3`);
-  // a higher limit: not stalled
-  store(at(0), [{ ...now[0], stalledDays: 10 }]);
-  assert.match(proc(pkg), /\|1\.4\.0\|20\|inProgress\|6\|false\|false\|10$/, 'not stalled below the limit');
+  assert.equal(proc(pkg), `Proc ${pkg}|4.00|2.00|1.3.0|false|19|1.4.0|20|inProgress|6|false`);
   // halted now: red, not stalled; the days count from the halt
   store(at(0), [app(pkg, [track('production', r('1.4.0', 140, 'halted', 20), r('1.3.0', 130, 'completed'))])]);
-  assert.match(proc(pkg), /\|1\.4\.0\|20\|halted\|0\|false\|false\|3$/, 'halted: the days count from the halt, never stalled');
+  assert.match(proc(pkg), /\|1\.4\.0\|20\|halted\|0\|false$/, 'halted: the days count from the halt');
   // completed: no rollout; it is the newest production release now, first seen 6 days ago; the stall limit defaults to 3
   store(at(0), [app(pkg, [track('production', r('1.4.0', 140, 'completed'))])]);
-  assert.equal(proc(pkg), `Proc ${pkg}|4.00|2.00|1.4.0|false|6|-|-|-|-|-|false|3`, 'no rollout in progress');
+  assert.equal(proc(pkg), `Proc ${pkg}|4.00|2.00|1.4.0|false|6|-|-|-|-|-`, 'no rollout in progress');
 
   // several releases: the median of the last 5 only (lead times 1, 2, 3, 4, 5, 6 days; the oldest drops out)
   const many = 'com.example.many';
@@ -289,12 +286,12 @@ test('the view board_play_process: lead time, time since the last production rel
   // the latest snapshot has these apps, plus one with an error (all NULL, never invented numbers)
   store(at(0), [
     app(single, [track('production', r('2.0.0', 200, 'completed'))]),
-    app(base, [track('production', r('3.1.0', 310, 'inProgress', 5), r('3.0.0', 300, 'completed'))], { stalledDays: 14 }),
+    app(base, [track('production', r('3.1.0', 310, 'inProgress', 5), r('3.0.0', 300, 'completed'))]),
     { label: 'Broken', packageName: 'com.example.broken', consoleUrl: null, errors: ['HTTP 403'], tracks: [] },
   ]);
-  assert.equal(proc(single), `Proc ${single}|2.00|-|2.0.0|false|3|-|-|-|-|-|false|3`, 'a single release: no median');
-  assert.equal(proc(base), `Proc ${base}|-|-|3.0.0|true|12|3.1.0|5|inProgress|12|true|false|14`, 'baseline: at least 12 days');
-  assert.equal(proc('com.example.broken'), 'Broken|-|-|-|-|-|-|-|-|-|-|false|3');
+  assert.equal(proc(single), `Proc ${single}|2.00|-|2.0.0|false|3|-|-|-|-|-`, 'a single release: no median');
+  assert.equal(proc(base), `Proc ${base}|-|-|3.0.0|true|12|3.1.0|5|inProgress|12|true`, 'baseline: at least 12 days');
+  assert.equal(proc('com.example.broken'), 'Broken|-|-|-|-|-|-|-|-|-|-');
   assert.equal(asRo("select string_agg(app, ',' order by app) from board_play_process"), `Broken,Proc ${base},Proc ${single}`, 'one row per app of the latest snapshot');
   // the halted release of the releases view knows since when it is halted (for the brief)
   assert.equal(asRo(`select concat_ws('|', status, status_baseline::text, to_char(status_since at time zone 'utc', 'YYYY-MM-DD')) from board_play_releases where package_name = '${base}' and version_code = 310`),

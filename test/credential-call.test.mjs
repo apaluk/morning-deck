@@ -2,7 +2,7 @@
 // And the sprint setup, which uses it to find the field IDs without reading the token.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { callWithCredential } from '../scripts/n8n.mjs';
+import { callWithCredential, authOf } from '../scripts/n8n.mjs';
 import sprintSetup, { buildJql, normalize, credentialData, lookup, fromLink } from '../panels/sprint/setup.mjs';
 import { exampleConfig } from './harness.mjs';
 
@@ -91,9 +91,9 @@ test('sprint setup: an existing credential is read through n8n (no token asked),
   assert.equal(seen[0].url, 'https://example.atlassian.net/rest/api/3/field');
   assert.deepEqual(seen[0].ref, { id: 'c1', name: 'jira' });
   assert.deepEqual([r.config.storyPointsField, r.config.sprintField], ['customfield_20001', 'customfield_20002']);
-  assert.equal(r.config.project, 'ABC');
-  assert.deepEqual(r.config.components, ['Android-App', 'BFF Backend']);
-  assert.equal(r.config.jql, 'project = ABC AND sprint in openSprints() AND component in (Android-App, "BFF Backend") ORDER BY Rank');
+  assert.equal(r.config.boards[0].project, 'ABC');
+  assert.deepEqual(r.config.boards[0].components, ['Android-App', 'BFF Backend']);
+  assert.equal(r.config.boards[0].jql, 'project = ABC AND sprint in openSprints() AND component in (Android-App, "BFF Backend") ORDER BY Rank');
   assert.ok(!s.asked.includes('Your Atlassian email'), 'no token is asked');
 });
 
@@ -101,7 +101,7 @@ test('sprint setup: a lowercase project key is refused; no components means the 
   const s = ctxFor({ answers: ['https://example.atlassian.net', 'abc', 'ABC', '', ''], via: async () => FIELDS });
   const r = await run(s);
   assert.equal(s.asked.filter((q) => q.startsWith('Jira project key')).length, 2);
-  assert.equal(r.config.jql, 'project = ABC AND sprint in openSprints() ORDER BY Rank');
+  assert.equal(r.config.boards[0].jql, 'project = ABC AND sprint in openSprints() ORDER BY Rank');
 });
 
 test('sprint setup: a new credential uses its token directly; two story point fields give a choice', async () => {
@@ -124,11 +124,11 @@ test('sprint setup: when n8n cannot read the fields, the IDs are typed (no place
 test('sprint: the JQL is built from the project and the components; an own JQL wins; the site loses its slash', () => {
   assert.equal(buildJql({ project: 'ABC' }), 'project = ABC AND sprint in openSprints() ORDER BY Rank');
   assert.equal(buildJql({ project: 'ABC', components: ['Android-App', 'BFF Backend'] }), 'project = ABC AND sprint in openSprints() AND component in (Android-App, "BFF Backend") ORDER BY Rank');
-  const built = normalize({ jiraUrl: 'https://x.atlassian.net/', project: 'ABC', components: ['A'], customJql: '  ' });
-  assert.deepEqual(built, { jiraUrl: 'https://x.atlassian.net', project: 'ABC', components: ['A'], jql: 'project = ABC AND sprint in openSprints() AND component in (A) ORDER BY Rank' });
-  assert.equal(normalize({ jiraUrl: 'https://x.atlassian.net', project: 'ABC', customJql: 'project = ABC AND labels = x' }).jql, 'project = ABC AND labels = x');
+  const built = normalize({ jiraUrl: 'https://x.atlassian.net/', boards: [{ project: 'ABC', components: ['A'], customJql: '  ' }] });
+  assert.deepEqual(built, { jiraUrl: 'https://x.atlassian.net', boards: [{ project: 'ABC', components: ['A'], jql: 'project = ABC AND sprint in openSprints() AND component in (A) ORDER BY Rank' }] });
+  assert.equal(normalize({ jiraUrl: 'https://x.atlassian.net', boards: [{ project: 'ABC', customJql: 'project = ABC AND labels = x' }] }).boards[0].jql, 'project = ABC AND labels = x');
   // a changed project changes the built JQL (it is not kept from the earlier save)
-  assert.match(normalize({ ...built, project: 'XYZ' }).jql, /^project = XYZ /);
+  assert.match(normalize({ ...built, boards: [{ ...built.boards[0], project: 'XYZ' }] }).boards[0].jql, /^project = XYZ /);
   assert.deepEqual(credentialData({ email: 'me@example.com', apiToken: 't' }, { jiraUrl: 'https://x.atlassian.net' }), { email: 'me@example.com', apiToken: 't', domain: 'https://x.atlassian.net' });
 });
 
@@ -139,15 +139,22 @@ test('sprint: lookup checks the token, finds the fields and lists the components
     if (url.endsWith('/components')) return [{ name: 'Android-App' }, { name: 'BFF Backend' }];
     throw new Error('HTTP 404');
   };
-  const r = await lookup({ values: { jiraUrl: 'https://x.atlassian.net', project: 'ABC' }, input: { email: 'me@example.com', apiToken: 't' }, http });
+  const r = await lookup({ values: { jiraUrl: 'https://x.atlassian.net', boards: [{ project: 'ABC' }] }, input: { email: 'me@example.com', apiToken: 't' }, http });
   assert.match(r.message, /The token works \(Test User\)\. Components of ABC: Android-App, BFF Backend\./);
   assert.deepEqual(r.values, { sprintField: 'customfield_20002' }, 'two story point fields: no automatic choice');
   assert.deepEqual(r.options.storyPointsField.map((o) => o.value), ['customfield_20001', 'customfield_20009']);
-  assert.deepEqual(r.options.components.map((o) => o.value), ['Android-App', 'BFF Backend']);
+  assert.deepEqual(r.options['boards.components'].map((o) => o.value), ['Android-App', 'BFF Backend']);
   await assert.rejects(lookup({ values: { jiraUrl: 'not a url' }, input: {}, http }), /Jira site URL first/);
   await assert.rejects(lookup({ values: { jiraUrl: 'https://x.atlassian.net' }, input: {}, http }), /email and the API token/);
   await assert.rejects(lookup({ values: { jiraUrl: 'https://x.atlassian.net' }, input: { email: 'a', apiToken: 'b' }, http: async () => { throw new Error('HTTP 401'); } }), /does not accept the email and token \(HTTP 401\)/);
-  assert.deepEqual(fromLink('https://x.atlassian.net/jira/software/c/projects/ABC/boards/12').values, { jiraUrl: 'https://x.atlassian.net', project: 'ABC' });
+  const linked = fromLink('https://x.atlassian.net/jira/software/c/projects/ABC/boards/12');
+  assert.deepEqual([linked.values, linked.row], [{ jiraUrl: 'https://x.atlassian.net' }, { key: 'boards', values: { project: 'ABC' } }]);
   assert.deepEqual(fromLink('https://x.atlassian.net/jira/your-work').values, { jiraUrl: 'https://x.atlassian.net' });
   assert.equal(fromLink('http://x.atlassian.net/projects/ABC'), null);
+});
+
+test('authOf: a generic credential type uses the generic auth mode of the HTTP node', () => {
+  assert.deepEqual(authOf('httpBasicAuth'), { authentication: 'genericCredentialType', genericAuthType: 'httpBasicAuth' });
+  assert.deepEqual(authOf('httpHeaderAuth'), { authentication: 'genericCredentialType', genericAuthType: 'httpHeaderAuth' });
+  assert.deepEqual(authOf('jiraSoftwareCloudApi'), { authentication: 'predefinedCredentialType', nodeCredentialType: 'jiraSoftwareCloudApi' });
 });

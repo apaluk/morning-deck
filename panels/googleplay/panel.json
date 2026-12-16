@@ -58,19 +58,42 @@
             "help": "The address of the app in Play Console, for the link on the widgets. The API does not return it. Empty: no link."
           }
         ]
-      },
-      {
-        "key": "stalledDays",
-        "label": "Days until a rollout is stalled",
-        "type": "number",
-        "default": 3,
-        "help": "Days a production rollout may stay at the same percent before the board calls it stalled, for example 3."
       }
     ],
     "link": {
       "label": "Paste a link to the app in Play Console or in the Play Store",
       "placeholder": "https://play.google.com/console/developers/0000000000000000000/app/0000000000000000000/app-dashboard",
       "help": "A Play Console address fills the console link of a new app row; a Play Store address (…/store/apps/details?id=…) fills its package name."
+    },
+    "widgets": {
+      "play": {
+        "name": "Google Play",
+        "description": "Releases in rollout and the stages of each track",
+        "tool": "Google Play",
+        "badge": {
+          "text": "GP",
+          "color": "#01875f"
+        },
+        "title": "Release Rollout – Google Play",
+        "list": "apps",
+        "identity": [
+          "packageName"
+        ],
+        "noun": "apps",
+        "shared": [],
+        "limits": [
+          {
+            "key": "stalledDays",
+            "label": "Days until a rollout is stalled",
+            "type": "number",
+            "default": 3,
+            "unit": "days",
+            "min": 1,
+            "max": 365,
+            "help": "Days a production rollout may stay at the same percent before the board calls it stalled, for example 3."
+          }
+        ]
+      }
     }
   }
 }

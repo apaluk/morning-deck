@@ -16,7 +16,8 @@ after(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
 // A fake database: remembers the queries. `answer(text)` gives the rows (or throws).
 function fakeSql(answer = () => [{ n: 1 }]) {
   const queries = [];
-  return { queries, unsafe: async (text) => { queries.push(text); return answer(text); } };
+  const this_params = [];
+  return { queries, params: this_params, unsafe: async (text, params = []) => { queries.push(text); this_params.push(params); return answer(text); } };
 }
 
 // Starts the app on a free port. request() sends a request with the given headers (a Host and an Origin of this server by default).
@@ -48,8 +49,8 @@ test('/api/cards: the variables come only from the lists; anything else is HTTP 
   assert.equal(sql.queries.length, 0, 'a wrong request does not reach the database');
   const ok = await request('GET', '/api/cards?range=30d&platform=ios');
   assert.equal(ok.status, 200);
-  const sprint = sql.queries.find((q) => /board_sprint_summary s WHERE/.test(q));
-  assert.match(sprint, /platform = 'ios'/);
+  const sprint = sql.queries.find((q) => /FROM board_sprint_summary s\nWHERE/.test(q));
+  assert.match(sprint, /s\.platform = 'ios'/);
   assert.ok(sql.queries.some((q) => q.includes("interval '30d'")));
   assert.ok(sql.queries.every((q) => !q.includes('${')), 'no variable is left in a query');
   // no range and no platform: the defaults of the dashboard (7 days, all)
@@ -79,14 +80,17 @@ test('/api/cards: the rows of each card, as numbers and text; a broken query bre
 });
 
 test('/api/board: the cards with their templates and scripts, no SQL; the addresses from the environment', async () => {
-  const { request } = await start({ env: { ACTION_URL: 'http://n8n.test/webhook/x', SETUP_URL: 'http://localhost:5999' } });
+  const { request } = await start({ env: { ACTION_URL: 'http://n8n.test/webhook/x' } });
   const b = (await request('GET', '/api/board')).json();
   assert.ok(b.cards.length >= 5);
   for (const c of b.cards) {
     assert.equal(c.sql, undefined, 'the page does not get the SQL');
     assert.match(c.template, /^<div class="mdk /);
   }
-  assert.deepEqual([b.vars.action_url, b.vars.setup_url, b.vars.rangeDefault], ['http://n8n.test/webhook/x', 'http://localhost:5999', '7d']);
+  assert.deepEqual([b.vars.action_url, b.vars.setup_url, b.vars.rangeDefault], ['http://n8n.test/webhook/x', undefined, '7d'], 'there is no setup page: the setup is on the board');
+  assert.ok(b.kinds.some((k) => k.kind === 'pipelines' && k.name), 'the kinds for the Add widget tile');
+  assert.ok(b.cards.every((c) => c.kind === undefined || typeof c.kind === 'string'));
+  assert.equal(JSON.stringify(b).includes('X-Setup-Token'), false);
   assert.deepEqual(b.vars.ranges.map((r) => r[0]), ['24h', '7d', '30d', '90d']);
   const health = await request('GET', '/api/health');
   assert.deepEqual(health.json(), { ok: true });
@@ -94,7 +98,7 @@ test('/api/board: the cards with their templates and scripts, no SQL; the addres
 
 test('files: only the fixed list; no path can leave it; only this computer', async () => {
   const { request } = await start();
-  for (const [path, type] of [['/', /text\/html/], ['/board.js', /javascript/], ['/board.css', /css/], ['/layout-merge.js', /javascript/], ['/ui/ui.css', /css/], ['/ui/ui.js', /javascript/], ['/cards/cards.css', /css/],
+  for (const [path, type] of [['/', /text\/html/], ['/board.js', /javascript/], ['/board.css', /css/], ['/layout-merge.js', /javascript/], ['/ui/ui.css', /css/], ['/ui/ui.js', /javascript/], ['/ui/icons.js', /javascript/], ['/ui/parts.js', /javascript/], ['/setup-panel.js', /javascript/], ['/board-settings.js', /javascript/], ['/cards/cards.css', /css/],
     ['/cards/helpers.js', /javascript/], ['/vendor/handlebars.js', /javascript/], ['/vendor/gridstack-all.js', /javascript/], ['/vendor/gridstack.css', /css/]]) {
     const res = await request('GET', path);
     assert.equal(res.status, 200, path);
@@ -116,7 +120,7 @@ test('the layout: default first; a saved layout is read back; a write needs the 
   const defaults = buildBoard().cards.filter((c) => !c.header);
   assert.deepEqual(Object.keys(first.places), defaults.map((c) => c.key), 'the range chooser is not in the grid');
   assert.deepEqual(first.places.brief, { x: 0, y: 0, w: 6, h: 23 });
-  assert.deepEqual(first.hidden, []);
+  assert.equal(first.hidden, undefined);
 
   const places = { ...first.places, prs: { x: 0, y: 30, w: 24, h: 6 } };
   delete places.sprint;
@@ -136,8 +140,8 @@ test('the layout: default first; a saved layout is read back; a write needs the 
   assert.ok('sprint' in saved.defaults && !('sprint' in saved.places));
   const again = (await request('GET', '/api/layout')).json();
   assert.deepEqual(again.places.prs, { x: 0, y: 30, w: 24, h: 6 });
-  assert.deepEqual(again.hidden, ['sprint'], 'a removed card is listed, and stays away');
-  assert.ok(!('sprint' in again.places));
+  assert.ok('sprint' in again.places, 'a widget has a place: one without a saved place goes to the bottom');
+  assert.ok(again.places.sprint.y >= 30);
 
   // Reset layout: the default places again
   assert.equal((await request('DELETE', '/api/layout')).status, 200);
@@ -146,7 +150,7 @@ test('the layout: default first; a saved layout is read back; a write needs the 
 });
 
 test('the cards follow the panels that are on', async () => {
-  const { request } = await start({ board: buildBoard({ enabled: ['prs'] }) });
+  const { request } = await start({ board: buildBoard({ widgets: [{ id: 'prs', kind: 'prs', settings: {} }] }) });
   const layout = (await request('GET', '/api/layout')).json();
   assert.deepEqual(Object.keys(layout.places), ['brief', 'prs']);
   assert.deepEqual((await request('GET', '/api/cards')).json().cards.map((c) => c.key), ['brief', 'prs'], 'no range chooser: Crashlytics and Pipelines are off');
@@ -161,4 +165,116 @@ test('an address of the old Grafana dashboard goes to the board, with its range 
   assert.equal((await go('/d/morning-deck')).location, '/');
   assert.equal((await go('/d-solo/morning-deck/x?var-range=7d')).location, '/?var-range=7d');
   assert.equal((await go('/dx/morning-deck')).status, 404, 'only /d/ and /d-solo/');
+});
+
+test('the query of a widget gets its settings as $1; the brief gets the list of the widgets; the range chooser has no parameter', async () => {
+  const widgets = [
+    { id: 'wa', kind: 'pipelines', settings: { definitions: [{ org: 'o', project: 'p', definitionId: 1 }], limits: { failWarn: 0.5 } } },
+    { id: 'wb', kind: 'pipelines', settings: { definitions: [{ org: 'o', project: 'p', definitionId: 2 }] } },
+  ];
+  const sql = fakeSql();
+  const { request } = await start({ sql, board: buildBoard({ widgets }) });
+  assert.equal((await request('GET', '/api/cards')).status, 200);
+  const sent = new Map(sql.queries.map((q, i) => [q, sql.params[i]]));
+  const by = (re) => [...sent].find(([q]) => re.test(q));
+  const [, brief] = by(/WITH w AS/);
+  assert.deepEqual(brief, [[{ id: 'wa', kind: 'pipelines', settings: widgets[0].settings }, { id: 'wb', kind: 'pipelines', settings: widgets[1].settings }]]);
+  const cards = (await request('GET', '/api/cards?only=wa,wb')).json().cards;
+  assert.deepEqual(cards.map((c) => c.key), ['wa', 'wb']);
+  const own = sql.params.slice(-2);
+  assert.deepEqual(own, [[widgets[0].settings], [widgets[1].settings]], 'each widget: its own settings');
+  const [, range] = by(/SELECT '7d' AS range/);
+  assert.deepEqual(range, [], 'no $1: no parameter');
+  assert.equal((await request('GET', '/api/cards?only=nope')).status, 400, 'an unknown widget');
+});
+
+test('POST /api/preview: the card of a widget with settings that are not saved; read only; needs the Origin and JSON', async () => {
+  const sql = fakeSql(() => [{ pipeline: 'A' }]);
+  const { request } = await start({ sql });
+  const body = { kind: 'pipelines', title: 'My <pipes>', settings: { definitions: [{ org: 'o', project: 'p', definitionId: 3 }] } };
+  const res = await request('POST', '/api/preview?range=30d', { body });
+  assert.equal(res.status, 200);
+  const out = res.json();
+  assert.deepEqual(out.rows, [{ pipeline: 'A' }]);
+  assert.equal(out.card.sql, undefined, 'the page does not get the SQL');
+  assert.equal(out.card.kind, 'pipelines');
+  assert.ok(out.card.template.includes('My &lt;pipes&gt;'), 'the title is escaped');
+  assert.ok(sql.queries.at(-1).includes("interval '30d'") && !sql.queries.at(-1).includes('${'));
+  assert.deepEqual(sql.params.at(-1), [body.settings]);
+  // a wrong kind, a wrong range, another origin, no JSON
+  assert.equal((await request('POST', '/api/preview', { body: { kind: 'nope', settings: {} } })).status, 400);
+  assert.equal((await request('POST', '/api/preview', { body: { kind: 'prs', settings: {} }, origin: false, headers: { Origin: 'http://evil.example' } })).status, 403);
+  assert.equal((await request('POST', '/api/preview', { body: { kind: 'prs', settings: {} }, origin: false })).status, 403);
+  assert.equal((await request('POST', '/api/preview?range=1;drop', { body })).status, 400);
+  assert.equal((await request('POST', '/api/preview', { body: 'kind=prs', headers: { 'Content-Type': 'text/plain' } })).status, 415);
+  // a query error is the answer of the preview, not an HTTP error
+  const broken = await start({ sql: fakeSql(() => { throw new Error('relation does not exist'); }) });
+  const err = (await broken.request('POST', '/api/preview', { body: { kind: 'prs', settings: {} } })).json();
+  assert.match(err.error, /does not exist/);
+  assert.ok(err.card);
+});
+
+test('/api/setup/*: goes to the setup service with the token; the same checks as a write; the token is never in an answer', async () => {
+  const calls = [];
+  const setupRequest = async (call) => { calls.push(call); return { status: call.path === 'bad' ? 400 : 200, body: { widgets: [], echo: call.path } }; };
+  let reloads = 0;
+  const app = createBoardApp({ sql: fakeSql(), getBoard: () => buildBoard(), dataDir: tmp(), env: { SETUP_TOKEN: 'secret-token-1' }, setupRequest, onSetupWrite: () => { reloads += 1; } });
+  const server = http.createServer(app.handler());
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  after(() => { server.close(); server.closeAllConnections?.(); });
+  const { port } = server.address();
+  const send = (method, path, { origin = `http://127.0.0.1:${port}`, type = 'application/json', body } = {}) => new Promise((resolve, reject) => {
+    const headers = { ...(origin ? { Origin: origin } : {}), ...(body !== undefined ? { 'Content-Type': type } : {}) };
+    const req = http.request({ host: '127.0.0.1', port, method, path, headers }, (res) => {
+      let text = '';
+      res.on('data', (c) => { text += c; });
+      res.on('end', () => resolve({ status: res.statusCode, text }));
+    });
+    req.on('error', reject);
+    req.end(body);
+  });
+  // a read goes through; a write needs the Origin of the page and JSON
+  assert.equal((await send('GET', '/api/setup/widgets?x=1')).status, 200);
+  assert.deepEqual([calls[0].method, calls[0].path, calls[0].search, calls[0].body], ['GET', 'widgets', '?x=1', undefined]);
+  assert.equal((await send('POST', '/api/setup/widgets', { body: '{"kind":"prs"}' })).status, 200);
+  assert.deepEqual(calls[1].body, { kind: 'prs' });
+  assert.equal((await send('PUT', '/api/setup/widgets/w1', { body: '{}' })).status, 200);
+  assert.equal((await send('DELETE', '/api/setup/widgets/w1')).status, 200);
+  // a write that the setup service accepted makes the board read config.json again, so the next /api/board has the new widget
+  assert.equal(reloads, 3, 'POST, PUT and DELETE; a GET does not');
+  await send('POST', '/api/setup/bad', { body: '{}' });
+  assert.equal(reloads, 3, 'a refused write changes nothing');
+  const count = calls.length;
+  assert.equal((await send('POST', '/api/setup/widgets', { origin: 'http://evil.example', body: '{}' })).status, 403);
+  assert.equal((await send('POST', '/api/setup/widgets', { origin: null, body: '{}' })).status, 403);
+  assert.equal((await send('DELETE', '/api/setup/widgets/w1', { origin: 'http://evil.example' })).status, 403);
+  assert.equal((await send('POST', '/api/setup/widgets', { type: 'text/plain', body: 'a=1' })).status, 415);
+  assert.equal(calls.length, count, 'a refused request does not reach the setup service');
+  // the token is added by the proxy call, not by the browser: no answer has it, and the board page has it nowhere
+  assert.ok(!(await send('GET', '/api/setup/widgets')).text.includes('secret-token-1'));
+  assert.ok(!(await send('GET', '/api/board')).text.includes('secret-token-1'));
+});
+
+test('the proxy to the setup service: the token header, the host, the path; an unreachable service is HTTP 502', async () => {
+  const { proxySetup } = await import('../scripts/board-server.mjs');
+  const seen = [];
+  const fake = http.createServer((req, res) => {
+    let text = '';
+    req.on('data', (c) => { text += c; });
+    req.on('end', () => {
+      seen.push({ method: req.method, url: req.url, token: req.headers['x-setup-token'], host: req.headers.host, text });
+      res.writeHead(201, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true }));
+    });
+  });
+  await new Promise((r) => fake.listen(0, '127.0.0.1', r));
+  after(() => { fake.close(); fake.closeAllConnections?.(); });
+  const port = fake.address().port;
+  const env = { SETUP_INTERNAL_URL: `http://127.0.0.1:${port}`, SETUP_TOKEN: 't-1' };
+  const answer = await proxySetup({ method: 'POST', path: 'widgets', search: '?a=b', body: { kind: 'prs' }, env });
+  assert.deepEqual([answer.status, answer.body], [201, { ok: true }]);
+  assert.deepEqual(seen[0], { method: 'POST', url: '/api/widgets?a=b', token: 't-1', host: `localhost:${port}`, text: '{"kind":"prs"}' });
+  const down = await proxySetup({ method: 'GET', path: 'kinds', env: { SETUP_INTERNAL_URL: 'http://127.0.0.1:1', SETUP_TOKEN: 't' } });
+  assert.equal(down.status, 502);
+  assert.match(down.body.error, /does not answer/);
 });
