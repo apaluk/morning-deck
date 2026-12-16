@@ -74,9 +74,20 @@ Postgres keeps the latest snapshot of each integration as `jsonb`.
 **Integrations are independent.** Each integration ends with its own Store node. The HTTP and Postgres nodes continue
 on errors. A wrong credential then breaks only that integration. The notification panel shows it as "No fresh data".
 
+**One folder for each integration.** An integration has all its parts in `panels/<name>/`: the n8n nodes
+(`workflow.json` and the Code node sources), the Store node SQL (`store.sql`), its views (`view.sql`), its widget kinds
+(`card.mjs` and the templates and scripts), its notifications (`brief.mjs`) and its setup (`panel.json`, `setup.mjs`).
+The build, the server and `db-init` collect the parts of all folders. Delete the folder, and the integration is gone
+from the workflow, the database views, the board and the notifications. The frame stays shared: the notification panel
+(the health lines, the sort, the limit of 8), the range chooser, `board/cards/cards.css` and `helpers.js`, the layout,
+`db/schema.sql` and Board UI. `test/integrations.test.mjs` checks the contract: the views read only the snapshot of their
+integration, a widget reads only the views of its integration, and the notifications run as `board_ro`.
+
 **The board reads through views.** The role `board_ro` can read only the `board_*` views. The views turn the
 snapshots into columns. When a snapshot changes its shape, change the view, not the widget. `db-init` runs at each
-start, so the schema and the views are always current.
+start (`db/schema.sql`, `db/board.sql`, the `view.sql` of each integration, then `db/board-end.sql`), so the schema and
+the views are always current. `board_errors` and `board_updates` are made of the views `board_errors_<name>` and
+`board_updates_<name>` of each integration.
 
 **Only `$1` in SQL.** The Store nodes send the snapshot as one parameter. The SQL text never contains data, so
 data cannot change the query. The board does the same: it replaces `${range}` and `${platform}` only with values

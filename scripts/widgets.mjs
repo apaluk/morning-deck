@@ -15,7 +15,9 @@ import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { ROOT } from './n8n.mjs';
 import { fieldProblems } from './fields.mjs';
-import { withJql } from '../panels/sprint/setup.mjs';
+// The JQL of a Sprint board (panels/sprint/setup.mjs). Without the folder of the sprint integration, there is no sprint
+// widget, and the build skips widgets of a kind that it does not know.
+const sprintSetup = existsSync(join(ROOT, 'panels', 'sprint', 'setup.mjs')) ? await import('../panels/sprint/setup.mjs') : null;
 
 // ---- The kinds, from panels/<name>/panel.json -----------------------------------------------------------------------
 const panelFiles = readdirSync(join(ROOT, 'panels'), { withFileTypes: true })
@@ -160,7 +162,7 @@ export function seedWidgets(config, name) {
   const out = clone(config);
   const widgets = (out.page.widgets ??= []);
   const had = new Set(widgets.map((w) => w.kind));
-  for (const entry of LEGACY.filter((e) => KINDS[e.kind].integration === name)) {
+  for (const entry of LEGACY.filter((e) => KINDS[e.kind]?.integration === name)) {
     if (had.has(entry.kind)) continue;
     widgets.push(widgetFor({ ...entry, id: widgets.some((w) => w.id === entry.id) ? newWidgetId() : entry.id }, out[name] ?? {}, {}));
   }
@@ -177,7 +179,7 @@ export function unionConfig(config) {
   const out = clone(config);
   const widgets = out.page?.widgets ?? [];
   // a Sprint board is selected by its JQL: the own JQL, or the one built from the project and the components
-  for (const w of widgets) if (w.kind === 'sprint' && Array.isArray(w.settings?.boards)) w.settings.boards = w.settings.boards.map(withJql);
+  for (const w of widgets) if (w.kind === 'sprint' && sprintSetup && Array.isArray(w.settings?.boards)) w.settings.boards = w.settings.boards.map(sprintSetup.withJql);
   const panels = [];
   for (const name of Object.keys(INTEGRATIONS)) {
     const mine = widgets.filter((w) => KINDS[w.kind]?.integration === name);
