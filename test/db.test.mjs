@@ -7,6 +7,7 @@ import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildWorkflow } from '../scripts/build.mjs';
+import { boardSql } from '../scripts/db-views.mjs';
 import { ROOT, exampleConfig } from './harness.mjs';
 
 const docker = (args, input) => spawnSync('docker', args, { encoding: 'utf8', input, timeout: 120000 });
@@ -80,7 +81,7 @@ test('store and load queries keep the latest panel data; the old crash_metrics t
   assert.equal(JSON.parse(sql("select data from panel_state where panel = 'crash'")).generatedAt, last.generatedAt);
 
   // The view board_crash_history (db/board.sql, after db/schema.sql): one row per point
-  sql(readFileSync(join(ROOT, 'db', 'schema.sql'), 'utf8') + '\n' + readFileSync(join(ROOT, 'db', 'board.sql'), 'utf8'), ['-v', 'board_password=ro-test']);
+  sql(readFileSync(join(ROOT, 'db', 'schema.sql'), 'utf8') + '\n' + boardSql(), ['-v', 'board_password=ro-test']);
   assert.equal(sql("select scope || ':' || granularity || ':' || young || ':' || count(*) from board_crash_history where app = $$App's a1$$ group by scope, granularity, young order by scope, granularity"),
     'all:day:false:3\nall:hour:false:2\nrelease:day:true:1\nrelease:hour:true:1');
   assert.equal(sql("select count(*) from board_crash_history where app = $$App's a2$$"), '0', 'an app without history has no rows');

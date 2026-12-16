@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { buildWorkflow } from '../scripts/build.mjs';
+import { boardSql } from '../scripts/db-views.mjs';
 import { ACTION_URL, briefIcons, buildBoard, widgetCard } from '../scripts/cards.mjs';
 import { ROOT, exampleConfig } from './harness.mjs';
 import { demoWidgets } from './board-db.mjs';
@@ -341,11 +342,11 @@ test('no card HTML has <svg>: the SVG comes from a script after the render', () 
   const play = buildBoard().cards.find((p) => p.key === 'play');
   assert.match(play.template, /<span class="pl-logo" aria-hidden="true"><\/span>/);
   assert.match(play.emptyTemplate, /<span class="pl-logo" aria-hidden="true"><\/span>/);
-  assert.ok(play.script.includes(readFileSync(join(ROOT, 'board', 'cards', 'play-logo.js'), 'utf8')));
+  assert.ok(play.script.includes(readFileSync(join(ROOT, 'panels', 'googleplay', 'play-logo.js'), 'utf8')));
   // run the logo script: 4 coloured paths, once only
   const node = (tag) => ({ tag, attrs: {}, kids: [], setAttribute(k, v) { this.attrs[k] = v; }, appendChild(c) { this.kids.push(c); } });
   const span = { firstChild: null, kids: [], appendChild(c) { this.kids.push(c); this.firstChild = c; } };
-  const run = () => new Function('context', 'document', readFileSync(join(ROOT, 'board', 'cards', 'play-logo.js'), 'utf8'))(
+  const run = () => new Function('context', 'document', readFileSync(join(ROOT, 'panels', 'googleplay', 'play-logo.js'), 'utf8'))(
     { element: { querySelectorAll: () => [span] } }, { createElementNS: (ns, tag) => node(tag) });
   run(); run();
   assert.equal(span.kids.length, 1);
@@ -413,8 +414,8 @@ test('the Google Play card: the query, the track order, the empty card and the t
   assert.match(q, /SELECT app, track, version_name, version_codes, version_code, status, rollout_pct, console_url, seen_ms, baseline, message\b/);
   assert.match(q, /round\(extract\(epoch FROM first_seen\) \* 1000\) AS seen_ms, baseline/);
   assert.match(q, /FROM board_play_releases/);
-  // the errors of the Play panel are rows of the card too, so a failing app does not vanish
-  assert.match(q, /FROM board_errors WHERE panel = 'Google Play'/);
+  // the errors of the Play integration (its view board_errors_googleplay) are rows of the card too, so a failing app does not vanish
+  assert.match(q, /FROM board_errors_googleplay\) r/);
   assert.match(c.template, /\{\{#each errors\}\}[^]*class="ui-error"[^]*\{\{this\}\}[^]*\{\{\/each\}\}/);
   assert.match(UI_STYLES, /\.ui-error/);
   assert.match(q, /ORDER BY app, CASE track WHEN 'internal' THEN 0 WHEN 'alpha' THEN 1 WHEN 'closed' THEN 1 WHEN 'beta' THEN 2 WHEN 'open' THEN 2 WHEN 'production' THEN 3 ELSE 4 END/);
@@ -646,7 +647,7 @@ test('every dashboard query runs as board_ro, and board_ro cannot write', { skip
   assert.equal(ready, 2, 'postgres did not start');
 
   // Like the db-init service: schema, then views and role. Twice, because it runs at each start.
-  const init = readFileSync(join(ROOT, 'db', 'schema.sql'), 'utf8') + '\n' + readFileSync(join(ROOT, 'db', 'board.sql'), 'utf8');
+  const init = readFileSync(join(ROOT, 'db', 'schema.sql'), 'utf8') + '\n' + boardSql();
   sql(init, 'morning_deck', ['-v', 'board_password=ro-test']);
   sql(init, 'morning_deck', ['-v', 'board_password=ro-test']);
 
@@ -1147,7 +1148,7 @@ test('db/board.sql removes the old Grafana names (the views grafana_*, the funct
   old(readFileSync(join(ROOT, 'db', 'schema.sql'), 'utf8')
     + "CREATE ROLE grafana_ro LOGIN PASSWORD 'old'; CREATE FUNCTION grafana_array(j jsonb) RETURNS jsonb LANGUAGE sql AS 'SELECT j';"
     + 'CREATE VIEW grafana_prs AS SELECT 1 AS a; CREATE VIEW grafana_updates AS SELECT 1 AS a; GRANT SELECT ON grafana_prs TO grafana_ro; GRANT CONNECT ON DATABASE morning_deck TO grafana_ro;');
-  const init = readFileSync(join(ROOT, 'db', 'schema.sql'), 'utf8') + '\n' + readFileSync(join(ROOT, 'db', 'board.sql'), 'utf8');
+  const init = readFileSync(join(ROOT, 'db', 'schema.sql'), 'utf8') + '\n' + boardSql();
   old(init, 'morning_deck', ['-v', 'board_password=ro-test']);
   old(init, 'morning_deck', ['-v', 'board_password=ro-test']);
   assert.equal(old("select count(*) from pg_roles where rolname = 'grafana_ro'"), '0', 'the old role is gone');

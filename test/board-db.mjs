@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { buildWorkflow } from '../scripts/build.mjs';
+import { boardSql } from '../scripts/db-views.mjs';
 import { ROOT, exampleConfig } from './harness.mjs';
 
 const HOUR = 3600000;
@@ -41,7 +42,7 @@ export async function startDemoDb() {
     if (ready < 2) await new Promise((r) => setTimeout(r, 1000));
   }
   if (ready < 2) { stop(); return { why: 'postgres did not start' }; }
-  const init = readFileSync(join(ROOT, 'db', 'schema.sql'), 'utf8') + '\n' + readFileSync(join(ROOT, 'db', 'board.sql'), 'utf8');
+  const init = readFileSync(join(ROOT, 'db', 'schema.sql'), 'utf8') + '\n' + boardSql();
   sql(init, 'morning_deck', ['-v', `board_password=${RO_PASSWORD}`]);
 
   const demo = JSON.parse(readFileSync(join(ROOT, 'test', 'fixtures', 'demo-data.json'), 'utf8'));

@@ -3,8 +3,9 @@
 //
 //   npm run board      (in Docker: the service `board` of docker-compose.yml, http://localhost:3000)
 //
-// - It runs the SQL of each card as the read-only database role board_ro (the views of db/board.sql) and sends the
-//   rows to the page. The page renders the cards (board/board.js): the templates, helpers and scripts of board/cards.
+// - It runs the SQL of each card as the read-only database role board_ro (the board_* views of panels/<name>/view.sql) and
+//   sends the rows to the page. The page renders the cards (board/board.js): the templates and scripts of the widgets
+//   (panels/<name>/), and the helpers of board/cards.
 // - It builds one card for each widget of config.json (page.widgets). A widget query gets the settings of the widget as $1.
 // - It keeps the layout that the user made (drag, resize) in a file (BOARD_DATA/layout.json, a Docker volume).
 // - POST /api/preview runs the query of a widget with settings that are not saved yet (the live preview of the setup panel).
@@ -101,7 +102,7 @@ export function createBoardApp({ sql, getBoard = () => buildBoard(), dataDir, ro
     return {
       cards: cards.map(({ sql: _sql, ...c }) => c),
       vars: {
-        ranges: RANGES, rangeDefault: VARS.range.default, platforms: PLATFORMS, platformDefault: VARS.platform.default,
+        ranges: RANGES, rangeDefault: VARS.range.default, platforms: PLATFORMS, platformDefault: VARS.platform?.default,
         action_url: env.ACTION_URL || ACTION_URL,
       },
       kinds: Object.values(KINDS).map((k) => ({ kind: k.kind, integration: k.integration, name: k.name, description: k.description, tool: k.tool, badge: k.badge, size: BASE[k.kind] })),
