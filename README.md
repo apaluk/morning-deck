@@ -90,13 +90,16 @@ To change a rule (for example, what counts as "ready to merge"), edit the source
 
 ```
 config.example.json    settings: repos, apps, queue, pipelines, thresholds, credential names
-workflow/              template.json (n8n nodes, with %%config%% and @file: placeholders), collect.js and load.sql
-                       (the answer of the refresh webhook)
-panels/<name>/         one folder per integration: panel.json (nodes and setup fields), setup.mjs, Code node sources, store.sql
-db/                    schema.sql (tables), board.sql (read-only role and views)
+workflow/              template.json (the shared n8n nodes: triggers, morning message; with %%config%% and @file: placeholders),
+                       collect.js and load.sql (the answer of the refresh webhook)
+panels/<name>/         one folder per integration, with all its layers: panel.json (setup fields), setup.mjs, workflow.json (n8n
+                       nodes) and the Code node sources, store.sql (saves the snapshot), view.sql (its board_* views), card.mjs
+                       and the templates and scripts (its widgets), brief.mjs (its notifications). Delete the folder to remove it.
+db/                    schema.sql (tables), board.sql and board-end.sql (read-only role, the frame of the views)
 board/                 the board: index.html, board.js, setup-panel.js, board-settings.js, board.css, layout-merge.js, the Dockerfile, ui/ (Board UI:
-                       the shared styles and helpers) and cards/ (templates, styles and scripts of the widgets)
-scripts/               setup service (an API) and wizard, widgets model, build, deploy, board (board-server.mjs: the server; board.mjs and cards.mjs: the widgets)
+                       the shared styles and helpers) and cards/ (the notification panel, the range chooser, and the styles and helpers of all widgets)
+scripts/               setup service (an API) and wizard, widgets model, build, deploy, board (board-server.mjs: the server; board.mjs and cards.mjs: the
+                       frame of the widgets and the notification panel; card-kit.mjs: SQL helpers for the integrations; db-views.mjs: the view files)
 test/                  node:test tests and fixtures (made-up data only)
 ```
 
