@@ -120,9 +120,12 @@
 .mdk .pl-app { font-size: var(--fs-s); font-weight: 600; color: var(--muted); max-width: 100%; }
 .mdk .pl-main .pl-app { flex-basis: 100%; font-size: var(--fs-xs); }
 .mdk .pl-body { display: grid; grid-template-columns: minmax(150px, 34%) minmax(0, 1fr); align-items: center; }
-.mdk .pl-main { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 0 16px 0 4px; min-width: 0; border-right: 1px solid var(--line); }
-.mdk .pl-ver { max-width: 100%; }
-.mdk .pl-pill { display: inline-block; max-width: 100%; padding: 3px 10px; border-radius: 4px; font-size: var(--fs-m); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+.mdk .pl-main { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 0 16px 0 4px; min-width: 0; }
+/* The version and the pill keep their normal size and shrink only when the widget is too narrow or too short for
+   them (cqw, cqh: the row is a container, see Release Rollout below). */
+.mdk .pl-ver { max-width: 100%; font-size: clamp(16px, min(7.5cqw, 14cqh), var(--fs-num-l)); }
+.mdk .pl-pill { display: inline-block; max-width: 100%; padding: clamp(1px, calc(2.5cqh - 2px), 3px) clamp(7px, 2.5cqw, 10px); border-radius: 4px;
+  font-size: clamp(11px, min(4.5cqw, 6.5cqh), var(--fs-m)); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   background: var(--none-bg); color: var(--none-ink); }
 .mdk .pl-pill.good { background: var(--good); color: var(--on-tone); } .mdk .pl-pill.warn { background: var(--warn); color: var(--on-tone); }
 .mdk .pl-pill.bad { background: var(--bad); color: var(--on-tone); }
@@ -225,10 +228,61 @@
   .mdk .cc-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
   .mdk .spr-chips { flex: 1 1 100%; min-width: 0; flex-wrap: wrap; } .mdk .spr-stages { grid-template-columns: repeat(5, minmax(0, 1fr)); } .mdk .spr-st { padding: 2px 6px; }
   .mdk .spr-st .lbl { white-space: normal; line-height: 1.2; min-height: 2.4em; }
-  .mdk .pl-body { grid-template-columns: minmax(0, 1fr); row-gap: 12px; }
-  .mdk .pl-main { border-right: 0; padding: 0 0 10px; border-bottom: 1px solid var(--line); }
+}
+/* Release Rollout follows the size of its widget: larger in a big slot, compact in a small one. Only on the desktop does
+   the widget have the fixed height of its grid slot, so only there is its row a size container (a size container with
+   height auto collapses). On a phone and a tablet only the width counts (the rules above). */
+@media (min-width: 1100px) {
+  #grid .card-row:has(> .mdk.play) { container-type: size; }
+}
+/* A portrait widget: the release above the stepper, centred. On the desktop the shape decides (orientation of the size
+   container); on a phone and a tablet the width (there the widget grows with its content). A landscape widget keeps the
+   release on the left and the stepper on the right, however narrow. */
+@container (orientation: portrait) {
+  .mdk .pl-body { grid-template-columns: minmax(0, 1fr); row-gap: 14px; }
+  .mdk .pl-main { align-items: center; text-align: center; padding: 0; } .mdk .pl-band.many .pl-main { justify-content: center; }
+  .mdk .pl-ver { font-size: clamp(16px, 10cqw, var(--fs-num-l)); }
   .mdk .pl-steps { padding: 0; }
 }
+@media (max-width: 1099.98px) {
+  @container (max-width: 440px) {
+    .mdk .pl-body { grid-template-columns: minmax(0, 1fr); row-gap: 14px; }
+    .mdk .pl-main { align-items: center; text-align: center; padding: 0; } .mdk .pl-band.many .pl-main { justify-content: center; }
+    .mdk .pl-ver { font-size: clamp(16px, 10cqw, var(--fs-num-l)); }
+    .mdk .pl-steps { padding: 0; }
+  }
+}
+@container (min-width: 600px) and (min-height: 260px) and (orientation: landscape) {
+  .mdk.play { gap: 12px; }
+  .mdk .pl-band:not(.many) .pl-main { gap: 10px; padding-right: 24px; }
+  .mdk .pl-band:not(.many) .pl-ver { font-size: clamp(var(--fs-num-l), min(5cqw, 11cqh), 40px); }
+  .mdk .pl-band:not(.many) .pl-pill { font-size: var(--fs-l); padding: 4px 14px; }
+  .mdk .pl-band:not(.many) .pl-cap { font-size: var(--fs-m); }
+  .mdk .pl-band:not(.many) .pl-step i { width: 20px; height: 20px; margin-bottom: 10px; }
+  .mdk .pl-band:not(.many) .pl-step + .pl-step::before { top: 7px; height: 6px; }
+  .mdk .pl-band:not(.many) .pl-step b, .mdk .pl-band:not(.many) .pl-step span { font-size: var(--fs-l); }
+  .mdk .pl-band:not(.many) .pl-steps { max-width: 720px; }
+}
+@container (max-height: 170px) {
+  .mdk.play { gap: 4px; } .mdk .pl-bands { padding-top: 4px; }
+  .mdk .pl-main { gap: 3px; } .mdk .pl-cap { font-size: var(--fs-xs); }
+  .mdk .pl-step i { width: 12px; height: 12px; margin-bottom: 4px; } .mdk .pl-step + .pl-step::before { top: 4px; height: 3px; }
+  .mdk .pl-step b, .mdk .pl-step span { font-size: var(--fs-s); }
+}
+/* narrow and landscape: a narrower release column */
+@container (max-width: 440px) and (orientation: landscape) {
+  .mdk .pl-body { grid-template-columns: minmax(80px, 34%) minmax(0, 1fr); row-gap: 0; }
+  .mdk .pl-main { padding: 0 8px 0 2px; }
+  .mdk .pl-steps { padding: 0 0 0 6px; }
+}
+/* very short or very narrow: the stepper shows only the dots and the rollout (the track is in the tooltip) */
+@container (max-height: 100px) {
+  .mdk .pl-main { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+  .mdk .pl-cap { display: none; }
+  .mdk .pl-step b { display: none; }
+}
+@container (max-width: 340px) and (orientation: landscape) { .mdk .pl-step b { display: none; } }
+@container (max-width: 280px) and (orientation: portrait) { .mdk .pl-step b { display: none; } }
 /* the detail views (tables) on a narrow screen: the shared rules are in ui.css; here the columns that differ */
 @container (max-width: 760px) {
   .mdk .prun .fail { grid-column: 1 / -1; }

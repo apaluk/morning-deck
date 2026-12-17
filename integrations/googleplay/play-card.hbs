@@ -13,13 +13,13 @@
 <div class="pl-body">
 <div class="pl-main">
 {{#if many}}<div class="pl-app one">{{#extLink url}}{{app}}{{/extLink}}</div>{{/if}}
-<div class="pl-ver ui-num-l one" title="{{codes}}">{{version}}</div>
+<div class="pl-ver ui-num-l one" title="{{about}}">{{version}}</div>
 <span class="pl-pill {{tone}}">{{pill}}</span>
 <div class="pl-cap one">{{caption}}</div>
 </div>
 <div class="pl-steps">
 {{#each steps}}
-<div class="pl-step {{tone}}"><i></i><b>{{name}}</b><span>{{share}}</span></div>
+<div class="pl-step {{tone}}" title="{{name}}: {{share}}"><i></i><b>{{name}}</b><span>{{share}}</span></div>
 {{/each}}
 </div>
 </div>

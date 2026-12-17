@@ -293,6 +293,8 @@ const caption = (r) => {
   if (r.baseline) return 'Tracked since ' + day(r.seen);
   return 'Released ' + since(r.seen);
 };
+// the version a person reads: '2.0.0' from the release name '2000 (2.0.0-a1b2c3d4)'; the name when it has no x.y version
+const shortVersion = (name) => (text(name).match(/\d+\.\d+(?:\.\d+)*/) || [text(name)])[0];
 const codeOf = (r) => (r && Number.isFinite(r.code) ? r.code : -Infinity);
 const newest = (list) => list.reduce((best, r) => (!best || codeOf(r) > codeOf(best) ? r : best), null);
 // the releases of an app: [stable, the release of the rollout card, the release of the tile]
@@ -318,9 +320,11 @@ const playModel = (rows) => {
     const codes = text(r.version_codes);
     const code = num(r.version_code);
     app.releases.push({
-      track: text(r.track), status: text(r.status), version: text(r.version_name) || codes || '–', codes,
+      track: text(r.track), status: text(r.status), name: text(r.version_name) || codes || '–', codes,
       code: Number.isFinite(code) ? code : num(codes.split(',')[0]), pct: num(r.rollout_pct), seen: num(r.seen_ms), baseline: yes(r.baseline),
     });
+    const rel = app.releases[app.releases.length - 1];
+    rel.version = shortVersion(rel.name);
   }
   return apps.map((a) => {
     const steps = STEPS.map(([stepName], i) => {
@@ -329,7 +333,7 @@ const playModel = (rows) => {
     });
     const [, latest, tile] = pick(a.releases);
     const out = { app: a.app, url: a.url, errors: a.errors, many: apps.length > 1, hasRelease: !!latest, steps };
-    if (!latest) return { ...out, version: '', codes: '', tone: 'none', pill: '', caption: '', tile: { text: '', codes: '', tone: 'none', caption: '' } };
+    if (!latest) return { ...out, version: '', codes: '', about: '', tone: 'none', pill: '', caption: '', tile: { text: '', codes: '', tone: 'none', caption: '' } };
     // a release that is not on production says where it is: 'Internal · ', 'Closed (alpha) · '
     const stepName = STEPS[stepOf(latest.track)][0];
     const where = latest.track === 'production' ? ''
@@ -337,6 +341,8 @@ const playModel = (rows) => {
     const codes = (r) => (r.codes ? 'Version code ' + r.codes : '');
     return {
       ...out, version: latest.version, codes: codes(latest), tone: PLAY_TONE[latest.status] || 'none',
+      // the tooltip of the version: the whole release name and the version codes
+      about: [latest.name !== latest.version ? latest.name : '', codes(latest)].filter(Boolean).join(' · '),
       pill: pill(latest), caption: where + caption(latest),
       // the tile: '2.8.1 (100%)' and '2h ago' (or 'Tracked since 8 Dec')
       tile: { text: tile.version + ' (' + share(tile) + ')', codes: codes(tile), tone: PLAY_TONE[tile.status] || 'none', caption: caption(tile).replace(/^Released /, '') },

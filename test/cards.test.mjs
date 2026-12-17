@@ -376,8 +376,8 @@ test('the Google Play card: the query, the track order, the empty card and the t
   assert.match(c.template, /\{\{#with \(playHead data\)\}\}[^]*\{\{toolLink url "Play Console"\}\}/);
   assert.match(c.template, /\{\{#each \(playApps data\)\}\}/);
   // the band: version, pill, caption on the left; the 4 steps on the right
-  assert.match(c.template, /class="pl-ver ui-num-l one" title="\{\{codes\}\}">\{\{version\}\}<[^]*class="pl-pill \{\{tone\}\}">\{\{pill\}\}<[^]*class="pl-cap one">\{\{caption\}\}</);
-  assert.match(c.template, /\{\{#each steps\}\}<div class="pl-step \{\{tone\}\}"><i><\/i><b>\{\{name\}\}<\/b><span>\{\{share\}\}<\/span><\/div>\{\{\/each\}\}/);
+  assert.match(c.template, /class="pl-ver ui-num-l one" title="\{\{about\}\}">\{\{version\}\}<[^]*class="pl-pill \{\{tone\}\}">\{\{pill\}\}<[^]*class="pl-cap one">\{\{caption\}\}</);
+  assert.match(c.template, /\{\{#each steps\}\}<div class="pl-step \{\{tone\}\}" title="\{\{name\}\}: \{\{share\}\}"><i><\/i><b>\{\{name\}\}<\/b><span>\{\{share\}\}<\/span><\/div>\{\{\/each\}\}/);
   for (const t of [c.template, c.emptyTemplate]) {
     // only the prepared texts of the helpers; `pct` is a helper of its own, so a field of that name would call it
     assert.doesNotMatch(t, /\{\{(rollout_pct|version_name|version_codes|version_code|status|seen_ms|baseline|pct)\}\}/);
@@ -395,6 +395,11 @@ test('the Google Play helper: stable and in rollout (a staged rollout on product
   let a = one([rel('D', 'production', '2.9.0', 290, 'inProgress', 20, { seen_ms: Date.now() - 3 * H }), rel('D', 'production', '2.8.1', 281, 'completed', 100, { seen_ms: Date.now() - 2 * 24 * H })]);
   assert.deepEqual([a.version, a.pill, a.tone, a.caption], ['2.9.0', 'Rolling out', 'warn', 'Released 3h ago']);
   assert.deepEqual(a.tile, { text: '2.8.1 (100%)', codes: 'Version code 281', tone: 'good', caption: '2d ago' });
+  // a release name with a build: only the version ('2.0.0'); the whole name and the version code are in the tooltip
+  a = one([rel('D', 'production', '2000 (2.0.0-a1b2c3d4)', 2000, 'inProgress', 1)]);
+  assert.deepEqual([a.version, a.about, a.tile.text], ['2.0.0', '2000 (2.0.0-a1b2c3d4) · Version code 2000', '2.0.0 (1%)']);
+  // a draft without a name: the version code
+  assert.equal(one([rel('D', 'production', null, 120, 'draft', null, { seen_ms: null })]).version, '120');
   // the same with the rollout halted: a red pill; the tile keeps the stable release
   a = one([rel('D', 'production', '2.9.0', 290, 'halted', 20), rel('D', 'production', '2.8.1', 281, 'completed', 100)]);
   assert.deepEqual([a.version, a.pill, a.tone, a.tile.text], ['2.9.0', 'Halted', 'bad', '2.8.1 (100%)']);
@@ -772,6 +777,11 @@ test('every dashboard query runs as board_ro, and board_ro cannot write', { skip
     { track: 'production', releases: [{ name: '1.9.0', versionCodes: [190], status: 'inProgress', rolloutPct: 0.5 }] },
   ] }] }));
   assert.ok(fullBrief().some((r) => r[1] === 'Rolling out 1.9.0 at 0.5%'), 'the brief shows 0.5%');
+  // a release name with a build: the brief shows only the version
+  sql(withData(store['Store Play'], { generatedAt: now, errors: [], apps: [{ label: 'Demo', packageName: 'com.example.app', consoleUrl: null, errors: [], tracks: [
+    { track: 'production', releases: [{ name: '2000 (2.0.0-a1b2c3d4)', versionCodes: [2000], status: 'inProgress', rolloutPct: 1 }] },
+  ] }] }));
+  assert.ok(fullBrief().some((r) => r[1] === 'Rolling out 2.0.0 at 1%'), 'the brief shows 2.0.0');
   // a stalled rollout (5 days at 20%, limit 3) and a release halted 4 days ago: the brief
   const daysAgo = (d) => new Date(Date.now() - d * 86400000 - 3600000).toISOString();
   const stall = (generatedAt, tracks) => sql(withData(store['Store Play'], { generatedAt, errors: [], apps: [{ label: 'Stall', packageName: 'com.example.stall', consoleUrl: 'https://example.com/stall', errors: [], tracks }] }));
