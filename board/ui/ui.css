@@ -201,6 +201,19 @@ body.editing .ui-toolbar { display: flex; }
 .ui-confirm b { font-size: var(--fs-l); }
 .ui-confirm-acts { display: flex; gap: 8px; margin-top: 4px; }
 
+/* ---- Menu: a dropdown under a button (parts.js menu) ---- */
+.ui-menu-wrap { position: relative; display: inline-flex; }
+.ui-popover.ui-menu { left: auto; right: 0; width: auto; min-width: 250px; padding: 6px; }
+.ui-menu-item { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: 6px; background: none; font: inherit; color: var(--text); text-align: left; cursor: pointer; }
+.ui-menu-item:hover, .ui-menu-item:focus-visible { background: var(--track); outline: 0; }
+.ui-menu-item .ui-icon { width: 18px; height: 18px; margin-top: 1px; color: var(--muted); }
+.ui-menu-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.ui-menu-label { font-size: var(--fs-m); font-weight: 500; }
+.ui-menu-help { font-size: var(--fs-s); color: var(--muted); white-space: nowrap; }
+.ui-menu-sep { height: 1px; background: var(--line); margin: 6px 4px; }
+.ui-menu-foot { display: flex; align-items: center; gap: 10px; padding: 4px 10px 6px; font-size: var(--fs-s); color: var(--muted); }
+.ui-menu-foot .ui-icon { width: 18px; height: 18px; }
+
 /* ---- Popover and pick list ---- */
 .ui-popover { position: absolute; z-index: 20; top: 100%; left: 0; margin-top: 6px; width: 360px; max-width: calc(100vw - 16px); background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 32px rgba(0, 0, 0, .28); padding: 6px; text-align: left; }
 .ui-search { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; color: var(--muted); margin-bottom: 4px; }

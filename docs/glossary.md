@@ -11,7 +11,7 @@ _Avoid_: dashboard, deck, page
 _In code_: `board/`, `scripts/board-server.mjs`
 
 **Header**:
-The slim bar at the top of the board. It holds the title, the time range and the buttons Board settings, Refresh and Edit board.
+The slim bar at the top of the board. It holds the title, the time range (in line with the widgets), the age of the data, the Refresh button and the Board menu (Board settings, Edit board).
 _Avoid_: control bar, toolbar
 _In code_: the `<header>` of `board/index.html`
 

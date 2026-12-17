@@ -102,7 +102,7 @@ test('/api/board: the cards with their templates and scripts, no SQL; the addres
 
 test('files: only the fixed list; no path can leave it; only this computer', async () => {
   const { request } = await start();
-  for (const [path, type] of [['/', /text\/html/], ['/board.js', /javascript/], ['/board.css', /css/], ['/layout-merge.js', /javascript/], ['/ui/ui.css', /css/], ['/ui/ui.js', /javascript/], ['/ui/icons.js', /javascript/], ['/ui/parts.js', /javascript/], ['/setup-panel.js', /javascript/], ['/board-settings.js', /javascript/], ['/cards/cards.css', /css/],
+  for (const [path, type] of [['/', /text\/html/], ['/board.js', /javascript/], ['/board.css', /css/], ['/layout-merge.js', /javascript/], ['/ui/ui.css', /css/], ['/ui/ui.js', /javascript/], ['/ui/icons.js', /javascript/], ['/ui/parts.js', /javascript/], ['/setup-panel.js', /javascript/], ['/board-settings.js', /javascript/], ['/next-sync.js', /javascript/], ['/next-sync.js', /javascript/], ['/cards/cards.css', /css/],
     ['/cards/helpers.js', /javascript/], ['/vendor/handlebars.js', /javascript/], ['/vendor/gridstack-all.js', /javascript/], ['/vendor/gridstack.css', /css/]]) {
     const res = await request('GET', path);
     assert.equal(res.status, 200, path);

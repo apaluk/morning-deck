@@ -2,7 +2,7 @@
 // board_ro against demo data in a throwaway postgres:16-alpine container. The container part is skipped without Docker.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import Handlebars from 'handlebars';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -68,10 +68,9 @@ test('the cards: the brief, the range chooser and the cards of the right side ha
   const [brief, chooser] = top;
   assert.deepEqual([brief.key, chooser.key], ['brief', 'range']);
   assert.deepEqual([chooser.header, chooser.pos], [true, null], 'the range chooser is in the header of the board, not in the grid');
-  for (const c of [brief.template, brief.emptyTemplate]) assert.match(c, /class="refresh ui-link-btn"/, 'the brief has the refresh button');
+  for (const c of [brief.template, brief.emptyTemplate]) assert.doesNotMatch(c, /class="refresh|brief-btns|brief-top|dataTime/, 'the brief has no refresh button and no date line: the header has them');
   // the setup is on the board itself (the header has the Board settings button): the brief has no Setup link
   for (const c of [brief.template, brief.emptyTemplate]) assert.doesNotMatch(c, /class="setup/, 'no Setup link in the brief');
-  assert.match(brief.script, /context\.board\?\.refresh/);
   // every card except the brief and the range chooser has the title bar
   for (const p of top.slice(2)) {
     assert.match(p.template, /<div class="ui-title-bar">/, `${cardName(p)}: the title bar`);
@@ -274,63 +273,10 @@ test('every expanded card view has the back link at the top, before the content'
   }
 });
 
-test('the brief top line: the date and the time of the data, and an older source', () => {
-  const brief = buildBoard().cards[0];
-  assert.match(brief.template, /<span class="muted" title="The time of the last n8n run">\{\{dataTime data\}\}<\/span>/);
-  const { dataTime } = cardHelpers();
-  const date = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
-  const at = (ms) => new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-  const now = Date.now();
-  const row = (upd, oldPanel, old) => ({ upd_ms: String(upd), old_panel: oldPanel, old_ms: String(old) });
-  assert.equal(dataTime([row(now - 4 * 60000, 'Crashlytics', now - 5 * 60000)]), `${date} · data from ${at(now - 4 * 60000)} (4 min ago)`);
-  assert.equal(dataTime([row(now - 10000, 'Crashlytics', now - 10000)]), `${date} · data from ${at(now - 10000)} (just now)`);
-  // a source more than 10 minutes older than the newest is named
-  assert.equal(dataTime([row(now - 60000, 'Google Play', now - 3 * 3600000)]), `${date} · data from ${at(now - 60000)} (1 min ago) · Google Play from ${at(now - 3 * 3600000)}`);
-  // no data time (no rows, or no runs yet): the date and the clock, never NaN
-  for (const r of [[], undefined, [{ upd_ms: null }]]) {
-    const t = dataTime(r);
-    assert.ok(t.startsWith(date + ' · ') && !/NaN|undefined|null/.test(t), t);
-  }
-});
-
-test('the Refresh button runs n8n (webhook <path>/refresh), then the queries of the board', async () => {
-  const brief = buildBoard().cards[0];
-  const script = readFileSync(join(ROOT, 'board', 'cards', 'refresh.js'), 'utf8');
-  assert.ok(brief.script.includes(script));
-  for (const c of [brief.template, brief.emptyTemplate]) assert.match(c, /<span class="refresh ui-link-btn" title="Fetch new data with n8n and refresh the board">↻ Refresh<\/span>/);
-  const run = async (fetchImpl) => {
-    const classes = new Set();
-    const button = { textContent: '↻ Refresh', title: '', classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c), contains: (c) => classes.has(c) },
-      addEventListener: (e, f) => { button.click = f; }, removeEventListener: () => {} };
-    const root = { querySelector: (q) => (q === '.mdk .refresh' ? button : null) };
-    const calls = [];
-    let refreshed = 0;
-    const vars = { '${action_url}': 'http://n8n.test/webhook/demo/action' };
-    const g = { fetch: globalThis.fetch, console: globalThis.console };
-    globalThis.fetch = (url, opts) => { calls.push([url, opts.method, String(opts.body)]); return fetchImpl(); };
-    globalThis.console = { ...console, error: () => {} };
-    try {
-      const cleanup = new Function('context', script)({ element: root, board: { replaceVariables: (v) => vars[v] ?? v, refresh: () => { refreshed += 1; } } });
-      assert.equal(typeof cleanup, 'function');
-      const p = button.click();
-      assert.ok(classes.has('busy'));
-      assert.equal(button.textContent, '↻ Syncing data…');
-      await button.click(); // a second click while busy does nothing
-      await p;
-    } finally { Object.assign(globalThis, g); }
-    return { calls, refreshed, classes, button };
-  };
-  const ok = await run(async () => ({ ok: true, status: 200 }));
-  assert.deepEqual(ok.calls, [['http://n8n.test/webhook/demo/refresh', 'POST', 'from=board']]);
-  assert.equal(ok.refreshed, 1);
-  assert.deepEqual([...ok.classes], []);
-  assert.equal(ok.button.textContent, '↻ Refresh');
-  // n8n fails: the board still runs its queries, and the button says what failed
-  const bad = await run(async () => ({ ok: false, status: 500 }));
-  assert.equal(bad.refreshed, 1);
-  assert.deepEqual([...bad.classes], ['fail']);
-  assert.equal(bad.button.textContent, '↻ Refresh failed');
-  assert.match(bad.button.title, /http:\/\/n8n\.test\/webhook\/demo\/refresh failed \(HTTP 500\)/);
+test('the Refresh button is in the header, not in the brief: the brief has no script for it, and the helper dataTime is gone', () => {
+  assert.ok(!existsSync(join(ROOT, 'board', 'cards', 'refresh.js')));
+  assert.doesNotMatch(buildBoard().cards[0].script, /n8n refresh|\.mdk \.refresh/);
+  assert.equal(cardHelpers().dataTime, undefined);
 });
 
 test('no card HTML has <svg>: the SVG comes from a script after the render', () => {
@@ -371,12 +317,12 @@ test('the brief icons: a Lucide SVG for each item (column ico), inline, with the
   assert.ok(icons['circle-pause'].includes('M10 15L10 9'));
   assert.ok(icons['battery-low'].some((d) => d.startsWith('M4 6h12a2 2 0 0 1 2 2v8') && d.endsWith('z')));
   // The template keeps the text icon and the name (data-ico), and the
-  // script brief-icons.js (before refresh.js, which can return early) draws the SVG
+  // script brief-icons.js draws the SVG
   assert.match(brief.template, /<span class="ico \{\{tone\}\}" data-ico="\{\{ico\}\}">\{\{icon\}\}<\/span>/);
   assert.doesNotMatch(brief.template + helpersSource, /briefIcon|BRIEF_ICONS|<svg/);
   const script = readFileSync(join(ROOT, 'board', 'cards', 'brief-icons.js'), 'utf8').replace('__BRIEF_ICONS__', JSON.stringify(icons));
   const after = brief.script;
-  assert.ok(after.includes(script) && after.indexOf(script) < after.indexOf('const button'), 'the icon script runs before the refresh button');
+  assert.ok(after.includes(script), 'the icon script is in the script of the brief');
   assert.ok(!buildBoard().cards.slice(1).some((p) => p.script?.includes('__BRIEF_ICONS__') || p.script?.includes('"circle-pause"')));
   // run the script on 2 items: one with a known icon, one without
   const node = (tag) => ({ tag, attrs: {}, kids: [], setAttribute(k, v) { this.attrs[k] = v; }, appendChild(c) { this.kids.push(c); } });
@@ -579,7 +525,7 @@ test('the brief has no health banner; the query still gives the verdict over all
   const e = brief.emptyTemplate;
   for (const t of [c, e]) {
     assert.doesNotMatch(t, /class="health|hl-ico|hl-word|Healthy/, 'no health banner');
-    assert.match(t, /class="refresh ui-link-btn"/, 'the refresh button stays');
+    assert.doesNotMatch(t, /class="refresh/, 'the refresh button is in the header');
     assert.match(t, /\{\{greeting\}\}/, 'the greeting stays');
     assert.doesNotMatch(t, /<img|<link|<script|https?:\/\//);
   }
