@@ -10,7 +10,7 @@ import { ROOT, exampleConfig } from './harness.mjs';
 const legacy = () => JSON.parse(readFileSync(join(ROOT, 'test', 'fixtures', 'legacy-config.json'), 'utf8'));
 
 test('the kinds come from panel.json: each kind has an integration, a name and the limits of its widget', () => {
-  assert.deepEqual(Object.keys(KINDS).sort(), ['crash', 'hc-queries', 'hc-slos', 'incidents', 'pipelines', 'play', 'prs', 'sprint']);
+  assert.deepEqual(Object.keys(KINDS).sort(), ['crash', 'gh-actions', 'gh-prs', 'hc-queries', 'hc-slos', 'incidents', 'pipelines', 'play', 'prs', 'sprint']);
   for (const k of Object.values(KINDS)) {
     assert.ok(INTEGRATIONS[k.integration], `${k.kind}: the integration exists`);
     assert.ok(k.name && k.description && k.tool && k.badge?.text, `${k.kind}: the picker texts`);
@@ -78,7 +78,13 @@ test('migration: a config with widgets stays as it is, and the input is never ch
 });
 
 test('config.example.json is the migration of the old example, and prepare() changes nothing in it', () => {
-  assert.deepEqual(prepare(legacy()), prepare(exampleConfig), 'old and new example: the same');
+  // GitHub is newer than the widgets: the old example has none
+  const withoutGithub = prepare(exampleConfig);
+  delete withoutGithub.github;
+  delete withoutGithub.credentials.github;
+  withoutGithub.page.widgets = withoutGithub.page.widgets.filter((w) => !w.kind.startsWith('gh-'));
+  withoutGithub.page.panels = withoutGithub.page.panels.filter((p) => p !== 'github');
+  assert.deepEqual(prepare(legacy()), withoutGithub, 'old and new example: the same');
   assert.deepEqual(prepare(exampleConfig), exampleConfig, 'the example is in the form that the setup service saves');
   for (const w of exampleConfig.page.widgets) assert.deepEqual(widgetProblems(w), [], w.id);
 });
@@ -131,7 +137,7 @@ test('the catalog counts the widgets of each kind', () => {
   const list = catalog(exampleConfig.page.widgets);
   assert.equal(list.find((k) => k.kind === 'crash').onBoard, 2);
   assert.equal(list.find((k) => k.kind === 'pipelines').onBoard, 1);
-  assert.deepEqual(catalog([]).map((k) => k.onBoard), Array(8).fill(0));
+  assert.deepEqual(catalog([]).map((k) => k.onBoard), Array(10).fill(0));
 });
 
 test('check: the problems of a widget are texts for the user', () => {

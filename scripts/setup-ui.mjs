@@ -18,7 +18,7 @@ import { readFileSync, writeFileSync, existsSync, copyFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { pathToFileURL, fileURLToPath } from 'node:url';
-import { buildWorkflow, messageCron, MANUAL, PANELS } from './build.mjs';
+import { buildWorkflow, messageCron, connectionsOf, MANUAL, PANELS } from './build.mjs';
 import { ROOT, ENV_FILE, n8nApi, readDotEnv, writeDotEnv, listCredentials, createCredential, deployWorkflow, callWithCredential } from './n8n.mjs';
 import { basicGet } from './http.mjs';
 import { boardUrl } from './board.mjs';
@@ -68,8 +68,15 @@ export function createSetupApp({
   function credentialState(panel, config, all) {
     const key = panel.setup.credential.key;
     const type = panel.credentials[key];
-    const ref = config?.credentials?.[key] ?? null;
     const existing = (all ?? []).filter((c) => c.type === type);
+    if (panel.setup.credential.multiple) {
+      // A list of connections, one for each owner: the n8n credential of each one must still exist
+      const connections = connectionsOf(config?.credentials, key).map((c) => ({ owner: c.owner ?? '', name: c.name, id: c.id ?? null,
+        inN8n: all ? existing.some((e) => (c.id ? e.id === c.id : e.name === c.name)) : true }));
+      const live = connections.filter((c) => c.inN8n);
+      return { key, type, ref: null, existing, current: null, connections, multiple: true, by: panel.setup.credential.by, set: live.length > 0 };
+    }
+    const ref = config?.credentials?.[key] ?? null;
     const current = !ref ? null : existing.find((c) => (typeof ref === 'string' ? c.name === ref : c.id === ref.id)) ?? null;
     // When n8n cannot be asked, trust the config
     return { key, type, ref, existing, current, set: all ? !!current : !!ref };
@@ -141,6 +148,9 @@ export function createSetupApp({
       connection: {
         set: cred.set,
         name: cred.current?.name ?? (typeof cred.ref === 'string' ? cred.ref : cred.ref?.name) ?? null,
+        multiple: !!cred.multiple,
+        by: cred.by ?? null,
+        connections: (cred.connections ?? []).map(({ owner, name, inN8n }) => ({ owner, name, inN8n })),
         key: cred.key,
         type: cred.type,
         defaultName: panel.setup.credential.defaultName,
@@ -198,7 +208,14 @@ export function createSetupApp({
     const key = setup.credential.key;
     const type = panel.credentials[key];
     config.credentials ??= {};
-    if (credential.mode === 'existing') {
+    if (setup.credential.multiple) {
+      // A list of connections (setConnection / removeConnection): the widget only needs one for each owner of its rows
+      const owners = connectionsOf(config.credentials, key).map((c) => String(c.owner ?? '').toLowerCase());
+      if (!owners.length) throw fail(400, `Connect ${def.tool} first.`);
+      const rows = def.list ? widget.settings[def.list] ?? [] : [];
+      const unknown = [...new Set(rows.map((r) => r[setup.credential.by]).filter((o) => !owners.includes(String(o ?? '').toLowerCase())))];
+      if (unknown.length) throw fail(400, `No ${def.tool} connection for ${unknown.join(', ')}. Add one in the Connection section.`);
+    } else if (credential.mode === 'existing') {
       const found = (await listCredentials(api())).find((c) => c.id === credential.id && c.type === type);
       if (!found) throw fail(400, 'This n8n credential does not exist any more. Select another one.');
       config.credentials[key] = { name: found.name, id: found.id };
@@ -211,7 +228,7 @@ export function createSetupApp({
       const cname = String(credential.name ?? '').trim() || setup.credential.defaultName;
       config.credentials[key] = await createCredential(api(), { name: cname, type, data });
     }
-    if (!config.credentials[key]) throw fail(400, `Connect ${def.tool} first.`);
+    if (!config.credentials[key] || (Array.isArray(config.credentials[key]) && !config.credentials[key].length)) throw fail(400, `Connect ${def.tool} first.`);
 
     if (old) config.page.widgets = config.page.widgets.map((w) => (w.id === old.id ? widget : w));
     else config.page.widgets.push(widget);
@@ -302,27 +319,46 @@ export function createSetupApp({
    * Checks a token and loads lists for the panel (repos, queues, ...) with the integration's lookup(). Saves nothing.
    * saved: true uses the saved connection: n8n makes the calls with its credential, and no token is typed.
    */
-  async function lookup({ kind, values = {}, input = {}, saved = false }) {
+  async function lookup({ kind, values = {}, input = {}, saved = false, owner = null }) {
     const def = kindOf(kind);
     const panel = panelOf(def.integration);
     const hooks = await loadHooks(def.integration);
     if (!hooks.lookup) throw fail(400, 'This integration has no lists to load.');
-    let call = httpGet;
-    if (saved) {
-      const cred = credentialState(panel, readConfig(), await credentialsOrNull());
-      if (!cred.current) throw fail(400, 'The connection is not saved yet. Type the token.');
-      call = async (url) => {
-        const [answer] = await callWithCredential(api(), settings().inner, { type: cred.type, ref: cred.current, url });
-        // A text answer (n8n puts it in data), for example a sign-in page: the service did not accept the connection
-        if (answer && typeof answer.data === 'string' && Object.keys(answer).length === 1) throw new Error('the service answered with a web page, not with data. Check the connection in n8n');
-        return answer;
-      };
-    }
+    // The call of a saved n8n credential. opts.all returns every item of an answer that is a list (the default: the first).
+    const viaN8n = (cred, ref) => async (url, _auth, opts = {}) => {
+      const answers = await callWithCredential(api(), settings().inner, { type: cred.type, ref, url });
+      const [answer] = answers;
+      // A text answer (n8n puts it in data), for example a sign-in page: the service did not accept the connection
+      if (answer && typeof answer.data === 'string' && Object.keys(answer).length === 1) throw new Error('the service answered with a web page, not with data. Check the connection in n8n');
+      return opts.all ? answers : answer;
+    };
+    const run = (extra) => hooks.lookup({ kind, values, input, saved: !!saved, ...extra });
     try {
-      const { message = '', options = {}, items = [], values: found = {} } = await hooks.lookup({ values, input, http: call, saved: !!saved });
+      if (saved && panel.setup.credential.multiple) {
+        // One lookup for each connection (or the one of `owner`): the lists are put together
+        const cred = credentialState(panel, readConfig(), await credentialsOrNull());
+        const mine = cred.connections.filter((c) => c.inN8n && (!owner || c.owner === owner));
+        if (!mine.length) throw fail(400, `The connection is not saved yet. Add one in the Connection section.`);
+        const out = { message: [], options: {}, items: [], values: {} };
+        for (const c of mine) {
+          const ref = { id: c.id, name: c.name };
+          const one = await run({ http: viaN8n(cred, ref), owner: c.owner }).catch((e) => ({ message: `${c.owner}: ${e.message}`, items: [] }));
+          if (one.message) out.message.push(one.message);
+          out.items.push(...(one.items ?? []));
+          Object.assign(out.values, one.values ?? {});
+        }
+        return { ...out, message: out.message.join('\n') };
+      }
+      let call = httpGet;
+      if (saved) {
+        const cred = credentialState(panel, readConfig(), await credentialsOrNull());
+        if (!cred.current) throw fail(400, 'The connection is not saved yet. Type the token.');
+        call = viaN8n(cred, cred.current);
+      }
+      const { message = '', options = {}, items = [], values: found = {} } = await run({ http: call });
       return { message, options, items, values: found };
     } catch (e) {
-      throw fail(400, e.message);
+      throw e.status ? e : fail(400, e.message);
     }
   }
 
@@ -333,7 +369,19 @@ export function createSetupApp({
     if (!config) throw fail(400, 'There is no config.json yet. Add a widget first.');
     if (!config.credentials?.postgres) throw fail(400, 'The database is not set up. Run `npm run setup:cli` in the terminal.');
     const all = await listCredentials(api()).catch((e) => { throw fail(502, `n8n does not answer: ${e.message}`); });
-    const open = prepare(config).page.panels.flatMap((name) => (panels[name]?.setup && !credentialState(panels[name], config, all).set ? [`${panels[name].title}: no n8n credential yet.`] : []));
+    const prepared = prepare(config);
+    const open = prepared.page.panels.flatMap((name) => (panels[name]?.setup && !credentialState(panels[name], config, all).set ? [`${panels[name].title}: no n8n credential yet.`] : []));
+    // A widget row whose owner has no connection gets no data: say it before the deploy
+    for (const name of prepared.page.panels) {
+      const cred = panels[name]?.setup?.credential;
+      if (!cred?.multiple) continue;
+      const state = credentialState(panels[name], config, all);
+      for (const c of state.connections.filter((x) => !x.inN8n)) open.push(`${panels[name].title}: the n8n credential "${c.name}" of ${c.owner} does not exist any more.`);
+      const owners = state.connections.filter((c) => c.inN8n).map((c) => c.owner.toLowerCase());
+      const rows = Object.entries(KINDS).filter(([, k]) => k.integration === name && k.list).flatMap(([kind, k]) => prepared.page.widgets.filter((w) => w.kind === kind).flatMap((w) => w.settings?.[k.list] ?? []));
+      const lost = [...new Set(rows.map((r) => r[cred.by]).filter((o) => !owners.includes(String(o ?? '').toLowerCase())))];
+      if (lost.length) open.push(`${panels[name].title}: no connection for ${lost.join(', ')}.`);
+    }
     if (open.length) throw fail(400, open.join('\n'));
     let wf;
     try { wf = buildWorkflow(config); } catch (e) { throw fail(400, e.message); }
@@ -371,6 +419,69 @@ export function createSetupApp({
       note = `The refresh did not finish (${e.message}). The workflow fetches the data again at the next scheduled run.`;
     }
     return { ok: true, dashboard: s.dashboard, workflow: `${s.url}/workflow/${id}`, name: wf.name, panels: prepare(config).page.panels, note };
+  }
+
+  // ---- The connections of an integration with more than one (a credential with "multiple": true in panel.json) ----
+  const multiplePanel = (name) => {
+    const panel = panelOf(name);
+    if (!panel.setup.credential.multiple) throw fail(400, `${panel.title} has one connection only.`);
+    return panel;
+  };
+  const connectionsOut = (panel, config, all) => {
+    const state = credentialState(panel, config, all);
+    return { by: state.by, connections: state.connections.map(({ owner, name, inN8n }) => ({ owner, name, inN8n })), existing: state.existing.map(({ id, name }) => ({ id, name })) };
+  };
+  /** GET /api/connections/<integration>: the connections (owner and n8n credential name, never a token). */
+  async function listConnections(name) {
+    return connectionsOut(multiplePanel(name), readConfig(), await credentialsOrNull());
+  }
+  /**
+   * POST /api/connections/<integration>: adds a connection { owner, name?, mode: 'new' | 'existing', id?, input }. A new one
+   * is an n8n credential made from `input` (the token goes only to n8n). The same owner again replaces the connection.
+   */
+  async function setConnection(name, body = {}) {
+    const panel = multiplePanel(name);
+    const { setup } = panel;
+    const owner = String(body.owner ?? '').trim();
+    if (!/^[\w.-]+$/.test(owner)) throw fail(400, `${setup.credential.by === 'owner' ? 'Owner' : 'Name'}: type the user or organization name, for example octo-org.`);
+    const before = readConfig();
+    const config = startConfig();
+    config.credentials ??= {};
+    const key = setup.credential.key;
+    const type = panel.credentials[key];
+    let ref;
+    if (body.mode === 'existing') {
+      const found = (await listCredentials(api())).find((c) => c.id === body.id && c.type === type);
+      if (!found) throw fail(400, 'This n8n credential does not exist any more. Select another one.');
+      ref = { name: found.name, id: found.id };
+    } else {
+      const input = body.input ?? {};
+      const missing = setup.credential.fields.filter((f) => !String(input[f.key] ?? '').trim());
+      if (missing.length) throw fail(400, missing.map((f) => `${f.label}: an answer is necessary.`).join('\n'));
+      const hooks = await loadHooks(name);
+      let data;
+      try { data = hooks.credentialData(input, { ...example[name], ...config[name] }); } catch (e) { throw fail(400, e.message); }
+      const cname = String(body.name ?? '').trim() || `${setup.credential.defaultName} · ${owner}`;
+      ref = await createCredential(api(), { name: cname, type, data });
+    }
+    config.credentials[key] = [...connectionsOf(config.credentials, key).filter((c) => c.owner?.toLowerCase() !== owner.toLowerCase()), { owner, ...ref }];
+    const next = prepare(config);
+    writeConfig(next);
+    return { ok: true, ...connectionsOut(panel, next, await credentialsOrNull()), deploy: await deployIfChanged(before, next) };
+  }
+  /** DELETE /api/connections/<integration>/<owner>: removes it from config.json. The n8n credential stays in n8n. */
+  async function removeConnection(name, owner) {
+    const panel = multiplePanel(name);
+    const key = panel.setup.credential.key;
+    const before = readConfig();
+    const config = startConfig();
+    const list = connectionsOf(config.credentials, key);
+    const gone = list.find((c) => c.owner === owner);
+    if (!gone) throw fail(404, 'This connection does not exist any more.');
+    config.credentials[key] = list.filter((c) => c !== gone);
+    const next = prepare(config);
+    writeConfig(next);
+    return { ok: true, note: `The n8n credential "${gone.name}" stays in n8n. Delete it there if you do not need it.`, ...connectionsOut(panel, next, await credentialsOrNull()), deploy: await deployIfChanged(before, next) };
   }
 
   // ---- The morning message to Microsoft Teams (workflow/message.js) ----
@@ -485,6 +596,9 @@ export function createSetupApp({
     ['PUT', /^\/api\/tabs\/([\w-]+)$/, (m, body) => renameTab(m[1], body)],
     ['DELETE', /^\/api\/tabs\/([\w-]+)$/, (m) => deleteTab(m[1])],
     ['GET', /^\/api\/kinds\/([\w-]+)$/, (m) => kindDetail(m[1])],
+    ['GET', /^\/api\/connections\/([\w-]+)$/, (m) => listConnections(m[1])],
+    ['POST', /^\/api\/connections\/([\w-]+)$/, (m, body) => setConnection(m[1], body)],
+    ['DELETE', /^\/api\/connections\/([\w-]+)\/([\w.-]+)$/, (m) => removeConnection(m[1], m[2])],
   ];
   const findRoute = (method, pathname) => {
     if (routes[`${method} ${pathname}`]) return routes[`${method} ${pathname}`];

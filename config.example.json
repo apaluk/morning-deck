@@ -11,7 +11,13 @@
     "honeycomb": "Honeycomb MCP",
     "postgres": "Morning Deck DB",
     "googlePlay": "Google Play viewer",
-    "teams": "Teams webhook"
+    "teams": "Teams webhook",
+    "github": [
+      {
+        "owner": "octo-org",
+        "name": "GitHub · octo-org"
+      }
+    ]
   },
   "page": {
     "panels": [
@@ -21,7 +27,8 @@
       "googleplay",
       "honeycomb",
       "sprint",
-      "pipelines"
+      "pipelines",
+      "github"
     ],
     "tabs": [
       {
@@ -207,6 +214,43 @@
           ],
           "limits": {}
         }
+      },
+      {
+        "id": "gh-prs",
+        "kind": "gh-prs",
+        "tab": "main",
+        "settings": {
+          "repos": [
+            {
+              "owner": "octo-org",
+              "repo": "demo-repo",
+              "label": "demo-repo"
+            }
+          ],
+          "limits": {
+            "reviewWaitHours": 24
+          }
+        }
+      },
+      {
+        "id": "gh-actions",
+        "kind": "gh-actions",
+        "tab": "main",
+        "settings": {
+          "workflows": [
+            {
+              "owner": "octo-org",
+              "repo": "demo-repo",
+              "workflow": "ci.yml",
+              "branch": "main",
+              "label": "CI"
+            }
+          ],
+          "limits": {
+            "failWarn": 0.1,
+            "failBad": 0.25
+          }
+        }
       }
     ]
   },
@@ -358,6 +402,25 @@
         "org": "your-org",
         "project": "YourProject",
         "definitionId": 1
+      }
+    ]
+  },
+  "github": {
+    "apiUrl": "https://api.github.com",
+    "repos": [
+      {
+        "owner": "octo-org",
+        "repo": "demo-repo",
+        "label": "demo-repo"
+      }
+    ],
+    "workflows": [
+      {
+        "owner": "octo-org",
+        "repo": "demo-repo",
+        "workflow": "ci.yml",
+        "branch": "main",
+        "label": "CI"
       }
     ]
   }

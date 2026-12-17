@@ -1,10 +1,10 @@
-// Script of the Pipelines card.
+// Board UI: the script of the run ring and the run rows (docs/ui.md), for Pipelines and GitHub Actions.
 // - Compact card: draws the ring of the newest runs (data-runs: s = succeeded, f = failed, c = canceled, newest first).
 //   One segment per run (at most 60), the newest at the top, then clockwise. The gap between the segments shrinks
 //   with more runs. No runs: one grey ring. The ring is as big as the card is high (cards.css). Each segment has a
 //   tooltip with its run (data-tips: a JSON list of texts in the same order). A click on a segment opens its run in
-//   Azure DevOps in a new tab (data-urls); a click on the rest of the ring opens the panel view.
-// - Compact card: a click anywhere opens the panel view (the link of the ring), except on another link (DevOps).
+//   the tool in a new tab (data-urls); a click on the rest of the ring opens the panel view.
+// - Compact card: a click anywhere opens the panel view (the link of the ring), except on another link (the tool link).
 // - Panel view: the filter chips All / Succeeded / Failed of the run list. A click sets a class on the card root
 //   (f-succeeded or f-failed); cards.css hides the other rows. No reload. The choice stays in window.__mdkPipeFilter,
 //   because the card is drawn again when the data refreshes.

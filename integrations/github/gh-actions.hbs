@@ -1,0 +1,23 @@
+<div class="mdk pipes {{mode}} ui-widget ui-opens{{#if (expanded __PANEL__)}} open{{/if}}">
+{{#with (pipeStats data)}}
+{{#if (expanded __PANEL__)}}{{backLink __PANEL__}}{{/if}}
+<div class="ui-title-bar"><span class="ui-title one">__TITLE__</span>{{#each links}}{{toolLink url text tip}}{{/each}}</div>
+{{#if (expanded __PANEL__)}}
+<div class="ui-view-bar"><div class="ui-filters" role="group" aria-label="Filter the runs"><button type="button" class="ui-filter" data-filter="all" aria-pressed="true">All <b class="ui-filter-n">{{total}}</b></button><button type="button" class="ui-filter" data-filter="succeeded" aria-pressed="false">Succeeded <b class="ui-filter-n good">{{succeeded}}</b></button><button type="button" class="ui-filter" data-filter="failed" aria-pressed="false">Failed <b class="ui-filter-n bad">{{failed}}</b></button></div><span class="ui-updated">{{rangeText}} · failure rate {{rate}} · updated {{agoText updated}}</span></div>
+<div class="prun ui-row ui-row-head"><span>Branch</span><span>Run</span><span>Commit</span><span class="r">Finished</span><span class="r">Duration</span></div>
+{{#each runs}}
+<div class="prun ui-row {{result}}" data-result="{{result}}"><div class="bld {{result}}"><span class="ui-dot {{result}}"></span><span class="one" title="{{branch}}">{{branch}}</span>{{#if ../manyPipelines}} <span class="ui-chip none">{{pipeline}}</span>{{/if}}</div><div class="one">{{#extLink run_url}}{{number}}{{/extLink}}{{#if canceled}} <span class="ui-chip none">canceled</span>{{/if}}</div><div class="commit">{{#if commit_short}}<div class="one" title="{{commit_message}}">{{#if commit_message}}{{commit_message}}{{else}}<span class="muted">No message</span>{{/if}}</div><div class="one muted">{{#if commit_url}}{{#extLink commit_url class="sha"}}{{commit_short}}{{/extLink}}{{else}}<span class="sha">{{commit_short}}</span>{{/if}}{{#if commit_author}} · {{commit_author}}{{/if}}</div>{{else}}<span class="muted">–</span>{{/if}}</div><div class="r muted">{{ago finished_ms}}</div><div class="r muted">{{dur duration_s}}</div></div>
+{{else}}
+<div class="ui-row-empty">No runs in this range.</div>
+{{/each}}
+{{else}}
+<div class="pipe-ring">
+<a class="ring" href="{{viewUrl __PANEL__ true}}" title="The newest {{ringCount}} runs, newest at the top, clockwise. Open the runs" data-runs="{{ring}}" data-tips="{{ringTips}}" data-urls="{{ringUrls}}"><div class="ring-c"><b>{{succeeded}}/{{counted}}</b><span>passed</span></div></a>
+<div class="ring-side">
+<a class="ring-stats" href="{{viewUrl __PANEL__ true}}" title="Open the runs"><span class="big {{tone}}">{{rate}}</span> <span class="cap">failed</span></a>
+{{#if lastFail}}<div class="ring-fail" title="Last failure: {{lastFail.number}} on {{lastFail.branch}}{{#if lastFail.failed_message}}&#10;{{lastFail.failed_message}}{{/if}}"><span class="when">Failed {{ago lastFail.finished_ms}} ago</span><span class="why">{{lastFail.reason}}</span></div>{{else}}<div class="ring-fail"><span class="when">No failures</span></div>{{/if}}
+</div>
+</div>
+{{/if}}
+{{/with}}
+</div>

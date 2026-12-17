@@ -25,12 +25,12 @@ test('webhook paths, schedule and credentials come from the config', () => {
   const creds = new Set(wf.nodes.flatMap((n) => Object.values(n.credentials ?? {}).map((c) => c.name)));
   // the morning message is off in the example, so its credential (teams) is not in the workflow
   const { teams, ...used } = exampleConfig.credentials;
-  assert.deepEqual([...creds].sort(), Object.values(used).sort(), 'includes the postgres credential');
+  assert.deepEqual([...creds].sort(), Object.values(used).flat().map((c) => c.name ?? c).sort(), 'includes the postgres credential');
   for (const n of wf.nodes) for (const c of Object.values(n.credentials ?? {})) assert.equal(c.id, undefined, 'no credential ids');
 });
 
 test('credential names are not injected into Code nodes', () => {
-  const config = { ...exampleConfig, credentials: { azureDevOps: 'SECRET-NAME-1', google: 'SECRET-NAME-2', jira: 'SECRET-NAME-3', postgres: 'SECRET-NAME-4', honeycomb: 'SECRET-NAME-5', googlePlay: 'SECRET-NAME-6' } };
+  const config = { ...exampleConfig, credentials: { azureDevOps: 'SECRET-NAME-1', google: 'SECRET-NAME-2', jira: 'SECRET-NAME-3', postgres: 'SECRET-NAME-4', honeycomb: 'SECRET-NAME-5', googlePlay: 'SECRET-NAME-6', github: [{ owner: 'octo-org', name: 'SECRET-NAME-7' }] } };
   const code = buildWorkflow(config).nodes.filter((n) => n.parameters?.jsCode).map((n) => n.parameters.jsCode).join('\n');
   assert.ok(!code.includes('SECRET-NAME'));
 });
@@ -46,13 +46,13 @@ test('a credential given as { name, id } binds to that n8n credential', () => {
 const onlyPanels = (panels) => {
   const config = structuredClone(exampleConfig);
   config.page.widgets = config.page.widgets.filter((w) => panels.includes(KINDS[w.kind]?.integration));
-  for (const key of ['prs', 'crashlytics', 'incidents', 'googleplay', 'honeycomb', 'sprint', 'pipelines']) if (!panels.includes(key)) delete config[key];
+  for (const key of ['prs', 'crashlytics', 'incidents', 'googleplay', 'honeycomb', 'sprint', 'pipelines', 'github']) if (!panels.includes(key)) delete config[key];
   return config;
 };
 const next = (wf, name) => wf.connections[name]?.main[0].map((c) => c.node) ?? [];
 const PLAY_NODES = ['Play config', 'Open Play edit', 'Get Play tracks', 'Close Play edit', 'Play snapshot', 'Store Play'];
 
-test('all panels: triggers → PRs → Crashlytics → Incidents → Google Play → Honeycomb → Sprint → Pipelines → Load snapshots → Collect snapshots', () => {
+test('all panels: triggers → PRs → Crashlytics → Incidents → Google Play → Honeycomb → Sprint → Pipelines → GitHub → Load snapshots → Collect snapshots', () => {
   const wf = buildWorkflow(exampleConfig);
   assert.deepEqual(next(wf, 'Every hour'), ['Config']);
   assert.deepEqual(next(wf, 'Refresh webhook'), ['Config']);
@@ -86,7 +86,11 @@ test('all panels: triggers → PRs → Crashlytics → Incidents → Google Play
   assert.deepEqual(wf.connections['Has failed run?'].main.map((o) => o.map((c) => `${c.node}:${c.index}`)), [['Get run timeline:0'], ['All runs:1']]);
   assert.deepEqual(next(wf, 'Run failed step'), ['All runs']);
   assert.deepEqual(next(wf, 'Add run details'), ['Store pipelines']);
-  assert.deepEqual(next(wf, 'Store pipelines'), ['Load snapshots']);
+  assert.deepEqual(next(wf, 'Store pipelines'), ['GitHub config']);
+  assert.deepEqual(next(wf, 'GitHub config'), ['Call GitHub']);
+  assert.deepEqual(next(wf, 'Call GitHub'), ['GitHub snapshot']);
+  assert.deepEqual(next(wf, 'GitHub snapshot'), ['Store GitHub']);
+  assert.deepEqual(next(wf, 'Store GitHub'), ['Load snapshots']);
   assert.deepEqual(next(wf, 'Load snapshots'), ['Collect snapshots']);
 });
 
@@ -220,7 +224,7 @@ test('Postgres queries: schema first, one parameter, no data in SQL text', () =>
   const schema = readFileSync(new URL('../db/schema.sql', import.meta.url), 'utf8').trim();
   assert.ok(!JSON.stringify(wf).includes('__SCHEMA__'));
   const pg = wf.nodes.filter((n) => n.type === 'n8n-nodes-base.postgres');
-  assert.deepEqual(pg.map((n) => n.name).sort(), ['Load snapshots', 'Store Crashlytics', 'Store PRs', 'Store Play', 'Store honeycomb', 'Store incidents', 'Store pipelines', 'Store sprint']);
+  assert.deepEqual(pg.map((n) => n.name).sort(), ['Load snapshots', 'Store Crashlytics', 'Store GitHub', 'Store PRs', 'Store Play', 'Store honeycomb', 'Store incidents', 'Store pipelines', 'Store sprint']);
   for (const n of pg) {
     const q = n.parameters.query;
     assert.ok(q.startsWith(schema), `${n.name} starts with the schema`);
@@ -342,4 +346,55 @@ test('each node group has one entry and one exit: n8n refuses other groups', () 
       assert.ok(exits.size <= 1, `group "${g.name}" has the exits ${[...exits].join(', ')}`);
     }
   }
+});
+
+// ---- More than one connection (docs/adding-an-integration.md): Call GitHub is copied for each connection ----
+const withGithub = (list) => ({ ...structuredClone(exampleConfig), credentials: { ...exampleConfig.credentials, github: list } });
+const conn = (owner, id) => ({ owner, name: `GitHub · ${owner}`, ...(id ? { id } : {}) });
+const node = (wf, name) => wf.nodes.find((n) => n.name === name);
+
+test('connections: with no connection the build says so; with one, Call GitHub stays as it is (no Switch, no Merge)', () => {
+  assert.throws(() => buildWorkflow(withGithub([])), /config value missing: credentials\.github/);
+  const wf = buildWorkflow(withGithub([conn('octo-org', 'g1')]));
+  assert.deepEqual(node(wf, 'Call GitHub').credentials.githubApi, { id: 'g1', name: 'GitHub · octo-org' });
+  assert.ok(!wf.nodes.some((n) => /Call GitHub · /.test(n.name)));
+  assert.deepEqual(next(wf, 'GitHub config'), ['Call GitHub']);
+  assert.deepEqual(next(wf, 'Call GitHub'), ['GitHub snapshot']);
+  // a single value (a name) from before the list works for one connection
+  assert.deepEqual(node(buildWorkflow(withGithub('GitHub')), 'Call GitHub').credentials.githubApi, { name: 'GitHub' });
+});
+
+test('connections: 3 connections give a Switch, 3 copies with their own credential and a Merge, wired in order', () => {
+  const wf = buildWorkflow(withGithub([conn('octo-org', 'g1'), conn('acme', 'g2'), conn('third', 'g3')]));
+  assert.ok(!node(wf, 'Call GitHub'), 'the original node is replaced');
+  const sw = node(wf, 'Call GitHub · connection');
+  assert.equal(sw.type, 'n8n-nodes-base.switch');
+  assert.deepEqual(sw.parameters, { mode: 'expression', numberOutputs: 3, output: '={{ $json.connection }}' });
+  const copies = ['octo-org', 'acme', 'third'].map((o) => node(wf, `Call GitHub · ${o}`));
+  assert.deepEqual(copies.map((c) => c.credentials.githubApi.id), ['g1', 'g2', 'g3']);
+  assert.deepEqual(copies.map((c) => c.parameters.url), Array(3).fill('={{ $json.url }}'), 'the copies are the same node');
+  const merge = node(wf, 'Call GitHub · all');
+  assert.deepEqual([merge.type, merge.parameters], ['n8n-nodes-base.merge', { numberInputs: 3 }]);
+  assert.deepEqual(next(wf, 'GitHub config'), ['Call GitHub · connection']);
+  assert.deepEqual(wf.connections['Call GitHub · connection'].main.map((o) => o.map((c) => c.node)), copies.map((c) => [c.name]), 'output i goes to the copy of connection i');
+  copies.forEach((c, i) => assert.deepEqual(wf.connections[c.name].main[0], [{ node: 'Call GitHub · all', type: 'main', index: i }]));
+  assert.deepEqual(next(wf, 'Call GitHub · all'), ['GitHub snapshot']);
+  assert.equal(new Set(wf.nodes.map((n) => n.id)).size, wf.nodes.length, 'every node id is unique');
+  const group = wf.nodeGroups.find((g) => g.name === 'GitHub');
+  for (const name of ['Call GitHub · connection', 'Call GitHub · all', ...copies.map((c) => c.name)]) assert.ok(group.nodeNames.includes(name), `the group has ${name}`);
+  assert.ok(!group.nodeNames.includes('Call GitHub'));
+  assert.equal(JSON.stringify(buildWorkflow(withGithub([conn('octo-org', 'g1'), conn('acme', 'g2'), conn('third', 'g3')]))), JSON.stringify(wf), 'the same config gives the same workflow');
+});
+
+test('connections: the Code nodes get the owners of the connections, never the credentials', () => {
+  const wf = buildWorkflow(withGithub([conn('octo-org', 'SECRET-ID-1'), conn('acme', 'SECRET-ID-2')]));
+  const code = node(wf, 'GitHub config').parameters.jsCode;
+  assert.match(code, /"connections": \{\s*"github": \[\s*"octo-org",\s*"acme"\s*\]/);
+  assert.ok(!code.includes('SECRET-ID') && !code.includes('GitHub · octo-org'));
+});
+
+test('connections: a panel that is off needs no connections', () => {
+  const config = onlyPanels(['prs']);
+  delete config.credentials.github;
+  assert.ok(!buildWorkflow(config).nodes.some((n) => /GitHub/.test(n.name)));
 });

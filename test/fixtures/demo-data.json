@@ -1690,5 +1690,274 @@
     ],
     "truncated": false,
     "errors": []
+  },
+  "github": {
+    "generatedAt": "2026-11-22T10:21:21.519Z",
+    "repos": [
+      {
+        "owner": "octo-org",
+        "repo": "demo-repo",
+        "label": "demo-repo",
+        "url": "https://github.com/octo-org/demo-repo",
+        "viewer": "octocat",
+        "prs": [
+          {
+            "number": 11,
+            "title": "Add the settings screen",
+            "url": "https://github.com/octo-org/demo-repo/pull/11",
+            "author": "octocat",
+            "isBot": false,
+            "isDraft": false,
+            "createdAt": "2026-11-21T08:00:00Z",
+            "updatedAt": "2026-11-22T09:00:00Z",
+            "mergeable": "MERGEABLE",
+            "reviewDecision": null,
+            "requested": [
+              "hubot-dev"
+            ],
+            "reviews": [],
+            "waitsForMe": false,
+            "requestedAt": null,
+            "unresolved": 2,
+            "build": "failed",
+            "failedCheck": {
+              "name": "build (ubuntu)",
+              "url": "https://github.com/octo-org/demo-repo/actions/runs/9001"
+            },
+            "group": "mine"
+          },
+          {
+            "number": 12,
+            "title": "Fix the login timeout",
+            "url": "https://github.com/octo-org/demo-repo/pull/12",
+            "author": "octocat",
+            "isBot": false,
+            "isDraft": false,
+            "createdAt": "2026-11-21T08:00:00Z",
+            "updatedAt": "2026-11-22T09:00:00Z",
+            "mergeable": "MERGEABLE",
+            "reviewDecision": "APPROVED",
+            "requested": [],
+            "reviews": [
+              {
+                "name": "hubot-dev",
+                "state": "APPROVED"
+              }
+            ],
+            "waitsForMe": false,
+            "requestedAt": null,
+            "unresolved": 0,
+            "build": "succeeded",
+            "failedCheck": null,
+            "group": "mine"
+          },
+          {
+            "number": 13,
+            "title": "Rework the cache",
+            "url": "https://github.com/octo-org/demo-repo/pull/13",
+            "author": "octocat",
+            "isBot": false,
+            "isDraft": false,
+            "createdAt": "2026-11-21T08:00:00Z",
+            "updatedAt": "2026-11-22T09:00:00Z",
+            "mergeable": "MERGEABLE",
+            "reviewDecision": "CHANGES_REQUESTED",
+            "requested": [],
+            "reviews": [
+              {
+                "name": "hubot-dev",
+                "state": "CHANGES_REQUESTED"
+              }
+            ],
+            "waitsForMe": false,
+            "requestedAt": null,
+            "unresolved": 0,
+            "build": "succeeded",
+            "failedCheck": null,
+            "group": "mine"
+          },
+          {
+            "number": 14,
+            "title": "Update the onboarding texts",
+            "url": "https://github.com/octo-org/demo-repo/pull/14",
+            "author": "mona",
+            "isBot": false,
+            "isDraft": false,
+            "createdAt": "2026-11-19T08:00:00Z",
+            "updatedAt": "2026-11-22T09:00:00Z",
+            "mergeable": "MERGEABLE",
+            "reviewDecision": null,
+            "requested": [
+              "octocat"
+            ],
+            "reviews": [],
+            "waitsForMe": true,
+            "requestedAt": "2026-11-19T09:00:00Z",
+            "unresolved": 0,
+            "build": "running",
+            "failedCheck": null,
+            "group": "review"
+          },
+          {
+            "number": 15,
+            "title": "Bump the http client",
+            "url": "https://github.com/octo-org/demo-repo/pull/15",
+            "author": "dependabot[bot]",
+            "isBot": true,
+            "isDraft": false,
+            "createdAt": "2026-11-21T08:00:00Z",
+            "updatedAt": "2026-11-22T09:00:00Z",
+            "mergeable": "MERGEABLE",
+            "reviewDecision": null,
+            "requested": [],
+            "reviews": [],
+            "waitsForMe": false,
+            "requestedAt": null,
+            "unresolved": 0,
+            "build": "succeeded",
+            "failedCheck": null,
+            "group": "bots"
+          },
+          {
+            "number": 16,
+            "title": "Add dark theme icons",
+            "url": "https://github.com/octo-org/demo-repo/pull/16",
+            "author": "hubot-dev",
+            "isBot": false,
+            "isDraft": false,
+            "createdAt": "2026-11-21T08:00:00Z",
+            "updatedAt": "2026-11-22T09:00:00Z",
+            "mergeable": "MERGEABLE",
+            "reviewDecision": null,
+            "requested": [],
+            "reviews": [
+              {
+                "name": "mona",
+                "state": "APPROVED"
+              }
+            ],
+            "waitsForMe": false,
+            "requestedAt": null,
+            "unresolved": 0,
+            "build": "none",
+            "failedCheck": null,
+            "group": "other"
+          }
+        ]
+      }
+    ],
+    "workflows": [
+      {
+        "owner": "octo-org",
+        "repo": "demo-repo",
+        "workflow": "ci.yml",
+        "branch": "main",
+        "label": "CI",
+        "url": "https://github.com/octo-org/demo-repo/actions/workflows/ci.yml"
+      }
+    ],
+    "runs": [
+      {
+        "owner": "octo-org",
+        "repo": "demo-repo",
+        "workflow": "ci.yml",
+        "branch": "main",
+        "label": "CI",
+        "id": 9000,
+        "number": "120",
+        "title": "Merge pull request #40",
+        "event": "push",
+        "by": "mona",
+        "runBranch": "main",
+        "sha": "1abcdef0123456789abcdef0123456789abcdef",
+        "message": "Merge pull request #40 from octo-org/feature",
+        "url": "https://github.com/octo-org/demo-repo/actions/runs/9000",
+        "result": "failed",
+        "conclusion": "failure",
+        "startedAt": "2026-11-22T09:30:00Z",
+        "finishedAt": "2026-11-22T09:37:00Z"
+      },
+      {
+        "owner": "octo-org",
+        "repo": "demo-repo",
+        "workflow": "ci.yml",
+        "branch": "main",
+        "label": "CI",
+        "id": 8999,
+        "number": "119",
+        "title": "Merge pull request #39",
+        "event": "push",
+        "by": "mona",
+        "runBranch": "main",
+        "sha": "2abcdef0123456789abcdef0123456789abcdef",
+        "message": "Merge pull request #39 from octo-org/feature",
+        "url": "https://github.com/octo-org/demo-repo/actions/runs/8999",
+        "result": "succeeded",
+        "conclusion": "success",
+        "startedAt": "2026-11-22T08:30:00Z",
+        "finishedAt": "2026-11-22T08:37:00Z"
+      },
+      {
+        "owner": "octo-org",
+        "repo": "demo-repo",
+        "workflow": "ci.yml",
+        "branch": "main",
+        "label": "CI",
+        "id": 8998,
+        "number": "118",
+        "title": "Merge pull request #38",
+        "event": "push",
+        "by": "mona",
+        "runBranch": "main",
+        "sha": "3abcdef0123456789abcdef0123456789abcdef",
+        "message": "Merge pull request #38 from octo-org/feature",
+        "url": "https://github.com/octo-org/demo-repo/actions/runs/8998",
+        "result": "succeeded",
+        "conclusion": "success",
+        "startedAt": "2026-11-22T07:30:00Z",
+        "finishedAt": "2026-11-22T07:37:00Z"
+      },
+      {
+        "owner": "octo-org",
+        "repo": "demo-repo",
+        "workflow": "ci.yml",
+        "branch": "main",
+        "label": "CI",
+        "id": 8997,
+        "number": "117",
+        "title": "Merge pull request #37",
+        "event": "push",
+        "by": "mona",
+        "runBranch": "main",
+        "sha": "4abcdef0123456789abcdef0123456789abcdef",
+        "message": "Merge pull request #37 from octo-org/feature",
+        "url": "https://github.com/octo-org/demo-repo/actions/runs/8997",
+        "result": "failed",
+        "conclusion": "failure",
+        "startedAt": "2026-11-22T06:30:00Z",
+        "finishedAt": "2026-11-22T06:37:00Z"
+      },
+      {
+        "owner": "octo-org",
+        "repo": "demo-repo",
+        "workflow": "ci.yml",
+        "branch": "main",
+        "label": "CI",
+        "id": 8996,
+        "number": "116",
+        "title": "Merge pull request #36",
+        "event": "push",
+        "by": "mona",
+        "runBranch": "main",
+        "sha": "5abcdef0123456789abcdef0123456789abcdef",
+        "message": "Merge pull request #36 from octo-org/feature",
+        "url": "https://github.com/octo-org/demo-repo/actions/runs/8996",
+        "result": "succeeded",
+        "conclusion": "success",
+        "startedAt": "2026-11-22T05:30:00Z",
+        "finishedAt": "2026-11-22T05:37:00Z"
+      }
+    ],
+    "errors": []
   }
 }

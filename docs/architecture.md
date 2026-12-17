@@ -150,6 +150,8 @@ Board settings). The service `setup` has no published port. Only the board serve
 the token `SETUP_TOKEN` of `.env`. The service also checks the `Host` and the `Origin`. The board server accepts a change only
 from its own page (the `Origin` and a JSON body). Without Docker, `npm run board` starts the service in the same process. A
 save writes `config.json` and deploys the workflow only when the build changes: a change of limits or titles needs no deploy.
+An n8n node has one fixed credential and a Code node cannot call an API with one, so for an integration with one connection for each owner the build copies the API node for each connection (Switch, copies, Merge).
+
 Tokens go from the Setup panel into n8n credentials. They are never saved in a file and never sent back.
 
 **The live preview.** The Setup panel sends the unsaved settings to `POST /api/preview`. The board server runs the same query

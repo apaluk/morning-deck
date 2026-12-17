@@ -87,7 +87,7 @@ test('the picker: every kind with the number of widgets on the board; no secret 
   const n8n = fakeN8n({ credentials: [{ id: 'h1', name: 'HC', type: 'httpHeaderAuth' }] });
   const { call } = setup({ config: { ...base, credentials: { ...base.credentials, honeycomb: { id: 'h1', name: 'HC' } }, page: { ...base.page, widgets: [{ id: 'a1', kind: 'hc-slos', settings: {} }] } }, n8n });
   const { kinds } = await call('GET /api/kinds');
-  assert.deepEqual(kinds.map((k) => k.kind).sort(), ['crash', 'hc-queries', 'hc-slos', 'incidents', 'pipelines', 'play', 'prs', 'sprint']);
+  assert.deepEqual(kinds.map((k) => k.kind).sort(), ['crash', 'gh-actions', 'gh-prs', 'hc-queries', 'hc-slos', 'incidents', 'pipelines', 'play', 'prs', 'sprint']);
   const slos = kinds.find((k) => k.kind === 'hc-slos');
   assert.equal(slos.onBoard, 1);
   assert.equal(slos.connected, true);
@@ -381,4 +381,67 @@ test('tabs: the tab routes work through the request handler (the board proxies /
   assert.ok(app.findRoute('PUT', '/api/tabs/t1') && app.findRoute('DELETE', '/api/tabs/t1'));
   assert.equal(app.findRoute('DELETE', '/api/tabs'), null);
   assert.equal(read().page.tabs[0].id, 'main');
+});
+
+// ---- More than one connection: one for each owner (GitHub) ----
+const GH_ROWS = { repos: [{ owner: 'octo-org', repo: 'demo-repo' }], limits: {} };
+
+test('connections: add one for each owner; the token goes only into a new n8n credential', async () => {
+  const n8n = fakeN8n();
+  const { call, read, configFile } = setup({ config: base, n8n });
+  const first = await call('POST /api/connections/github', { owner: 'octo-org', input: { token: 'github_pat_SECRET1' } });
+  assert.deepEqual(first.connections, [{ owner: 'octo-org', name: 'GitHub · octo-org', inN8n: true }]);
+  await call('POST /api/connections/github', { owner: 'acme', name: 'Acme token', input: { token: 'github_pat_SECRET2' } });
+  assert.deepEqual(n8n.created.map((c) => [c.type, c.name, c.data.accessToken, c.data.server]), [
+    ['githubApi', 'GitHub · octo-org', 'github_pat_SECRET1', 'https://api.github.com'], ['githubApi', 'Acme token', 'github_pat_SECRET2', 'https://api.github.com']]);
+  assert.deepEqual(read().credentials.github, [{ owner: 'octo-org', name: 'GitHub · octo-org', id: 'c1' }, { owner: 'acme', name: 'Acme token', id: 'c2' }]);
+  assert.ok(!readFileSync(configFile, 'utf8').includes('SECRET'), 'no token in config.json');
+  assert.ok(!JSON.stringify(await call('GET /api/connections/github')).includes('SECRET'));
+  // the same owner again replaces its connection
+  await call('POST /api/connections/github', { owner: 'acme', input: { token: 'github_pat_SECRET3' } });
+  assert.deepEqual(read().credentials.github.map((c) => c.owner), ['octo-org', 'acme']);
+  await assert.rejects(call('POST /api/connections/github', { owner: 'a b', input: { token: 'x' } }), /Owner/);
+  await assert.rejects(call('POST /api/connections/github', { owner: 'x', input: {} }), /Fine-grained token: an answer is necessary/);
+  await assert.rejects(call('POST /api/connections/prs', { owner: 'x' }), /one connection only/);
+});
+
+test('connections: remove one only from config.json; the n8n credential stays, and the answer says so', async () => {
+  const n8n = fakeN8n({ credentials: [{ id: 'g1', name: 'GitHub · octo-org', type: 'githubApi' }, { id: 'g2', name: 'GitHub · acme', type: 'githubApi' }] });
+  const { call, read } = setup({ config: { ...base, credentials: { ...base.credentials, github: [{ owner: 'octo-org', name: 'GitHub · octo-org', id: 'g1' }, { owner: 'acme', name: 'GitHub · acme', id: 'g2' }] } }, n8n });
+  const res = await call('DELETE /api/connections/github/acme');
+  assert.match(res.note, /"GitHub · acme" stays in n8n/);
+  assert.deepEqual(res.connections.map((c) => c.owner), ['octo-org']);
+  assert.deepEqual(read().credentials.github.map((c) => c.owner), ['octo-org']);
+  assert.equal(n8n.credentials.length, 2, 'n8n keeps both credentials');
+  await assert.rejects(call('DELETE /api/connections/github/acme'), /does not exist any more/);
+});
+
+test('connections: the kind detail lists them; a widget needs a connection for each owner of its rows', async () => {
+  const github = [{ owner: 'octo-org', name: 'GitHub · octo-org', id: 'g1' }];
+  const n8n = fakeN8n({ credentials: [{ id: 'g1', name: 'GitHub · octo-org', type: 'githubApi' }] });
+  const { call, read } = setup({ config: { ...base, credentials: { ...base.credentials, github } }, n8n });
+  const detail = await call('GET /api/kinds/gh-prs');
+  assert.deepEqual([detail.connection.multiple, detail.connection.by, detail.connection.set], [true, 'owner', true]);
+  assert.deepEqual(detail.connection.connections, [{ owner: 'octo-org', name: 'GitHub · octo-org', inN8n: true }]);
+  assert.equal((await call('GET /api/kinds')).kinds.find((k) => k.kind === 'gh-prs').connected, true);
+  await assert.rejects(call('POST /api/widgets', { kind: 'gh-prs', settings: { repos: [{ owner: 'other-org', repo: 'x' }], limits: {} } }), /No GitHub connection for other-org/);
+  const saved = await call('POST /api/widgets', { kind: 'gh-prs', settings: GH_ROWS });
+  assert.equal(saved.ok, true);
+  assert.deepEqual(read().github.repos, GH_ROWS.repos, 'the list of the widget is in the integration section');
+  assert.deepEqual(read().credentials.github, github, 'saving a widget keeps the connections');
+  // without any connection: connect first
+  const none = setup({ config: base, n8n: fakeN8n() });
+  await assert.rejects(none.call('POST /api/widgets', { kind: 'gh-prs', settings: GH_ROWS }), /Connect GitHub first/);
+});
+
+test('connections: a connection whose n8n credential is gone does not count; the deploy names it and the owner without a connection', async () => {
+  const github = [{ owner: 'octo-org', name: 'GitHub · octo-org', id: 'gone' }];
+  const widgets = [{ id: 'w1', kind: 'gh-prs', settings: GH_ROWS }];
+  const n8n = fakeN8n({ credentials: [{ id: 'db1', name: 'DB', type: 'postgres' }] });
+  const { call } = setup({ config: { ...base, credentials: { ...base.credentials, github }, page: { ...base.page, widgets } }, n8n });
+  assert.equal((await call('GET /api/kinds/gh-prs')).connection.set, false);
+  const { deploy } = await call('POST /api/settings', { schedule: '*/20 * * * *' });
+  assert.equal(deploy.ok, false);
+  assert.match(deploy.error, /GitHub \(pull requests and Actions\): no n8n credential yet/);
+  assert.match(deploy.error, /the n8n credential "GitHub · octo-org" of octo-org does not exist any more/);
 });

@@ -12,6 +12,8 @@ things that need your attention. The names are in the [glossary](docs/glossary.m
 - **Honeycomb**: SLOs with compliance and error budget, and the results of your queries (for example failing requests).
 - **Sprint** (Jira): the tickets of the current sprint by stage (open, in progress, in review, in test, done) with the
   platform (Android, iOS, BFF) and the story points planned, done and in progress, with a filter on the widget (All, Android, iOS, BFF, or Mine: the tickets assigned to you).
+- **GitHub** (github.com): your pull requests and the ones that wait for your review, and the runs of GitHub Actions workflows.
+  A fine-grained token reads one owner, so you add one connection for each owner.
 - **Pipelines** (Azure DevOps): how many runs of the pipelines you select failed and succeeded in the time range you choose,
   with the failure rate, a list of the runs, and notifications when too many runs fail.
 

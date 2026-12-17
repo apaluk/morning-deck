@@ -36,7 +36,8 @@ function retime(app, clock, sizes) {
 const demo = JSON.parse(readFileSync(join(ROOT, 'test', 'fixtures', 'demo-data.json'), 'utf8'));
 // The widgets of the demo board: each widget selects everything that the demo data has. The queries run in a throwaway
 // database as text, so $1 (the settings of a widget, or the list of the widgets for the brief) is put in as a literal.
-const DEMO_WIDGETS = demoWidgets(['com.example.app', 'com.example.stall', 'com.example.stage', 'com.example.bad', 'com.example.other']);
+// (The GitHub widgets are tested on their own below: the brief tests here count the notifications of the other integrations.)
+const DEMO_WIDGETS = demoWidgets(['com.example.app', 'com.example.stall', 'com.example.stage', 'com.example.bad', 'com.example.other']).filter((w) => !w.kind.startsWith('gh-'));
 const lit = (v) => `'${JSON.stringify(v).replaceAll("'", "''")}'`;
 const bindSql = (c, widgets) => (c.sql.includes('$1') ? c.sql.replaceAll('$1', lit(c.key === 'brief' ? widgets : c.settings)) : c.sql);
 // The board with the demo widgets and the queries with $1 filled in (for the database tests)
@@ -303,7 +304,7 @@ test('the brief icons: a Lucide SVG for each item (column ico), inline, with the
   const brief = buildBoard().cards[0];
   const icons = briefIcons();
   const used = [...brief.sql.matchAll(/'[^']+'(?: AS icon)?, '([a-z-]+)'(?: AS ico)?,/g)].map((m) => m[1]);
-  assert.equal(used.length, 26, 'each brief item has an icon');
+  assert.equal(used.length, 31, 'each brief item has an icon');
   for (const n of used) assert.ok(icons[n], `board/cards/icons/${n}.svg exists`);
   assert.deepEqual(Object.keys(icons).sort(), [...new Set(used)].sort(), 'no unused icon files');
   assert.ok(readFileSync(join(ROOT, 'board', 'cards', 'icons', 'LICENSE'), 'utf8').startsWith('ISC License'));
@@ -616,7 +617,7 @@ test('every dashboard query runs as board_ro, and board_ro cannot write', { skip
     .filter((n) => n.type === 'n8n-nodes-base.postgres').map((n) => [n.name, n.parameters.query]));
   const withData = (query, data) => query.replaceAll('$1', `'${JSON.stringify(data).replaceAll("'", "''")}'`);
   const now = new Date().toISOString();
-  const { crash, incidents, honeycomb, sprint, play, pipelines, ...prs } = demo;
+  const { crash, incidents, honeycomb, sprint, play, pipelines, github, ...prs } = demo;
   sql(withData(store['Store PRs'], { ...prs, generatedAt: now, repos: [...prs.repos, { label: 'Broken', error: 'HTTP 401', mine: [], review: [] }] }));
   sql(withData(store['Store incidents'], { ...incidents, generatedAt: now }));
   sql(withData(store['Store honeycomb'], { ...honeycomb, generatedAt: now }));
@@ -625,10 +626,12 @@ test('every dashboard query runs as board_ro, and board_ro cannot write', { skip
   const shift = Date.now() - Date.parse('2026-11-22T10:00:00Z');
   const move = (t) => (t ? iso(Date.parse(t) + shift) : t);
   sql(withData(store['Store pipelines'], { ...pipelines, generatedAt: now, runs: pipelines.runs.map((r) => ({ ...r, startedAt: move(r.startedAt), finishedAt: move(r.finishedAt) })) }));
+  const moveGh = (v) => (Array.isArray(v) ? v.map(moveGh) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, ['createdAt', 'updatedAt', 'requestedAt', 'startedAt', 'finishedAt'].includes(k) ? move(x) : moveGh(x)])) : v);
+  sql(withData(store['Store GitHub'], { ...moveGh(github), generatedAt: now }));
   // the demo history is from the past: move it so that its last point is now
   sql(withData(store['Store Crashlytics'], { ...crash, generatedAt: now, apps: crash.apps.map((a) => retime(a, Date.now())) }));
   sql(withData(store['Store Play'], { ...play, generatedAt: now }));
-  assert.equal(sql("select string_agg(panel, ',' order by panel) from panel_state"), 'crash,honeycomb,incidents,pipelines,play,prs,sprint', 'one row per panel');
+  assert.equal(sql("select string_agg(panel, ',' order by panel) from panel_state"), 'crash,github,honeycomb,incidents,pipelines,play,prs,sprint', 'one row per panel');
   assert.equal(sql("select data ? 'play' from panel_state where panel = 'prs'"), 'f', 'the PR row has no Play data');
 
   const counts = (q) => sql(q, 'board_ro');
@@ -670,6 +673,18 @@ test('every dashboard query runs as board_ro, and board_ro cannot write', { skip
   for (const l of links) assert.match(l.url, /\/_build\?definitionId=\d+$/, 'the page of the pipeline, not the list of the project');
   assert.equal(manyLinks, true, 'with 2 pipelines each link has its name');
   assert.deepEqual(links.map((l) => [l.text, l.tip]), [['DevOps · Android CI', 'Azure DevOps · Android CI'], ['DevOps · iOS CI', 'Azure DevOps · iOS CI']], 'the text and the tooltip of the link');
+  // GitHub: the groups, the votes of the reviewers, the checks and the runs
+  assert.equal(counts("select string_agg(number || ':' || grp, ',' order by number) from board_gh_prs"), '11:mine,12:mine,13:mine,14:review,15:bots,16:other');
+  assert.equal(counts('select reviewer_votes::text from board_gh_prs where number = 11'), '[{"name": "hubot-dev", "vote": -5}]');
+  assert.equal(counts('select concat_ws(\'|\', build_state, failed_check) from board_gh_prs where number = 11'), 'failed|build (ubuntu)');
+  assert.equal(counts("select string_agg(result || ':' || n, ',' order by result) from (select result, count(*) n from board_gh_runs group by 1) c"), 'failed:2,succeeded:3');
+  assert.equal(counts("select count(*) from board_updates where panel = 'GitHub'"), '1');
+  const ghWidgets = demoWidgets();
+  const ghPrs = JSON.parse(sql(`select json_agg(row_to_json(q)) from (${widgetCard(ghWidgets.find((w) => w.kind === 'gh-prs')).sql}) q`.replace(/\$1/g, `'${JSON.stringify(ghWidgets.find((w) => w.kind === 'gh-prs').settings)}'::jsonb`), 'board_ro'));
+  const ghCard = cardHelpers().ghCard(ghPrs);
+  assert.deepEqual([ghCard.mine, ghCard.problems.map((x) => x.n), ghCard.tile.n, ghCard.tile.statusTone], [3, [1, 1, 2], 1, 'bad'], 'my PRs, failed checks, waiting for author, open comments, one late review');
+  assert.deepEqual(cardHelpers().ghGroups(ghPrs).map((g) => [g.key, g.rows.length, g.open]), [['mine', 3, true], ['review', 1, true], ['other', 1, true], ['bots', 1, false]], 'the groups; the bots are folded');
+  assert.deepEqual(cardHelpers().ghGroups(ghPrs.filter((p) => p.grp === 'mine')).map((g) => g.key), ['mine'], 'an empty group is not there');
   // the Incidents card on the demo data: 2 mine (1 in progress and due soon, 1 waiting), 2 unassigned (1 breached), 7 in all teams
   const incRows = JSON.parse(sql(`select json_agg(row_to_json(q)) from (${incPanel().sql}) q`, 'board_ro'));
   const ic = cardHelpers().incCard(incRows);
@@ -678,7 +693,7 @@ test('every dashboard query runs as board_ro, and board_ro cannot write', { skip
   assert.deepEqual(ic.limit.map((x) => [x.n, x.tone, x.label, x.time]), [[1, 'warn', 'due in < 24 h · next SD-1201', '5h 10m']]);
 
 
-  assert.equal(counts("select string_agg(panel, ',' order by panel) from board_updates"), 'Crashlytics,Google Play,Honeycomb,Incidents,Pipelines,Pull requests,Sprint');
+  assert.equal(counts("select string_agg(panel, ',' order by panel) from board_updates"), 'Crashlytics,GitHub,Google Play,Honeycomb,Incidents,Pipelines,Pull requests,Sprint');
   // the sprint: a row per ticket, a row per platform filter, and the numbers of the card
   assert.equal(counts('select count(*) from board_sprint'), '15');
   assert.equal(counts("select string_agg(stage || ':' || n, ',' order by o) from (select stage, min(stage_order) o, count(*) n from board_sprint group by stage) q"), 'open:4,progress:3,review:4,test:1,done:3');
