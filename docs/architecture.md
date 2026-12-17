@@ -94,20 +94,10 @@ data cannot change the query. The board does the same: it replaces `${range}` an
 from a fixed list.
 
 **Each widget query runs alone.** A broken query breaks only its widget. The page shows an error in that widget and
-draws the others.
+draws the others. Each widget also loads in its own request, so a slow query delays only its widget.
 
-**Each widget loads in its own request.** The page sends one `/api/cards?only=<id>` request for each widget, and all
-the requests start at the same time. Each widget is drawn when its own answer arrives, so a slow query delays only its
-own widget. The board server has a pool of 10 database connections, so the queries do not wait for each other. When
-the same widget loads again before its last answer arrives, the page drops the older answer.
-
-**A filter loads only the widgets that use it.** `/api/board` gives each widget `vars`: the variables that its query
-uses (`range`, `platform`). A change of the time range or of the platform filter of the sprint widget loads only the
-widgets with that variable. The Refresh button and the timer of 5 minutes load all widgets.
-
-**JIT is off in the database.** `db/board.sql` sets `jit = off` for the database. The queries are long (the
-notification panel query has many parts), so Postgres estimates a high cost and compiles them with JIT. The data is
-small: the compile took about 3.8 s, and the query ran in 2 ms. Do not turn JIT on again.
+**JIT is off in the database.** The queries are long but the data is small, so the JIT compile takes much longer than
+the query itself.
 
 **SVG is drawn by scripts.** The sanitizer of the old Grafana board removed every `<svg>` from a template. The
 board keeps the rule: templates and helpers print no `<svg>`. Scripts draw the graphs and icons after the render.
