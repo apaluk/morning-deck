@@ -100,7 +100,8 @@ export function createBoardApp({ sql, getBoard = () => buildBoard(), dataDir, ro
   const board = () => {
     const { cards } = getBoard();
     return {
-      cards: cards.map(({ sql: _sql, ...c }) => c),
+      // vars: the variables of the dashboard that the query of the card uses. The page loads again only these cards.
+      cards: cards.map(({ sql: text, ...c }) => ({ ...c, vars: Object.keys(VARS).filter((name) => text.includes(`\${${name}}`)) })),
       vars: {
         ranges: RANGES, rangeDefault: VARS.range.default, platforms: PLATFORMS, platformDefault: VARS.platform?.default,
         action_url: env.ACTION_URL || ACTION_URL,
@@ -245,7 +246,8 @@ export async function connect(env = process.env) {
   const number = (oid) => ({ to: oid, from: [oid], serialize: String, parse: Number });
   return postgres({
     host: env.PGHOST, port: env.PGPORT ? Number(env.PGPORT) : undefined, user: env.PGUSER, password: env.PGPASSWORD, database: env.PGDATABASE,
-    max: 4, idle_timeout: 30, connect_timeout: 10, onnotice: () => {},
+    // 10 connections: the page asks for each widget in its own request, so many queries run at once
+    max: 10, idle_timeout: 30, connect_timeout: 10, onnotice: () => {},
     types: { int8: number(20), numeric: number(1700) },
     connection: { statement_timeout: 20000 },
   });

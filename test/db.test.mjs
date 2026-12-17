@@ -84,6 +84,7 @@ test('store and load queries keep the latest panel data; the old crash_metrics t
   sql(readFileSync(join(ROOT, 'db', 'schema.sql'), 'utf8') + '\n' + boardSql(), ['-v', 'board_password=ro-test']);
   assert.equal(sql("select scope || ':' || granularity || ':' || young || ':' || count(*) from board_crash_history where app = $$App's a1$$ group by scope, granularity, young order by scope, granularity"),
     'all:day:false:3\nall:hour:false:2\nrelease:day:true:1\nrelease:hour:true:1');
+  assert.equal(sql('show jit'), 'off', 'JIT is off in the database (a new connection gets the setting)');
   assert.equal(sql("select count(*) from board_crash_history where app = $$App's a2$$"), '0', 'an app without history has no rows');
   assert.equal(sql("select string_agg(coalesce(version, '-'), ',' order by scope) from (select distinct scope, version from board_crash_history) v"), '-,2.0.0');
   assert.equal(sql("select concat_ws('|', t at time zone 'utc', crash_free_users, crash_free_sessions, anr_rate, users, sessions) from board_crash_history where scope = 'all' and granularity = 'hour' order by t limit 1"),

@@ -20,6 +20,14 @@ SELECT 'CREATE ROLE board_ro LOGIN' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHE
 ALTER ROLE board_ro WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD :'board_password';
 ALTER ROLE board_ro SET default_transaction_read_only = on;
 
+-- No JIT in this database. The queries of the cards are large but the data is small: the JIT compile took about 3.8 s
+-- for a query that runs in 2 ms. The setting is for new connections of every role.
+DO $$
+BEGIN
+  EXECUTE format('ALTER DATABASE %I SET jit = off', current_database());
+END
+$$;
+
 -- A JSON array, or an empty array for null and other types. jsonb_array_elements fails on a scalar.
 CREATE OR REPLACE FUNCTION board_array(j jsonb) RETURNS jsonb LANGUAGE sql IMMUTABLE AS
 $$ SELECT CASE WHEN jsonb_typeof(j) = 'array' THEN j ELSE '[]'::jsonb END $$;

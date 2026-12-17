@@ -65,12 +65,19 @@ function makeContext(card, hb) {
       // The scripts of the range chooser and the sprint chips set `var-range` and `var-platform`
       setVars: (values) => {
         const url = new URL(window.location.href);
+        const changed = new Set();
         for (const [k, v] of Object.entries(values)) {
           const name = k.replace(/^var-/, '');
-          if (name in state) { state[name] = v; url.searchParams.set(k, v); }
+          if (name in state) {
+            if (state[name] !== v) changed.add(name);
+            state[name] = v;
+            url.searchParams.set(k, v);
+          }
         }
         window.history.replaceState(null, '', url);
-        return refresh();
+        // only the cards whose query uses a changed variable load again
+        const keys = mounted().filter((c) => (c.vars ?? []).some((name) => changed.has(name))).map((c) => c.key);
+        return keys.length ? refresh(keys) : Promise.resolve();
       },
       replaceVariables: (text) => String(text).replace(/\$\{(\w+)\}/g, (all, name) => variable(name) ?? all),
     },
@@ -114,33 +121,48 @@ function boxOf(parent) {
 }
 
 // ---- The data ---------------------------------------------------------------------------------------------------
-let round = 0;
-// Loads the rows of some cards and draws them. An answer of an older refresh of all cards is dropped.
-async function load(keys, all = false) {
-  const mine = all ? ++round : round;
-  const q = new URLSearchParams({ range: state.range, platform: state.platform, only: keys.join(',') });
-  const { cards: answers } = await get(`/api/cards?${q}`);
-  if (all && mine !== round) return;
-  for (const a of answers) {
-    const card = cards.get(a.key);
-    if (!card) continue;
-    card.rows = a.rows ?? [];
-    card.error = a.error ?? null;
+// Loads the rows of some cards and draws each card when its own answer arrives. Each card has its own request, and all the
+// requests run at once. A card keeps the number of its latest request: the answer of an older request is dropped.
+async function load(keys) {
+  const results = await Promise.allSettled(keys.map(async (key) => {
+    const card = cards.get(key);
+    if (!card) return;
+    const mine = (card.seq = (card.seq ?? 0) + 1);
+    const q = new URLSearchParams({ range: state.range, platform: state.platform, only: key });
+    let answer;
+    try {
+      answer = (await get(`/api/cards?${q}`)).cards.find((a) => a.key === key);
+    } catch (e) {
+      if (mine !== card.seq) return;
+      card.error = e.message;
+      draw(card);
+      throw e;
+    }
+    if (mine !== card.seq || !answer) return;
+    card.rows = answer.rows ?? [];
+    card.error = answer.error ?? null;
     draw(card);
-  }
+  }));
+  // one failed card shows its error on the card; the page-level error is for the case that every request failed
+  const failed = results.filter((r) => r.status === 'rejected');
+  if (failed.length && failed.length === results.length) throw failed[0].reason;
 }
 const mounted = () => [...cards.values()].filter((c) => c.box);
 
-async function refresh() {
+// Loads the given cards (all the mounted cards without keys). The button is busy until every request is settled.
+let pending = 0;
+async function refresh(keys = mounted().map((c) => c.key)) {
   const button = $('refresh');
+  pending += 1;
   button.classList.add('busy');
   try {
     showError('');
-    await load(mounted().map((c) => c.key), true);
+    await load(keys);
   } catch (e) {
     showError(`The widgets could not be loaded: ${e.message}`);
   } finally {
-    button.classList.remove('busy');
+    pending -= 1;
+    if (!pending) button.classList.remove('busy');
   }
 }
 
@@ -162,7 +184,7 @@ if (viewPanel) {
     host.appendChild(frame);
     card.box = boxOf(frame);
     refresh();
-    window.setInterval(refresh, REFRESH_MS);
+    window.setInterval(() => refresh(), REFRESH_MS);
   }
 } else {
   await start();
@@ -176,7 +198,7 @@ async function start() {
   // The range chooser is in the header
   const range = [...cards.values()].find((c) => c.header);
   if (range) range.box = boxOf($('range-host'));
-  $('refresh').addEventListener('click', refresh);
+  $('refresh').addEventListener('click', () => refresh());
 
   // The items of the grid, in reading order (the order of the stacked cards on a phone)
   const placed = [...cards.values()].filter((c) => layout.places[c.key]);
@@ -478,5 +500,5 @@ async function start() {
   // The theme: the cards are drawn again (the helper `mode` gives the class of the card)
   dark.addEventListener('change', () => mounted().forEach(draw));
   await refresh();
-  window.setInterval(refresh, REFRESH_MS);
+  window.setInterval(() => refresh(), REFRESH_MS);
 }
