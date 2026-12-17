@@ -14,6 +14,9 @@ export const fileReader = (moduleUrl) => {
   return (file) => readFileSync(join(dir, file), 'utf8').replace(/\r\n/g, '\n');
 };
 
+/** The text of a script of Board UI (board/ui/<file>), for the `afterRender` of a widget that uses a shared component. */
+export const uiScript = (file) => readFileSync(fileURLToPath(new URL(`../board/ui/${file}`, import.meta.url)), 'utf8').replace(/\r\n/g, '\n');
+
 // ---- The time range ---------------------------------------------------------------------------------------------
 // The range chooser: [value, name]. The value goes into `interval '${range}'` in SQL. 90 days is the limit of the
 // Crashlytics API.

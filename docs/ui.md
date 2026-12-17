@@ -234,6 +234,14 @@ every icon (`icon(name)` of `board/ui/icons.js`): no template has an `<svg>`. Th
 
 On a tablet or a phone (up to 1099 px) the grip is hidden: the widgets can be edited, added and removed, not moved.
 
+## Reviewer chips, build cell, run ring and run rows: `rvs`, `bld`, `ring`, `prun`
+
+Shared by Pull requests, GitHub pull requests, Pipelines and GitHub Actions. `rvs` is a row of `ui-chip` (helper `votes`),
+`bld` is a status dot with the text of the build (helper `buildText`). The ring (`ring`, `ring-side`, `ring-fail`) and the run rows
+(`prun`) belong to a root with the class `pipes`. Their script is `board/ui/runs.js`: a widget loads it with
+`uiScript('runs.js')` (`scripts/card-kit.mjs`) and gives the columns of the helper `pipeStats` (`tool` names the tool of the link).
+These classes keep their old names and are the next to get the `ui-` prefix.
+
 ## Not in Board UI
 
 These parts belong to one widget: the time range, the pipeline ring, the Google Play stepper and logo, the Crashlytics
