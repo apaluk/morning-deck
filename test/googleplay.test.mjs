@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runAll, exampleConfig } from './harness.mjs';
 
-const CONFIG_JS = 'panels/googleplay/play-config.js';
-const SNAPSHOT_JS = 'panels/googleplay/play-snapshot.js';
+const CONFIG_JS = 'integrations/googleplay/play-config.js';
+const SNAPSHOT_JS = 'integrations/googleplay/play-snapshot.js';
 
 const app = (label, packageName, console) => ({ label, packageName, console });
 const release = (status, extra = {}) => ({ name: '1.2.3', versionCodes: ['123'], status, ...extra });
@@ -160,7 +160,7 @@ test('snapshot: the rollout percent has one decimal, so a small rollout is not 0
 
 test('the Play API calls retry: a short 503 from Google does not empty the rollout card', async () => {
   const { readFileSync } = await import('node:fs');
-  const nodes = JSON.parse(readFileSync(new URL('../panels/googleplay/workflow.json', import.meta.url), 'utf8')).nodes;
+  const nodes = JSON.parse(readFileSync(new URL('../integrations/googleplay/workflow.json', import.meta.url), 'utf8')).nodes;
   for (const name of ['Open Play edit', 'Get Play tracks', 'Close Play edit']) {
     const n = nodes.find((x) => x.name === name);
     assert.deepEqual([n.retryOnFail, n.maxTries, n.waitBetweenTries, n.onError], [true, 3, 5000, 'continueRegularOutput'], name);

@@ -12,7 +12,7 @@
       "parameters": {
         "mode": "runOnceForAllItems",
         "language": "javaScript",
-        "jsCode": "@file:panels/incidents/incidents-config.js"
+        "jsCode": "@file:integrations/incidents/incidents-config.js"
       }
     },
     {
@@ -92,14 +92,14 @@
       "parameters": {
         "mode": "runOnceForAllItems",
         "language": "javaScript",
-        "jsCode": "@file:panels/incidents/incidents-snapshot.js"
+        "jsCode": "@file:integrations/incidents/incidents-snapshot.js"
       },
       "onError": "continueRegularOutput"
     },
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "@file:panels/incidents/store.sql",
+        "query": "@file:integrations/incidents/store.sql",
         "options": {
           "queryReplacement": "={{ [JSON.stringify($json)] }}"
         }

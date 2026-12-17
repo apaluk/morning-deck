@@ -1,5 +1,5 @@
 // The widget of the pull requests: the query, the template and the script (scripts/cards.mjs builds the cards from it).
-// The query reads only the views of view.sql and gets the settings of its widget as $1. See panels/incidents/card.mjs
+// The query reads only the views of view.sql and gets the settings of its widget as $1. See integrations/incidents/card.mjs
 // for the parts.
 import { SETTINGS, fileReader, pick } from '../../scripts/card-kit.mjs';
 
@@ -10,7 +10,7 @@ export const name = 'Pull requests';
 // Target branches that the PR table does not show
 const DEFAULT_BRANCHES = ['develop', 'main', 'master'];
 
-/** The widget kinds (setup.widgets in panel.json). See panels/incidents/card.mjs. */
+/** The widget kinds (setup.widgets in panel.json). See integrations/incidents/card.mjs. */
 export const kinds = {
   prs: {
     size: [5, 5],

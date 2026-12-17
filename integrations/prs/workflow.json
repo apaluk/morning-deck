@@ -2,7 +2,7 @@
   "nodes": [
     {
       "parameters": {
-        "jsCode": "@file:panels/prs/prs-config.js"
+        "jsCode": "@file:integrations/prs/prs-config.js"
       },
       "id": "0a124d13-a071-4361-b8ba-432aaa6ff001",
       "name": "Config",
@@ -35,7 +35,7 @@
     },
     {
       "parameters": {
-        "jsCode": "@file:panels/prs/flatten-prs.js"
+        "jsCode": "@file:integrations/prs/flatten-prs.js"
       },
       "id": "25b9fb49-1036-46fe-a553-da681e5b0535",
       "name": "Flatten PRs",
@@ -70,7 +70,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "@file:panels/prs/count-comments.js"
+        "jsCode": "@file:integrations/prs/count-comments.js"
       },
       "id": "ee29224a-0adf-4054-bd3d-bdcb6aa39c1d",
       "name": "Count comments",
@@ -104,7 +104,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "@file:panels/prs/last-push.js"
+        "jsCode": "@file:integrations/prs/last-push.js"
       },
       "id": "d2364090-5a39-4928-835a-1cf3cdfb5dad",
       "name": "Last push",
@@ -138,7 +138,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "@file:panels/prs/build-status.js"
+        "jsCode": "@file:integrations/prs/build-status.js"
       },
       "id": "b7b7cba8-0da2-40fb-baf5-5e6662348e96",
       "name": "Build status",
@@ -151,7 +151,7 @@
     },
     {
       "parameters": {
-        "jsCode": "@file:panels/prs/save-snapshot.js"
+        "jsCode": "@file:integrations/prs/save-snapshot.js"
       },
       "id": "301a3497-b212-4470-add5-49132432657a",
       "name": "Save snapshot",
@@ -239,7 +239,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "@file:panels/prs/failed-step.js"
+        "jsCode": "@file:integrations/prs/failed-step.js"
       },
       "id": "999f0da6-4ce9-4864-9810-cb8e7b0893fc",
       "name": "Failed step",
@@ -282,7 +282,7 @@
     },
     {
       "parameters": {
-        "jsCode": "@file:panels/prs/prepare-action.js"
+        "jsCode": "@file:integrations/prs/prepare-action.js"
       },
       "id": "7a161699-505a-4022-a337-4afa8284115f",
       "name": "Prepare action",
@@ -319,7 +319,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "@file:panels/prs/store.sql",
+        "query": "@file:integrations/prs/store.sql",
         "options": {
           "queryReplacement": "={{ [JSON.stringify($json)] }}"
         }

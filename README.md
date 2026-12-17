@@ -83,7 +83,7 @@ npm run deploy    # build, write into your n8n workflow and publish (-- --dry fo
 npm run board     # the board server on this computer (needs PGHOST, PGUSER, PGPASSWORD and PGDATABASE; in Docker: the service `board`)
 ```
 
-To change a rule (for example, what counts as "ready to merge"), edit the source in `panels/`, add a test, and run
+To change a rule (for example, what counts as "ready to merge"), edit the source in `integrations/`, add a test, and run
 `npm run deploy`. To add an integration, see [docs/adding-an-integration.md](docs/adding-an-integration.md).
 
 ## Project layout
@@ -92,7 +92,7 @@ To change a rule (for example, what counts as "ready to merge"), edit the source
 config.example.json    settings: repos, apps, queue, pipelines, thresholds, credential names
 workflow/              template.json (the shared n8n nodes: triggers, morning message; with %%config%% and @file: placeholders),
                        collect.js and load.sql (the answer of the refresh webhook)
-panels/<name>/         one folder per integration, with all its layers: panel.json (setup fields), setup.mjs, workflow.json (n8n
+integrations/<name>/         one folder per integration, with all its layers: panel.json (setup fields), setup.mjs, workflow.json (n8n
                        nodes) and the Code node sources, store.sql (saves the snapshot), view.sql (its board_* views), card.mjs
                        and the templates and scripts (its widgets), brief.mjs (its notifications). Delete the folder to remove it.
 db/                    schema.sql (tables), board.sql and board-end.sql (read-only role, the frame of the views)

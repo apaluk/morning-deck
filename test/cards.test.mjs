@@ -342,11 +342,11 @@ test('no card HTML has <svg>: the SVG comes from a script after the render', () 
   const play = buildBoard().cards.find((p) => p.key === 'play');
   assert.match(play.template, /<span class="pl-logo" aria-hidden="true"><\/span>/);
   assert.match(play.emptyTemplate, /<span class="pl-logo" aria-hidden="true"><\/span>/);
-  assert.ok(play.script.includes(readFileSync(join(ROOT, 'panels', 'googleplay', 'play-logo.js'), 'utf8')));
+  assert.ok(play.script.includes(readFileSync(join(ROOT, 'integrations', 'googleplay', 'play-logo.js'), 'utf8')));
   // run the logo script: 4 coloured paths, once only
   const node = (tag) => ({ tag, attrs: {}, kids: [], setAttribute(k, v) { this.attrs[k] = v; }, appendChild(c) { this.kids.push(c); } });
   const span = { firstChild: null, kids: [], appendChild(c) { this.kids.push(c); this.firstChild = c; } };
-  const run = () => new Function('context', 'document', readFileSync(join(ROOT, 'panels', 'googleplay', 'play-logo.js'), 'utf8'))(
+  const run = () => new Function('context', 'document', readFileSync(join(ROOT, 'integrations', 'googleplay', 'play-logo.js'), 'utf8'))(
     { element: { querySelectorAll: () => [span] } }, { createElementNS: (ns, tag) => node(tag) });
   run(); run();
   assert.equal(span.kids.length, 1);

@@ -6,8 +6,8 @@
 //
 // What it does: it saves the widgets of config.json (page.widgets), the connection of an integration (an n8n
 // credential), the board settings (the morning message and the schedule), and it deploys the workflow when the saved
-// change needs it. The fields of an integration are in panels/<name>/panel.json -> setup, optional functions in
-// panels/<name>/setup.mjs: credentialData(input, values), lookup({ values, input, http, saved }), fromLink(link) and
+// change needs it. The fields of an integration are in integrations/<name>/panel.json -> setup, optional functions in
+// integrations/<name>/setup.mjs: credentialData(input, values), lookup({ values, input, http, saved }), fromLink(link) and
 // normalize(config).
 // - Tokens and keys go from the request to this server and straight into an n8n credential. They are not saved in a
 //   file, not logged and never sent back.
@@ -37,7 +37,7 @@ export function createSetupApp({
   httpGet = basicGet,
   panels = PANELS,
   wait = 1000, // between two tries of the first refresh
-  loadHooks = (name) => import(pathToFileURL(join(ROOT, 'panels', name, 'setup.mjs')).href),
+  loadHooks = (name) => import(pathToFileURL(join(ROOT, 'integrations', name, 'setup.mjs')).href),
 } = {}) {
   // An empty SETUP_TOKEN gives a random token that nobody knows: the service refuses every request (fail closed).
   const token = env.SETUP_TOKEN || randomBytes(24).toString('hex');

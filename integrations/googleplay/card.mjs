@@ -1,6 +1,6 @@
 // The widget of Google Play (Release Rollout): the query, the templates and the script (scripts/cards.mjs builds the
 // cards from it). The query reads only the views of view.sql and gets the settings of its widget as $1. See
-// panels/incidents/card.mjs for the parts.
+// integrations/incidents/card.mjs for the parts.
 import { SETTINGS, fileReader, pick } from '../../scripts/card-kit.mjs';
 
 const read = fileReader(import.meta.url);
@@ -10,7 +10,7 @@ export const name = 'Google Play';
 // The default of the alert limit (the same as in panel.json), used when the settings of a widget have no value.
 export const STALLED_DAYS = 3;
 
-/** The widget kinds (setup.widgets in panel.json). See panels/incidents/card.mjs. */
+/** The widget kinds (setup.widgets in panel.json). See integrations/incidents/card.mjs. */
 export const kinds = {
   // The rollout card reads one query: one row per track release, with the time n8n first saw it (seen_ms) and baseline.
   // Tracks: internal, alpha/closed, beta/open, production, then the others. The releases of one track keep the order of

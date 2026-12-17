@@ -1,5 +1,5 @@
 // The shared parts of the widget SQL and the brief items: the files of an integration folder, the time range and the
-// settings of a widget in SQL. panels/<name>/card.mjs and panels/<name>/brief.mjs import them, and scripts/cards.mjs
+// settings of a widget in SQL. integrations/<name>/card.mjs and integrations/<name>/brief.mjs import them, and scripts/cards.mjs
 // (the frame of the board) too. This module imports nothing of the board, so an integration can import it.
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

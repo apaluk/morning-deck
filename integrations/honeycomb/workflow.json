@@ -53,7 +53,7 @@
       "parameters": {
         "mode": "runOnceForAllItems",
         "language": "javaScript",
-        "jsCode": "@file:panels/honeycomb/honeycomb-calls.js"
+        "jsCode": "@file:integrations/honeycomb/honeycomb-calls.js"
       },
       "onError": "continueRegularOutput"
     },
@@ -103,14 +103,14 @@
       "parameters": {
         "mode": "runOnceForAllItems",
         "language": "javaScript",
-        "jsCode": "@file:panels/honeycomb/honeycomb-snapshot.js"
+        "jsCode": "@file:integrations/honeycomb/honeycomb-snapshot.js"
       },
       "onError": "continueRegularOutput"
     },
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "@file:panels/honeycomb/store.sql",
+        "query": "@file:integrations/honeycomb/store.sql",
         "options": {
           "queryReplacement": "={{ [JSON.stringify($json)] }}"
         }

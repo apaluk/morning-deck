@@ -1,5 +1,5 @@
 // The widget of the pipelines: the query, the template and the script (scripts/cards.mjs builds the cards from it). The
-// query reads only the views of view.sql and gets the settings of its widget as $1. See panels/incidents/card.mjs for
+// query reads only the views of view.sql and gets the settings of its widget as $1. See integrations/incidents/card.mjs for
 // the parts.
 import { SETTINGS, count, fileReader, lim, pick, rangeName } from '../../scripts/card-kit.mjs';
 
@@ -10,7 +10,7 @@ export const name = 'Pipelines';
 // The title of the Pipelines card: "Pipelines · Android CI · iOS CI" (helper pipeStats, names), or "Pipelines".
 const PIPELINES_TITLE = 'Pipelines{{#if names}} · {{names}}{{/if}}';
 
-/** The widget kinds (setup.widgets in panel.json). See panels/incidents/card.mjs. range: the name in the range chooser. */
+/** The widget kinds (setup.widgets in panel.json). See integrations/incidents/card.mjs. range: the name in the range chooser. */
 export const kinds = {
   pipelines: {
     size: [5, 5],

@@ -1,5 +1,5 @@
 // The notifications of the pipelines, for the notification panel and the morning message (scripts/cards.mjs → briefSql).
-// See panels/incidents/brief.mjs for the parts: ctes (WITH parts, names unique on the whole brief, they can read the
+// See integrations/incidents/brief.mjs for the parts: ctes (WITH parts, names unique on the whole brief, they can read the
 // widgets `w`: id, kind, settings s, place pos) and items (SELECTs with the columns of the brief items). The items read
 // only the views of view.sql and run as board_ro.
 import { lim, pick, rangeName } from '../../scripts/card-kit.mjs';

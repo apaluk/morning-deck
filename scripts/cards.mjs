@@ -3,7 +3,7 @@
 //
 // The board has one card for each widget of config.json → page.widgets (scripts/widgets.mjs), and the brief (what needs
 // you now) on the left. The widgets flow into rows right of the brief.
-// This module is the frame. Each integration brings its own parts in its folder panels/<name>/ (docs/adding-an-integration.md):
+// This module is the frame. Each integration brings its own parts in its folder integrations/<name>/ (docs/adding-an-integration.md):
 // - card.mjs: the widget kinds: the query, the templates and the script of a widget, its size and its default place,
 // - brief.mjs: its notifications (the brief items),
 // - view.sql: the views that the query and the items read (scripts/db-views.mjs).
@@ -24,9 +24,9 @@ const BRIEF_MAX = 8;
 const BRIEF_VIEWS_MARK = '__VIEWS__';
 export const ACTION_URL = 'http://localhost:5678/webhook/morning-deck/action';
 
-// ---- The integrations (panels/<name>/card.mjs and brief.mjs) ---------------------------------------------------------
+// ---- The integrations (integrations/<name>/card.mjs and brief.mjs) ---------------------------------------------------------
 const panelModule = async (name, file) => {
-  const path = join(ROOT, 'panels', name, file);
+  const path = join(ROOT, 'integrations', name, file);
   return existsSync(path) ? import(pathToFileURL(path).href) : null;
 };
 /**
@@ -35,7 +35,7 @@ const panelModule = async (name, file) => {
  */
 export const PARTS = (await Promise.all(Object.keys(INTEGRATIONS).map(async (name) => {
   const [card, brief] = await Promise.all([panelModule(name, 'card.mjs'), panelModule(name, 'brief.mjs')]);
-  return { name, dir: join(ROOT, 'panels', name), title: card?.name ?? null, kinds: card?.kinds ?? {}, vars: card?.vars ?? {}, ctes: brief?.ctes ?? [], items: brief?.items ?? [] };
+  return { name, dir: join(ROOT, 'integrations', name), title: card?.name ?? null, kinds: card?.kinds ?? {}, vars: card?.vars ?? {}, ctes: brief?.ctes ?? [], items: brief?.items ?? [] };
 })));
 /** The widget kinds that have a card: kind → { size, order, detail, range, card, dir, integration }. */
 const KIND_CARDS = Object.fromEntries(PARTS.flatMap((p) => Object.entries(p.kinds).map(([kind, def]) => [kind, { ...def, dir: p.dir, integration: p.name }])));
@@ -267,6 +267,6 @@ export const VARS = {
   range: { values: RANGES.map(([v]) => v), default: RANGE_DEFAULT },
   ...Object.fromEntries(Object.entries(PART_VARS).map(([name, v]) => [name, { values: v.options.map(([value]) => value), default: v.default }])),
 };
-// The filter of the sprint widget: [value, name] (panels/sprint/card.mjs). Empty without the sprint integration.
+// The filter of the sprint widget: [value, name] (integrations/sprint/card.mjs). Empty without the sprint integration.
 export const PLATFORMS = PART_VARS.platform?.options ?? [];
 export const PLATFORM_DEFAULT = PART_VARS.platform?.default;

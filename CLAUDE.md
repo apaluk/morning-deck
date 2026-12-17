@@ -2,8 +2,14 @@
 
 A personal board: PRs (Azure DevOps), Crashlytics and incidents (Jira Service Management). n8n syncs
 the data into Postgres.
-Read `README.md` and `docs/architecture.md` first. `docs/adding-an-integration.md` explains `panel.json` and `setup.mjs`.
+Read `README.md` and `docs/architecture.md` first. `docs/adding-an-integration.md` explains the files of an integration.
 The names are in `docs/glossary.md`.
+
+Each integration is in one folder, `integrations/<name>/`: `panel.json`, `setup.mjs`, the Code node `*.js` files, `store.sql`,
+`workflow.json` (its n8n nodes), `view.sql` (its `board_*` views), `card.mjs` and `*.hbs` (its widgets) and `brief.mjs`
+(its notifications). Delete the folder to remove the integration from every layer. `test/integrations.test.mjs` checks
+that each integration uses only its own snapshot and views. The shared parts are `workflow/template.json`, `db/board.sql`,
+`db/board-end.sql`, `scripts/cards.mjs`, `scripts/card-kit.mjs`, `board/cards/` and `board/ui/`.
 
 ## Commands
 
@@ -14,9 +20,10 @@ The names are in `docs/glossary.md`.
   and opens it. The widgets, their connections and the board settings are set on the board itself (edit mode, the Setup panel,
   Board settings). The setup service (`scripts/setup-ui.mjs`, an API with no page) is the Docker service `setup`, with no published
   port; only the board server calls it. `npm run setup:cli` asks everything in the terminal.
-- `npm run board`: the board server on this computer (`scripts/board-server.mjs`; the widgets are in `scripts/cards.mjs` and
-  `board/cards/`). It starts the setup service in the same process. In Docker it is the service `board` on http://localhost:3000 (`BOARD_PORT` in `.env`). The service
-  `db-init` runs `db/schema.sql` and `db/board.sql` before it starts.
+- `npm run board`: the board server on this computer (`scripts/board-server.mjs`; the widgets are in `integrations/<name>/card.mjs`, collected
+  by `scripts/cards.mjs`). It starts the setup service in the same process. In Docker it is the service `board` on http://localhost:3000 (`BOARD_PORT` in `.env`). The service
+  `db-init` runs `db/schema.sql`, `db/board.sql`, each `integrations/<name>/view.sql` and `db/board-end.sql` before it starts
+  (`scripts/db-views.mjs` has the same list for the tests).
 
 ## Rules
 
@@ -29,10 +36,13 @@ The names are in `docs/glossary.md`.
 - Each detail view (`viewPanel`) has the "← Back to the board" link at the top left, before the content.
   A test in `test/board.test.mjs` checks this.
 - Deploy each finished change to the live stack when `npm test` passes. Do not wait for the user to ask.
-  For a change to the widgets, `scripts/board*.mjs`, `scripts/cards.mjs`, `board/` or `db/board.sql`, run
-  `docker compose up -d --build db-init board` from the worktree that has the change. For a change to the setup
-  service (`scripts/setup-ui.mjs`, `scripts/widgets.mjs`, `panels/*/setup.mjs`), also run `docker compose up -d --force-recreate setup`.
-  For a change to the n8n workflow, also run `npm run deploy`.
+  For a change to the widgets, the views or the brief (`integrations/*/card.mjs`, `integrations/*/*.hbs`, the widget scripts in
+  `integrations/*/`, `integrations/*/brief.mjs`, `integrations/*/view.sql`, `scripts/board*.mjs`, `scripts/cards.mjs`, `scripts/card-kit.mjs`,
+  `board/`, `db/board.sql` or `db/board-end.sql`), run `docker compose up -d --build db-init board` from the worktree that
+  has the change. For a change to the setup service (`scripts/setup-ui.mjs`, `scripts/widgets.mjs`, `scripts/build.mjs`,
+  `integrations/*/setup.mjs`), also run `docker compose up -d --force-recreate setup`.
+  For a change to the n8n workflow (`workflow/`, `integrations/*/workflow.json`, `integrations/*/panel.json`, the Code node files or
+  `integrations/*/store.sql`), also run `npm run deploy`.
   Then check the live result in the browser pane: open http://localhost:3000 and read the DOM of the changed widget
   (`javascript_tool`), for example that the new elements are there and visible.
   A passing test is not a live check.

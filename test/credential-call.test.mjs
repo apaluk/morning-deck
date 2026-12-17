@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { callWithCredential, authOf } from '../scripts/n8n.mjs';
-import sprintSetup, { buildJql, normalize, credentialData, lookup, fromLink } from '../panels/sprint/setup.mjs';
+import sprintSetup, { buildJql, normalize, credentialData, lookup, fromLink } from '../integrations/sprint/setup.mjs';
 import { exampleConfig } from './harness.mjs';
 
 function fakeApi({ deleteFailures = 0 } = {}) {
@@ -120,7 +120,7 @@ test('sprint setup: when n8n cannot read the fields, the IDs are typed (no place
   assert.deepEqual([r.config.storyPointsField, r.config.sprintField], ['customfield_12345', 'customfield_12346']);
 });
 
-// ---- The functions of the setup page (panels/sprint/setup.mjs, panel.json → setup) ---------------------------------
+// ---- The functions of the setup page (integrations/sprint/setup.mjs, panel.json → setup) ---------------------------------
 test('sprint: the JQL is built from the project and the components; an own JQL wins; the site loses its slash', () => {
   assert.equal(buildJql({ project: 'ABC' }), 'project = ABC AND sprint in openSprints() ORDER BY Rank');
   assert.equal(buildJql({ project: 'ABC', components: ['Android-App', 'BFF Backend'] }), 'project = ABC AND sprint in openSprints() AND component in (Android-App, "BFF Backend") ORDER BY Rank');

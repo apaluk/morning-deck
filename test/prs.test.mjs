@@ -10,12 +10,12 @@ const pr = (over = {}) => ({
   ...over,
 });
 const repoCfg = exampleConfig.prs.repos.map((r) => ({ ...r, me: exampleConfig.prs.me }));
-const snapshot = (prs, listed = repoCfg.map(() => ({ value: [] }))) => runAll('panels/prs/save-snapshot.js', { input: prs, nodes: { Config: repoCfg, 'List active PRs': listed } });
+const snapshot = (prs, listed = repoCfg.map(() => ({ value: [] }))) => runAll('integrations/prs/save-snapshot.js', { input: prs, nodes: { Config: repoCfg, 'List active PRs': listed } });
 const mine = (prs) => snapshot(prs).output[0].repos[0].mine;
 
 test('prs-config: one item per repo with a repo name, login in lower case', () => {
   const config = { ...exampleConfig, prs: { ...exampleConfig.prs, me: 'Me@Example.com', repos: [...exampleConfig.prs.repos, { label: 'X', org: 'o', project: 'p', repo: '' }] } };
-  const { output } = runAll('panels/prs/prs-config.js', { config });
+  const { output } = runAll('integrations/prs/prs-config.js', { config });
   assert.equal(output.length, 2);
   assert.equal(output[0].me, 'me@example.com');
   assert.equal(output[0].lead, undefined);
@@ -69,7 +69,7 @@ test('mine is sorted by last push, newest first; nothing is saved in static data
 const build = (id, defId, status, result, queueTime) => ({
   id, definition: { id: defId }, status, result, queueTime, _links: { web: { href: `https://ci/${id}` } },
 });
-const buildStatus = (builds, policies = [], lastPushAt = '2026-01-01T00:00:00Z') => runEach('panels/prs/build-status.js', {
+const buildStatus = (builds, policies = [], lastPushAt = '2026-01-01T00:00:00Z') => runEach('integrations/prs/build-status.js', {
   json: { value: policies },
   items: { 'Last push': pr({ lastPushAt }), 'Get builds': { value: builds } },
 }).build;
@@ -95,7 +95,7 @@ test('build status: expired from the build policy or from a push after the build
 });
 
 test('failed step: the failed task with its job name', () => {
-  const out = runEach('panels/prs/failed-step.js', {
+  const out = runEach('integrations/prs/failed-step.js', {
     json: { records: [
       { id: 'j', type: 'Job', name: 'Lint', result: 'failed' },
       { id: 't', parentId: 'j', type: 'Task', name: 'Run lint', result: 'failed', issues: [{ type: 'error', message: 'boom' }] },
@@ -107,7 +107,7 @@ test('failed step: the failed task with its job name', () => {
 });
 
 test('prepare action: builds the DevOps call and rejects bad input', () => {
-  const act = (body) => runAll('panels/prs/prepare-action.js', { input: [{ body }] }).output[0];
+  const act = (body) => runAll('integrations/prs/prepare-action.js', { input: [{ body }] }).output[0];
   assert.deepEqual(act({ action: 'rerun', org: 'o', project: 'P', buildId: '42' }),
     { method: 'PATCH', url: 'https://dev.azure.com/o/P/_apis/build/builds/42?retry=true&api-version=7.1', body: {} });
   assert.match(act({ action: 'rebuild', org: 'o', project: 'P', evaluationId: '11111111-2222-3333-4444-555555555555' }).url, /policy\/evaluations\/1111/);

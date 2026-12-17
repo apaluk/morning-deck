@@ -74,7 +74,7 @@ Postgres keeps the latest snapshot of each integration as `jsonb`.
 **Integrations are independent.** Each integration ends with its own Store node. The HTTP and Postgres nodes continue
 on errors. A wrong credential then breaks only that integration. The notification panel shows it as "No fresh data".
 
-**One folder for each integration.** An integration has all its parts in `panels/<name>/`: the n8n nodes
+**One folder for each integration.** An integration has all its parts in `integrations/<name>/`: the n8n nodes
 (`workflow.json` and the Code node sources), the Store node SQL (`store.sql`), its views (`view.sql`), its widget kinds
 (`card.mjs` and the templates and scripts), its notifications (`brief.mjs`) and its setup (`panel.json`, `setup.mjs`).
 The build, the server and `db-init` collect the parts of all folders. Delete the folder, and the integration is gone

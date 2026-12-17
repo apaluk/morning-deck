@@ -12,7 +12,7 @@
       "parameters": {
         "mode": "runOnceForAllItems",
         "language": "javaScript",
-        "jsCode": "@file:panels/crashlytics/crash-config.js"
+        "jsCode": "@file:integrations/crashlytics/crash-config.js"
       },
       "onError": "continueRegularOutput"
     },
@@ -57,7 +57,7 @@
       "parameters": {
         "mode": "runOnceForAllItems",
         "language": "javaScript",
-        "jsCode": "@file:panels/crashlytics/crash-snapshot.js"
+        "jsCode": "@file:integrations/crashlytics/crash-snapshot.js"
       },
       "onError": "continueRegularOutput"
     },
@@ -73,7 +73,7 @@
       "parameters": {
         "mode": "runOnceForAllItems",
         "language": "javaScript",
-        "jsCode": "@file:panels/crashlytics/latest-issues.js"
+        "jsCode": "@file:integrations/crashlytics/latest-issues.js"
       },
       "onError": "continueRegularOutput"
     },
@@ -109,7 +109,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "@file:panels/crashlytics/store.sql",
+        "query": "@file:integrations/crashlytics/store.sql",
         "options": {
           "queryReplacement": "={{ [JSON.stringify($json)] }}"
         }

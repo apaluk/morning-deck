@@ -1,5 +1,5 @@
 // The widgets of Crashlytics: the query, the template and the script (scripts/cards.mjs builds the cards from it). The
-// query reads only the views of view.sql and gets the settings of its widget as $1. See panels/incidents/card.mjs for
+// query reads only the views of view.sql and gets the settings of its widget as $1. See integrations/incidents/card.mjs for
 // the parts. The graphs show the time range: hourly points up to 7 days, daily points for 30 and 90 days (rangeSeries).
 import { SETTINGS, count, fileReader, lim, longRange, pick, shortRange, stepOf, tone } from '../../scripts/card-kit.mjs';
 
@@ -42,7 +42,7 @@ FROM board_crash_apps a ${totalsJoin(scope)}
 WHERE ${pick(SETTINGS, 'apps', [['appId', 'a.app_id']])}${release ? ' AND a.version IS NOT NULL' : ''} ORDER BY a.app`;
 };
 
-/** The widget kinds (setup.widgets in panel.json). See panels/incidents/card.mjs. range: the name in the range chooser. */
+/** The widget kinds (setup.widgets in panel.json). See integrations/incidents/card.mjs. range: the name in the range chooser. */
 export const kinds = {
   crash: {
     size: [9, 7],

@@ -1,9 +1,9 @@
 -- The end of the views. db-init runs this file last: after db/board.sql and the views of each integration
--- (panels/<name>/view.sql). Every statement is idempotent.
+-- (integrations/<name>/view.sql). Every statement is idempotent.
 
 -- board_errors: the errors of the last sync of all integrations (columns panel, source, message, generated_at), and
 -- board_updates: the time of the last sync of each integration (columns panel, generated_at). panel is the name of the
--- integration (the `name` of panels/<name>/card.mjs). Each integration has a view board_errors_<name> and a view
+-- integration (the `name` of integrations/<name>/card.mjs). Each integration has a view board_errors_<name> and a view
 -- board_updates_<name>; these two views are the union of them. An integration that is not there has no rows.
 DO $$
 DECLARE errors text; updates text;

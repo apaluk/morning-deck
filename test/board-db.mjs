@@ -53,7 +53,10 @@ export async function startDemoDb() {
   sql(withData(store['Store PRs'], { ...prs, generatedAt: now }));
   sql(withData(store['Store incidents'], { ...incidents, generatedAt: now }));
   sql(withData(store['Store honeycomb'], { ...honeycomb, generatedAt: now }));
-  sql(withData(store['Store sprint'], { ...sprint, generatedAt: now }));
+  // the demo sprint has fixed dates: move them so that the sprint ends in 1 day (the brief shows it in its last 2 days)
+  const sprintShift = Date.now() + 86400000 - Date.parse(sprint.boards[0].sprint.endDate);
+  const resprint = (s) => ({ ...s, startDate: iso(Date.parse(s.startDate) + sprintShift), endDate: iso(Date.parse(s.endDate) + sprintShift) });
+  sql(withData(store['Store sprint'], { ...sprint, generatedAt: now, boards: sprint.boards.map((b) => ({ ...b, sprint: resprint(b.sprint) })) }));
   // the demo runs are from the past: move them so that the newest run finished 2 hours ago
   const shift = Date.now() - Date.parse('2026-11-22T10:00:00Z');
   const move = (t) => (t ? iso(Date.parse(t) + shift) : t);

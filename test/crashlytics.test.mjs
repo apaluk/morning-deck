@@ -9,7 +9,7 @@ const KEYS = ['summary', 'anr', 'versions', 'versionsAnr', 'historyHour', 'histo
 const RELEASE_KEYS = ['releaseHour', 'releaseDay', 'releaseHourAnr', 'releaseDayAnr', 'releaseTotal24h', 'releaseTotal30d', 'releaseTotal24hAnr', 'releaseTotal30dAnr'];
 
 test('crash config: summary, ANR, version and history requests per app, with the time windows', () => {
-  const { output } = runAll('panels/crashlytics/crash-config.js', { now: NOW });
+  const { output } = runAll('integrations/crashlytics/crash-config.js', { now: NOW });
   assert.deepEqual(output.map((r) => r.key), KEYS);
   const app = exampleConfig.crashlytics.apps[0];
   assert.ok(output[0].url.startsWith(`https://firebasecrashlytics.googleapis.com/v1alpha/projects/${app.projectNumber}/apps/${app.appId}/reports/appSummary?`));
@@ -41,14 +41,14 @@ test('crash config: summary, ANR, version and history requests per app, with the
 test('crash config: no ANR requests for an app without ANR tracking', () => {
   const config = structuredClone(exampleConfig);
   config.crashlytics.apps[0].anr = false;
-  const { output } = runAll('panels/crashlytics/crash-config.js', { now: NOW, config });
+  const { output } = runAll('integrations/crashlytics/crash-config.js', { now: NOW, config });
   assert.deepEqual(output.map((r) => r.key), ['summary', 'versions', 'historyHour', 'historyDay', 'total24h', 'total30d']);
 });
 
 test('latest release issues: top and new crashes and the history, filtered to the newest version', () => {
-  const reqs = runAll('panels/crashlytics/crash-config.js', { now: NOW }).output;
+  const reqs = runAll('integrations/crashlytics/crash-config.js', { now: NOW }).output;
   const responses = reqs.map((r) => (r.key === 'versions' ? { groups: [{ version: { displayName: '2.0.0 (200)' } }, { version: { displayName: '1.9.0 (190)' } }] } : { groups: [] }));
-  const { output } = runAll('panels/crashlytics/latest-issues.js', { input: responses, nodes: { 'Crashlytics config': reqs } });
+  const { output } = runAll('integrations/crashlytics/latest-issues.js', { input: responses, nodes: { 'Crashlytics config': reqs } });
   assert.deepEqual(output.map((r) => r.key), ['top', 'new', 'topAll', ...RELEASE_KEYS]);
   assert.doesNotMatch(output[2].url, /filter\.version/, 'topAll is for all versions');
   assert.equal(output[0].issuesVersion, '2.0.0 (200)');
@@ -64,8 +64,8 @@ test('latest release issues: top and new crashes and the history, filtered to th
 });
 
 test('latest release issues: no release history without a known version', () => {
-  const reqs = runAll('panels/crashlytics/crash-config.js', { now: NOW }).output;
-  const { output } = runAll('panels/crashlytics/latest-issues.js', { input: reqs.map(() => ({ groups: [] })), nodes: { 'Crashlytics config': reqs } });
+  const reqs = runAll('integrations/crashlytics/crash-config.js', { now: NOW }).output;
+  const { output } = runAll('integrations/crashlytics/latest-issues.js', { input: reqs.map(() => ({ groups: [] })), nodes: { 'Crashlytics config': reqs } });
   assert.deepEqual(output.map((r) => r.key), ['top', 'new']);
 });
 
@@ -93,10 +93,10 @@ const series = (metrics) => ({ groups: [{ metrics }] });
 // Runs config → latest issues → snapshot with the responses of BASE and `extra` (by key); returns the first app
 function snapshot(extra = {}) {
   const responses = { ...BASE, ...extra };
-  const reqs = runAll('panels/crashlytics/crash-config.js', { now: NOW }).output;
+  const reqs = runAll('integrations/crashlytics/crash-config.js', { now: NOW }).output;
   const answer = (r) => responses[r.key] ?? EMPTY;
-  const latest = runAll('panels/crashlytics/latest-issues.js', { input: reqs.map(answer), nodes: { 'Crashlytics config': reqs } }).output;
-  const { output, staticData } = runAll('panels/crashlytics/crash-snapshot.js', {
+  const latest = runAll('integrations/crashlytics/latest-issues.js', { input: reqs.map(answer), nodes: { 'Crashlytics config': reqs } }).output;
+  const { output, staticData } = runAll('integrations/crashlytics/crash-snapshot.js', {
     input: latest.map(answer),
     nodes: { 'Crashlytics config': reqs, 'Latest release issues': latest, 'Get Crashlytics report': reqs.map(answer) },
   });
@@ -205,10 +205,10 @@ test('crash snapshot: a failed history request goes to the errors, the rest stay
 });
 
 test('crash snapshot: request errors are listed, not thrown', () => {
-  const reqs = runAll('panels/crashlytics/crash-config.js', { now: NOW }).output;
+  const reqs = runAll('integrations/crashlytics/crash-config.js', { now: NOW }).output;
   const failing = reqs.map(() => ({ error: { message: 'Credentials not found' } }));
-  const latest = runAll('panels/crashlytics/latest-issues.js', { input: failing, nodes: { 'Crashlytics config': reqs } }).output;
-  const { output } = runAll('panels/crashlytics/crash-snapshot.js', {
+  const latest = runAll('integrations/crashlytics/latest-issues.js', { input: failing, nodes: { 'Crashlytics config': reqs } }).output;
+  const { output } = runAll('integrations/crashlytics/crash-snapshot.js', {
     input: latest.map(() => ({ error: { message: 'Credentials not found' } })),
     nodes: { 'Crashlytics config': reqs, 'Latest release issues': latest, 'Get Crashlytics report': failing },
   });

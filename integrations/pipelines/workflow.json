@@ -4,7 +4,7 @@
       "parameters": {
         "mode": "runOnceForAllItems",
         "language": "javaScript",
-        "jsCode": "@file:panels/pipelines/pipelines-config.js"
+        "jsCode": "@file:integrations/pipelines/pipelines-config.js"
       },
       "id": "2b7c1e84-5d3a-4f6b-9a10-7c3e8d5f1a21",
       "name": "Pipelines config",
@@ -39,7 +39,7 @@
       "parameters": {
         "mode": "runOnceForAllItems",
         "language": "javaScript",
-        "jsCode": "@file:panels/pipelines/pipelines-snapshot.js"
+        "jsCode": "@file:integrations/pipelines/pipelines-snapshot.js"
       },
       "id": "6f1b5c38-9a7e-4d0f-8e54-1b7c2a9d5e65",
       "name": "Pipelines snapshot",
@@ -54,7 +54,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "@file:panels/pipelines/store.sql",
+        "query": "@file:integrations/pipelines/store.sql",
         "options": {
           "queryReplacement": "={{ [JSON.stringify($json)] }}"
         }
@@ -77,7 +77,7 @@
       "parameters": {
         "mode": "runOnceForAllItems",
         "language": "javaScript",
-        "jsCode": "@file:panels/pipelines/run-details.js"
+        "jsCode": "@file:integrations/pipelines/run-details.js"
       },
       "id": "0d13b976-7f0b-469e-a111-51740b2ba23b",
       "name": "Pick run details",
@@ -114,7 +114,7 @@
       "parameters": {
         "mode": "runOnceForEachItem",
         "language": "javaScript",
-        "jsCode": "@file:panels/pipelines/run-commit.js"
+        "jsCode": "@file:integrations/pipelines/run-commit.js"
       },
       "id": "88acaa8c-180b-4a2d-a3c3-ddae755b17fc",
       "name": "Run commit",
@@ -184,7 +184,7 @@
       "parameters": {
         "mode": "runOnceForEachItem",
         "language": "javaScript",
-        "jsCode": "@file:panels/pipelines/run-failed-step.js"
+        "jsCode": "@file:integrations/pipelines/run-failed-step.js"
       },
       "id": "6ae2fe5b-67db-4505-b0ce-3e2fba296a2d",
       "name": "Run failed step",
@@ -211,7 +211,7 @@
       "parameters": {
         "mode": "runOnceForAllItems",
         "language": "javaScript",
-        "jsCode": "@file:panels/pipelines/add-run-details.js"
+        "jsCode": "@file:integrations/pipelines/add-run-details.js"
       },
       "id": "5348b2db-2932-4b85-a009-3e9355d502dd",
       "name": "Add run details",

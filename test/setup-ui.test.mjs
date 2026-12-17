@@ -61,7 +61,7 @@ test('every panel has setup fields, and the example config is valid for them', a
     const { setup } = panel;
     assert.ok(setup, `${name} has a setup block`);
     assert.ok(panel.credentials[setup.credential.key], `${name}: the credential key is in credentials`);
-    const hooks = await import(pathToFileURL(join(ROOT, 'panels', name, 'setup.mjs')).href);
+    const hooks = await import(pathToFileURL(join(ROOT, 'integrations', name, 'setup.mjs')).href);
     assert.equal(typeof hooks.credentialData, 'function', `${name} exports credentialData`);
     assert.equal(!!setup.lookup, typeof hooks.lookup === 'function', `${name}: a lookup button needs lookup()`);
     assert.equal(!!setup.link, typeof hooks.fromLink === 'function', `${name}: a link field needs fromLink()`);

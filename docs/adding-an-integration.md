@@ -1,10 +1,10 @@
 # Adding an integration
 
-An integration lives in one folder, `panels/<name>/`. The folder name stays `panels` in code. See the
+An integration lives in one folder, `integrations/<name>/`. The folder name stays `panels` in code. See the
 [glossary](glossary.md). The folder has all the parts of the integration:
 
 ```
-panels/<name>/
+integrations/<name>/
   panel.json      the description: title, order, credentials, the n8n nodes, the Setup panel (setup, widget kinds)
   setup.mjs       the functions of the Setup panel and the questions of the setup wizard
   workflow.json   the n8n nodes, their connections and their node group
@@ -45,17 +45,17 @@ parts of all folders. To remove an integration, delete its folder. The frame sta
 
 ## 2. Fetch the data (n8n)
 
-1. Put the source of each Code node in `panels/<name>/`. Read settings from `const CONFIG = __CONFIG__;` and add them
+1. Put the source of each Code node in `integrations/<name>/`. Read settings from `const CONFIG = __CONFIG__;` and add them
    to `config.example.json`.
 2. The `entry` node is started by the integration before it. Do not use its input.
 3. The snapshot node returns the data as one item. It does not save anything.
 4. Set the HTTP nodes to **continue on error** and list the errors in the data. A broken API then breaks only your
    widget.
-5. Put the nodes in `panels/<name>/workflow.json`: `{ "nodes": [...], "connections": {...}, "nodeGroups": [...] }`. No
+5. Put the nodes in `integrations/<name>/workflow.json`: `{ "nodes": [...], "connections": {...}, "nodeGroups": [...] }`. No
    connection goes to the nodes of another integration: the build chains the integrations. Use `@file:` for code (a
    file of the folder), `%%path.in.config%%` for config values and `@credential:<key>` for credentials. The shared nodes
    (the triggers, Load snapshots and the morning message) are in `workflow/template.json`.
-6. Save the snapshot. Copy `panels/incidents/store.sql` and its Store node, and change the key in `panel_state`.
+6. Save the snapshot. Copy `integrations/incidents/store.sql` and its Store node, and change the key in `panel_state`.
    Use only `$1` in the SQL. If the source has no history, keep the history in the snapshot (as Crashlytics does) or
    add a table to `db/schema.sql`.
 7. Add the data to `workflow/collect.js`.
@@ -71,7 +71,7 @@ Tip: build the nodes in the n8n editor first, then copy them into `workflow.json
    - `board_errors_<folder>`: the errors of the last sync (`panel, source, message, generated_at`),
    - `board_updates_<folder>`: the time of the last sync (`panel, generated_at`).
 
-   `db/board-end.sql` joins them into `board_errors` and `board_updates`. Copy `panels/incidents/view.sql`.
+   `db/board-end.sql` joins them into `board_errors` and `board_updates`. Copy `integrations/incidents/view.sql`.
 2. **The widget kinds: `card.mjs`.** Export `name` (the name of the integration) and `kinds`, with one entry for each
    kind of `setup.widgets` in `panel.json` (see below):
 
@@ -106,7 +106,7 @@ Tip: build the nodes in the n8n editor first, then copy them into `workflow.json
 3. **The notifications: `brief.mjs`.** Export `ctes` (the WITH parts, with names that no other integration uses) and
    `items` (SELECTs with the columns `sev, icon, ico, title, sub, url, tone, ord, widget, ikey, pref, pos`). The widgets of
    the board are in `w` (`id, kind, s` for the settings, `pos`): join your view with `w ON w.kind = '<kind>'`, and
-   read a limit of a widget with `lim(key, default, 'w.s')`. See `panels/incidents/brief.mjs`. The board and the morning
+   read a limit of a widget with `lim(key, default, 'w.s')`. See `integrations/incidents/brief.mjs`. The board and the morning
    message run the same query, as `board_ro` on the board.
 4. Run `docker compose up -d --build db-init board`.
 
@@ -156,7 +156,7 @@ The Setup panel builds its form from `panel.json` → `setup`:
   (`scripts/widgets.mjs` → `unionConfig`). Do not edit the lists there: edit the widgets.
 - `test/setup-ui.test.mjs` checks the example config, the `help` texts and the `link` placeholder.
 
-`panels/<name>/setup.mjs` has the functions of the Setup panel:
+`integrations/<name>/setup.mjs` has the functions of the Setup panel:
 
 ```js
 // Necessary: the data of the n8n credential.

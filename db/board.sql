@@ -25,7 +25,7 @@ CREATE OR REPLACE FUNCTION board_array(j jsonb) RETURNS jsonb LANGUAGE sql IMMUT
 $$ SELECT CASE WHEN jsonb_typeof(j) = 'array' THEN j ELSE '[]'::jsonb END $$;
 
 -- Views turn the snapshots (panel_state.data) into plain columns. The board reads only the views. Each integration has
--- its views in panels/<name>/view.sql: db-init runs them after this file, and db/board-end.sql last (board_errors,
+-- its views in integrations/<name>/view.sql: db-init runs them after this file, and db/board-end.sql last (board_errors,
 -- board_updates and the rights of board_ro). All board_* views are dropped first and created again: CREATE OR REPLACE
 -- VIEW cannot remove or rename columns, and the views of an integration that is no longer there go away.
 DO $$

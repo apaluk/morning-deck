@@ -150,9 +150,9 @@ test('a panel that is not in page.panels has no Play nodes', () => {
 
 test('the example config enables googleplay, a board-only panel with no page files', () => {
   assert.ok(exampleConfig.page.panels.includes('googleplay'), 'the example config enables googleplay');
-  const panel = JSON.parse(readFileSync(new URL('../panels/googleplay/panel.json', import.meta.url), 'utf8'));
+  const panel = JSON.parse(readFileSync(new URL('../integrations/googleplay/panel.json', import.meta.url), 'utf8'));
   assert.equal(panel.cardId, undefined, 'no card on a page');
-  for (const file of ['card.html', 'panel.css', 'panel.js']) assert.ok(!existsSync(new URL(`../panels/googleplay/${file}`, import.meta.url)), file);
+  for (const file of ['card.html', 'panel.css', 'panel.js']) assert.ok(!existsSync(new URL(`../integrations/googleplay/${file}`, import.meta.url)), file);
 });
 
 test('a panel that is not in page.panels has no nodes, credentials or config', () => {

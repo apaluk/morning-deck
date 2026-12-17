@@ -1,5 +1,5 @@
 // The widgets of Honeycomb: the queries and the templates (scripts/cards.mjs builds the cards from them). The queries read
-// only the views of view.sql and get the settings of their widget as $1. See panels/incidents/card.mjs for the parts.
+// only the views of view.sql and get the settings of their widget as $1. See integrations/incidents/card.mjs for the parts.
 import { SETTINGS, pick } from '../../scripts/card-kit.mjs';
 
 /** The name of the integration in board_errors and board_updates (view.sql). */
@@ -7,7 +7,7 @@ export const name = 'Honeycomb';
 const HC_EMPTY = 'No Honeycomb data. Add the data with the widget settings.';
 
 /**
- * The widget kinds (setup.widgets in panel.json). See panels/incidents/card.mjs. The SLO widget shows the 4 worst SLOs
+ * The widget kinds (setup.widgets in panel.json). See integrations/incidents/card.mjs. The SLO widget shows the 4 worst SLOs
  * (the snapshot sorts them); the query widget shows the total and the top 3 groups (an address without its host, so the
  * path is readable; the full value is in the tooltip).
  */

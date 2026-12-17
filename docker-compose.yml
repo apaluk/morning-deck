@@ -2,7 +2,7 @@
 # TZ (time zone of the schedule), N8N_PORT and N8N_VERSION come from .env; `npm run setup` sets TZ and N8N_PORT.
 # Postgres keeps the dashboard data. It has no published port: n8n reaches it at host `postgres` on the Docker network.
 # POSTGRES_PASSWORD comes from .env; `npm run setup` generates it.
-# The board shows the dashboard. It reads Postgres as the read-only role board_ro (db/board.sql, the views of panels/<name>/view.sql). BOARD_* values come from .env.
+# The board shows the dashboard. It reads Postgres as the read-only role board_ro (db/board.sql, the views of integrations/<name>/view.sql). BOARD_* values come from .env.
 # A fixed project name keeps the same containers, network (morning-deck_default) and volumes in every checkout.
 name: morning-deck
 services:
@@ -57,7 +57,7 @@ services:
       - .:/app
 
   # Runs once each time the board starts: creates the tables, the views and the read-only role board_ro, and removes
-  # the names of the old Grafana dashboard (db/board.sql, panels/<name>/view.sql, db/board-end.sql). BOARD_DB_PASSWORD is the password of board_ro. An .env from
+  # the names of the old Grafana dashboard (db/board.sql, integrations/<name>/view.sql, db/board-end.sql). BOARD_DB_PASSWORD is the password of board_ro. An .env from
   # before the rename has it as GRAFANA_DB_PASSWORD: that name still works.
   db-init:
     image: postgres:16-alpine
@@ -74,8 +74,8 @@ services:
       - BOARD_DB_PASSWORD=${BOARD_DB_PASSWORD:-${GRAFANA_DB_PASSWORD:-}}
     volumes:
       - ./db:/db:ro
-      - ./panels:/panels:ro
-    # The files: db/schema.sql, db/board.sql, the views of each integration (panels/<name>/view.sql) and db/board-end.sql
+      - ./integrations:/integrations:ro
+    # The files: db/schema.sql, db/board.sql, the views of each integration (integrations/<name>/view.sql) and db/board-end.sql
     # (scripts/db-views.mjs has the same list for the tests).
     entrypoint:
       - sh
@@ -83,7 +83,7 @@ services:
       - >-
         if [ -z "$$BOARD_DB_PASSWORD" ]; then
         echo 'Set BOARD_DB_PASSWORD in .env (npm run setup does it).'; exit 1; fi;
-        set --; for f in /panels/*/view.sql; do [ -f "$$f" ] && set -- "$$@" -f "$$f"; done;
+        set --; for f in /integrations/*/view.sql; do [ -f "$$f" ] && set -- "$$@" -f "$$f"; done;
         psql -q -v ON_ERROR_STOP=1 -v board_password="$$BOARD_DB_PASSWORD" -f /db/schema.sql -f /db/board.sql "$$@" -f /db/board-end.sql
 
   # The Morning Deck board: the dashboard, from a small Node service (scripts/board-server.mjs). It reads Postgres as

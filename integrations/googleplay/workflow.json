@@ -12,7 +12,7 @@
       "parameters": {
         "mode": "runOnceForAllItems",
         "language": "javaScript",
-        "jsCode": "@file:panels/googleplay/play-config.js"
+        "jsCode": "@file:integrations/googleplay/play-config.js"
       },
       "onError": "continueRegularOutput"
     },
@@ -100,14 +100,14 @@
       "parameters": {
         "mode": "runOnceForAllItems",
         "language": "javaScript",
-        "jsCode": "@file:panels/googleplay/play-snapshot.js"
+        "jsCode": "@file:integrations/googleplay/play-snapshot.js"
       },
       "onError": "continueRegularOutput"
     },
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "@file:panels/googleplay/store.sql",
+        "query": "@file:integrations/googleplay/store.sql",
         "options": {
           "queryReplacement": "={{ [JSON.stringify($json)] }}"
         }

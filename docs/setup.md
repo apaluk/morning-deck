@@ -76,7 +76,7 @@ only shows a warning; the setup continues.
 Do not use the Google credential of the Crashlytics integration. Create a new one. The Crashlytics credential has another
 scope (`cloud-platform`), and Google Play answers it with HTTP 403.
 
-After the deploy, run `docker compose run --rm db-init` once. Do it again after each update that changes `db/schema.sql`, `db/board.sql`, `db/board-end.sql` or a `panels/<name>/view.sql`.
+After the deploy, run `docker compose run --rm db-init` once. Do it again after each update that changes `db/schema.sql`, `db/board.sql`, `db/board-end.sql` or a `integrations/<name>/view.sql`.
 
 The release history starts at the deploy, because the Play API gives no release date. The releases of the first run show
 "Tracked since <date>". A release that comes out later shows "Released 2h ago". The board says "at least N days" until
@@ -302,5 +302,5 @@ Warning: the deploy replaces all nodes. Changes that you made in the n8n editor 
 | The Setup panel or Board settings shows "The setup service does not answer" | The setup service does not run, or `SETUP_TOKEN` is not the same in the board and in the service. Run `npm run setup`, or `docker compose up -d setup board`. |
 | The Setup panel cannot save (`EACCES`) on Linux | The files belong to another user than the service. Set `SETUP_UID` and `SETUP_GID` in `.env` to the output of `id -u` and `id -g`, and run `npm run setup`. |
 | The board does not start | `db-init` failed. Run `docker compose logs db-init`. |
-| The widgets show "No data" after a change of the views (`db/board.sql`, `panels/<name>/view.sql`) | The views are old. Run `docker compose run --rm db-init`. |
+| The widgets show "No data" after a change of the views (`db/board.sql`, `integrations/<name>/view.sql`) | The views are old. Run `docker compose run --rm db-init`. |
 | A build button shows *Failed* | n8n does not run at `action_url`, or the workflow is not published. See `ACTION_URL` in `scripts/cards.mjs`. |

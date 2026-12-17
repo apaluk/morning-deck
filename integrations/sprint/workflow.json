@@ -12,7 +12,7 @@
       "parameters": {
         "mode": "runOnceForAllItems",
         "language": "javaScript",
-        "jsCode": "@file:panels/sprint/sprint-config.js"
+        "jsCode": "@file:integrations/sprint/sprint-config.js"
       }
     },
     {
@@ -72,7 +72,7 @@
       "parameters": {
         "mode": "runOnceForAllItems",
         "language": "javaScript",
-        "jsCode": "@file:panels/sprint/sprint-snapshot.js"
+        "jsCode": "@file:integrations/sprint/sprint-snapshot.js"
       },
       "onError": "continueRegularOutput"
     },
@@ -87,7 +87,7 @@
       ],
       "parameters": {
         "operation": "executeQuery",
-        "query": "@file:panels/sprint/store.sql",
+        "query": "@file:integrations/sprint/store.sql",
         "options": {
           "queryReplacement": "={{ [JSON.stringify($json)] }}"
         }

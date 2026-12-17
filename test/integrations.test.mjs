@@ -1,4 +1,4 @@
-// The contract of an integration folder (panels/<name>/, docs/adding-an-integration.md): each integration owns all its
+// The contract of an integration folder (integrations/<name>/, docs/adding-an-integration.md): each integration owns all its
 // layers, and the layers fit together. The n8n nodes store its snapshot, its views read only that snapshot, its widgets
 // read only its views, and its notifications (brief items) read only its views and run as the read-only role board_ro.
 import { test, after } from 'node:test';
@@ -12,9 +12,9 @@ import { KINDS, defaultSettings } from '../scripts/widgets.mjs';
 import { viewFiles } from '../scripts/db-views.mjs';
 import { available, startDemoDb, demoWidgets } from './board-db.mjs';
 
-const NAMES = readdirSync(join(ROOT, 'panels'), { withFileTypes: true })
-  .filter((d) => d.isDirectory() && existsSync(join(ROOT, 'panels', d.name, 'panel.json'))).map((d) => d.name);
-const read = (name, file) => readFileSync(join(ROOT, 'panels', name, file), 'utf8').replace(/\r\n/g, '\n');
+const NAMES = readdirSync(join(ROOT, 'integrations'), { withFileTypes: true })
+  .filter((d) => d.isDirectory() && existsSync(join(ROOT, 'integrations', d.name, 'panel.json'))).map((d) => d.name);
+const read = (name, file) => readFileSync(join(ROOT, 'integrations', name, file), 'utf8').replace(/\r\n/g, '\n');
 /** SQL without its comments. */
 const code = (sql) => sql.replace(/--.*$/gm, '');
 const panelJson = (name) => JSON.parse(read(name, 'panel.json'));
@@ -37,10 +37,10 @@ test('each integration has all its layers in its folder', () => {
   assert.deepEqual(PARTS.map((p) => p.name).sort(), [...NAMES].sort(), 'every folder is an integration of the board');
   for (const name of NAMES) {
     for (const file of ['panel.json', 'setup.mjs', 'workflow.json', 'store.sql', 'view.sql', 'card.mjs', 'brief.mjs']) {
-      assert.ok(existsSync(join(ROOT, 'panels', name, file)), `panels/${name}/${file}`);
+      assert.ok(existsSync(join(ROOT, 'integrations', name, file)), `integrations/${name}/${file}`);
     }
     assert.ok(snapshotKey(name), `${name}: store.sql saves a snapshot in panel_state`);
-    assert.ok(viewFiles().includes(`panels/${name}/view.sql`), `${name}: db-init runs its view.sql`);
+    assert.ok(viewFiles().includes(`integrations/${name}/view.sql`), `${name}: db-init runs its view.sql`);
   }
 });
 
@@ -63,7 +63,7 @@ test('the n8n nodes of an integration are in its workflow.json, with no connecti
     }
     for (const g of wf.nodeGroups ?? []) for (const n of g.nodeNames) assert.ok(nodes.includes(n), `${name}: the group "${g.name}" has its own nodes`);
     // the code of the Code nodes and the SQL of the Store node are files of this folder
-    for (const [, file] of JSON.stringify(wf).matchAll(/"@file:([^"]+)"/g)) assert.ok(file.startsWith(`panels/${name}/`), `${name}: ${file}`);
+    for (const [, file] of JSON.stringify(wf).matchAll(/"@file:([^"]+)"/g)) assert.ok(file.startsWith(`integrations/${name}/`), `${name}: ${file}`);
   }
 });
 

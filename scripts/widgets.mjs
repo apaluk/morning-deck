@@ -1,7 +1,7 @@
 // The widget model (docs/architecture.md → "A widget is a view on a shared sync").
 //
 // - A widget kind is one kind of widget: Pull requests, Pipelines, Crashlytics … Each kind belongs to one integration
-//   (panels/<name>) and is described in panels/<name>/panel.json → setup.widgets.<kind>.
+//   (integrations/<name>) and is described in integrations/<name>/panel.json → setup.widgets.<kind>.
 // - A widget instance is { id, kind, title?, settings }. The list is config.json → page.widgets, in the order of
 //   creation. The id never changes: the layout of the board uses it as the key of the widget.
 //   settings has the selection (a list of items, for example the pipelines), the settings of the kind (for example the
@@ -15,14 +15,14 @@ import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { ROOT } from './n8n.mjs';
 import { fieldProblems } from './fields.mjs';
-// The JQL of a Sprint board (panels/sprint/setup.mjs). Without the folder of the sprint integration, there is no sprint
+// The JQL of a Sprint board (integrations/sprint/setup.mjs). Without the folder of the sprint integration, there is no sprint
 // widget, and the build skips widgets of a kind that it does not know.
-const sprintSetup = existsSync(join(ROOT, 'panels', 'sprint', 'setup.mjs')) ? await import('../panels/sprint/setup.mjs') : null;
+const sprintSetup = existsSync(join(ROOT, 'integrations', 'sprint', 'setup.mjs')) ? await import('../integrations/sprint/setup.mjs') : null;
 
-// ---- The kinds, from panels/<name>/panel.json -----------------------------------------------------------------------
-const panelFiles = readdirSync(join(ROOT, 'panels'), { withFileTypes: true })
-  .filter((d) => d.isDirectory() && existsSync(join(ROOT, 'panels', d.name, 'panel.json')))
-  .map((d) => [d.name, JSON.parse(readFileSync(join(ROOT, 'panels', d.name, 'panel.json'), 'utf8'))])
+// ---- The kinds, from integrations/<name>/panel.json -----------------------------------------------------------------------
+const panelFiles = readdirSync(join(ROOT, 'integrations'), { withFileTypes: true })
+  .filter((d) => d.isDirectory() && existsSync(join(ROOT, 'integrations', d.name, 'panel.json')))
+  .map((d) => [d.name, JSON.parse(readFileSync(join(ROOT, 'integrations', d.name, 'panel.json'), 'utf8'))])
   .sort(([, a], [, b]) => (a.order ?? 99) - (b.order ?? 99));
 /** The integrations, in the order of the workflow. */
 export const INTEGRATIONS = Object.fromEntries(panelFiles.map(([name, p]) => [name, { name, title: p.title }]));
