@@ -14,7 +14,7 @@ const config = {
   },
 };
 
-const calls = (init) => runAll('panels/honeycomb/honeycomb-calls.js', { input: [init], config }).output;
+const calls = (init) => runAll('integrations/honeycomb/honeycomb-calls.js', { input: [init], config }).output;
 
 test('calls: one get_slos and one run_query per query, with a relative time range', () => {
   const out = calls({ data: '{"jsonrpc":"2.0","id":"init","result":{"protocolVersion":"2025-06-18"}}', headers: {} });
@@ -86,7 +86,7 @@ const answer = (id, text, extra = {}) => ({ jsonrpc: '2.0', id, result: { conten
 const asJson = (m) => ({ data: JSON.stringify(m) });
 const asStream = (m) => ({ data: `event: message\ndata: ${JSON.stringify(m)}\n\n` });
 
-const snapshot = (answers, init = { headers: {} }) => runAll('panels/honeycomb/honeycomb-snapshot.js', {
+const snapshot = (answers, init = { headers: {} }) => runAll('integrations/honeycomb/honeycomb-snapshot.js', {
   input: answers, nodes: { 'Honeycomb calls': calls(init) }, config, now: '2026-01-02T10:00:00Z',
 }).output[0];
 

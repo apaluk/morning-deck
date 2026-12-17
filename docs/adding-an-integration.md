@@ -1,11 +1,26 @@
 # Adding an integration
 
-An integration lives in `panels/<name>/`. The folder name stays `panels` in code. See the [glossary](glossary.md).
-It has three parts:
+An integration lives in one folder, `integrations/<name>/`. The folder name stays `panels` in code. See the
+[glossary](glossary.md). The folder has all the parts of the integration:
 
-- n8n nodes that fetch the data and save the snapshot in Postgres,
-- a view and a widget on the board,
-- the settings that the Setup panel of the board shows (`setup` in `panel.json`, and `setup.mjs`).
+```
+integrations/<name>/
+  panel.json      the description: title, order, credentials, the n8n nodes, the Setup panel (setup, widget kinds)
+  setup.mjs       the functions of the Setup panel and the questions of the setup wizard
+  workflow.json   the n8n nodes, their connections and their node group
+  *.js            the sources of the Code nodes (fetch the data, make the snapshot)
+  store.sql       saves the snapshot in panel_state
+  view.sql        the board_* views that turn the snapshot into columns
+  card.mjs        the widget kinds: the query, the templates, the script, the size and the default place
+  *.hbs, *.js     the templates and the scripts of the widgets
+  brief.mjs       the notifications of the integration
+```
+
+The build (`scripts/build.mjs`), the board (`scripts/cards.mjs`) and `db-init` (`scripts/db-views.mjs`) collect the
+parts of all folders. To remove an integration, delete its folder. The frame stays shared: the notification panel
+(`board/cards/brief.hbs`, the health lines, the sort and the limit of 8 notifications), the range chooser,
+`board/cards/cards.css` and `helpers.js`, the layout, `db/schema.sql` and Board UI (`board/ui/`).
+`test/integrations.test.mjs` checks the contract of each folder.
 
 ## 1. Describe it: panel.json
 
@@ -26,34 +41,74 @@ It has three parts:
 | `order` | Default order in the workflow and in the lists. |
 | `credentials` | Config key and n8n credential type, for each credential. |
 | `entry`, `exit` | First and last node of the chain. The `exit` node is the Store node. The build connects the integrations one after the other. |
-| `nodes` | All nodes of the integration, also webhooks. The build removes them when no widget uses the integration (`page.panels` is made from `page.widgets`). |
+| `nodes` | All nodes of the integration, also webhooks. The same nodes are in `workflow.json`. The build removes them when no widget uses the integration (`page.panels` is made from `page.widgets`). |
 
 ## 2. Fetch the data (n8n)
 
-1. Put the source of each Code node in `panels/<name>/`. Read settings from `const CONFIG = __CONFIG__;` and add them
+1. Put the source of each Code node in `integrations/<name>/`. Read settings from `const CONFIG = __CONFIG__;` and add them
    to `config.example.json`.
 2. The `entry` node is started by the integration before it. Do not use its input.
 3. The snapshot node returns the data as one item. It does not save anything.
 4. Set the HTTP nodes to **continue on error** and list the errors in the data. A broken API then breaks only your
    widget.
-5. Add the nodes to `workflow/template.json` without connections to other integrations. Use `@file:` for code,
-   `%%path.in.config%%` for config values and `@credential:<key>` for credentials.
-6. Save the snapshot. Copy `panels/incidents/store.sql` and its Store node, and change the key in `panel_state`.
+5. Put the nodes in `integrations/<name>/workflow.json`: `{ "nodes": [...], "connections": {...}, "nodeGroups": [...] }`. No
+   connection goes to the nodes of another integration: the build chains the integrations. Use `@file:` for code (a
+   file of the folder), `%%path.in.config%%` for config values and `@credential:<key>` for credentials. The shared nodes
+   (the triggers, Load snapshots and the morning message) are in `workflow/template.json`.
+6. Save the snapshot. Copy `integrations/incidents/store.sql` and its Store node, and change the key in `panel_state`.
    Use only `$1` in the SQL. If the source has no history, keep the history in the snapshot (as Crashlytics does) or
    add a table to `db/schema.sql`.
 7. Add the data to `workflow/collect.js`.
 
-Tip: build the nodes in the n8n editor first, then copy them into the template.
+Tip: build the nodes in the n8n editor first, then copy them into `workflow.json`.
 
 ## 3. Show the data (the board)
 
-1. Add a view `board_<name>` to `db/board.sql`. Add it to the `DROP VIEW` and `GRANT SELECT` lines.
-2. Add a widget kind: a `KIND_CARDS` entry in `scripts/cards.mjs` and `setup.widgets.<kind>` in `panel.json` (see below). The templates are in `board/cards`.
+1. **The views: `view.sql`.** Create views `board_<something>` that read only your snapshot
+   (`FROM panel_state s ... WHERE s.panel = '<key>'`). Each view is dropped and created again at each start of
+   `db-init`, and `board_ro` gets the right to read it. Add two views for the notification panel, with the name of the
+   integration (the `name` of `card.mjs`) in the column `panel`:
+   - `board_errors_<folder>`: the errors of the last sync (`panel, source, message, generated_at`),
+   - `board_updates_<folder>`: the time of the last sync (`panel, generated_at`).
+
+   `db/board-end.sql` joins them into `board_errors` and `board_updates`. Copy `integrations/incidents/view.sql`.
+2. **The widget kinds: `card.mjs`.** Export `name` (the name of the integration) and `kinds`, with one entry for each
+   kind of `setup.widgets` in `panel.json` (see below):
+
+   ```js
+   import { SETTINGS, fileReader, lim, pick } from '../../scripts/card-kit.mjs';
+   const read = fileReader(import.meta.url);
+   export const name = 'Weather';
+   export const kinds = {
+     weather: {
+       size: [9, 5],   // the base size in the grid: [columns, rows]
+       order: 9,       // the place on the default board
+       detail: false,  // true: the widget has a detail view, and a notification opens it
+       card: (widget) => ({
+         sql: `SELECT city, temp, ${lim('maxTemp', 30)} AS max FROM board_weather WHERE ${pick(SETTINGS, 'cities', [['name', 'city']])}`,
+         file: 'weather.hbs',
+         opts: { title: 'Weather', empty: 'No weather data yet.', afterRender: read('weather.js') },
+       }),
+     },
+   };
+   ```
+
+   - The widget SQL reads only the views of your `view.sql`. It reads its settings from `$1` (`jsonb`): filter the
+     shared data by the selection list (`pick`), and read the alert limits with `lim(key, default)`.
+   - `scripts/card-kit.mjs` has the shared SQL parts: the time range (`${range}`, `rangeName`), `lim`, `pick`, `count`,
+     `tone` and the day texts. A variable of your own (like the platform filter of the sprint) goes into
+     `export const vars` of `card.mjs`. Only its values go into SQL.
+   - The templates and the scripts are files of the folder. Build them from Board UI (`docs/ui.md`). The styles and
+     helpers that only your widget needs go into `board/cards/cards.css` and `board/cards/helpers.js`.
    - The id of a widget is the key of its place. It never changes. The user can add many widgets of one kind.
-   - The widget SQL reads its settings from `$1` (`jsonb`): filter the shared data by the selection list, and read the alert limits with `COALESCE(($1::jsonb->'limits'->>'key')::float8, default)`.
    - A widget without a saved place goes under the others.
    - If the widget has a detail view, put the "← Back to the board" link first, at the top left.
-3. Run `docker compose up -d --build db-init board`.
+3. **The notifications: `brief.mjs`.** Export `ctes` (the WITH parts, with names that no other integration uses) and
+   `items` (SELECTs with the columns `sev, icon, ico, title, sub, url, tone, ord, widget, ikey, pref, pos`). The widgets of
+   the board are in `w` (`id, kind, s` for the settings, `pos`): join your view with `w ON w.kind = '<kind>'`, and
+   read a limit of a widget with `lim(key, default, 'w.s')`. See `integrations/incidents/brief.mjs`. The board and the morning
+   message run the same query, as `board_ro` on the board.
+4. Run `docker compose up -d --build db-init board`.
 
 ## 4. Setup: panel.json and setup.mjs
 
@@ -101,7 +156,7 @@ The Setup panel builds its form from `panel.json` → `setup`:
   (`scripts/widgets.mjs` → `unionConfig`). Do not edit the lists there: edit the widgets.
 - `test/setup-ui.test.mjs` checks the example config, the `help` texts and the `link` placeholder.
 
-`panels/<name>/setup.mjs` has the functions of the Setup panel:
+`integrations/<name>/setup.mjs` has the functions of the Setup panel:
 
 ```js
 // Necessary: the data of the n8n credential.
@@ -151,4 +206,6 @@ export default async function setup(ctx, { previous, defaults, credentials }) {
 
 - Add `test/<name>.test.mjs`. `runAll` and `runEach` in `test/harness.mjs` run a Code node with fake n8n inputs.
 - Add demo data to `test/fixtures/demo-data.json`. The widget test runs the queries against it.
+- `test/integrations.test.mjs` checks the folder: all parts are there, the views read only your snapshot, the widgets
+  read only your views, and the notifications run alone as `board_ro`.
 - Run `npm test`. Then run `npm run setup` or `npm run deploy`.

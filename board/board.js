@@ -1,5 +1,5 @@
 // The page of the board. It draws the cards of the dashboard:
-// - /api/board has the cards: key, place, templates and scripts (board/cards).
+// - /api/board has the cards: key, place, templates and scripts (board/cards and integrations/<name>/).
 // - /api/cards has the rows of each card (the server runs the card queries).
 // - Each card is drawn with Handlebars, with the helpers of board/ui/ui.js (Board UI) and board/cards/helpers.js. Then its script runs. The scripts
 //   and helpers use a `context` object (context.element, context.handlebars, context.data and context.board). makeContext builds it.

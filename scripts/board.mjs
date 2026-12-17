@@ -4,12 +4,14 @@ import { RANGES, RANGE_DEFAULT, PLATFORMS, PLATFORM_DEFAULT, ACTION_URL, VARS, b
 
 export { RANGES, RANGE_DEFAULT, PLATFORMS, PLATFORM_DEFAULT, ACTION_URL, VARS, buildBoard, briefSql, messageSql, widgetCard, defaultWidgets, BASE };
 
-/** The query of a card with the values of the variables. An unknown value throws an error with status 400. */
-export function fillQuery(sql, { range = VARS.range.default, platform = VARS.platform.default } = {}) {
-  for (const [name, value] of Object.entries({ range, platform })) {
-    if (!VARS[name].values.includes(value)) throw Object.assign(new Error(`Unknown ${name}.`), { status: 400 });
+/** The query of a card with the values of the variables (VARS; a missing value is the default). An unknown value throws an error with status 400. */
+export function fillQuery(sql, values = {}) {
+  let text = sql;
+  for (const [name, v] of Object.entries(VARS)) {
+    const value = values[name] ?? v.default;
+    if (!v.values.includes(value)) throw Object.assign(new Error(`Unknown ${name}.`), { status: 400 });
+    text = text.replaceAll(`\${${name}}`, value);
   }
-  const text = sql.replaceAll('${range}', range).replaceAll('${platform}', platform);
   if (text.includes('${')) throw new Error('A query has a variable that the board does not know.');
   return text;
 }

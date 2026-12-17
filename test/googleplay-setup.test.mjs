@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { playApiProblem, credentialData, fromLink, normalize, lookup } from '../panels/googleplay/setup.mjs';
+import { playApiProblem, credentialData, fromLink, normalize, lookup } from '../integrations/googleplay/setup.mjs';
 
 test('setup page: the credential has the androidpublisher scope; a bad key file is refused', () => {
   const data = credentialData({ keyFile: JSON.stringify({ client_email: 'sa@demo.example', private_key: 'PRIVATE' }) });
@@ -68,7 +68,7 @@ async function runSetup(answers) {
       return { ref: { name: 'Google Play viewer', id: '1' }, data: null };
     },
   };
-  const { default: setup } = await import('../panels/googleplay/setup.mjs');
+  const { default: setup } = await import('../integrations/googleplay/setup.mjs');
   const result = await setup(ctx, { previous: { apps: [{ label: 'A', packageName: 'com.example.app' }] }, defaults: {}, credentials: {} });
   return { said, saidBeforeCredential, result };
 }

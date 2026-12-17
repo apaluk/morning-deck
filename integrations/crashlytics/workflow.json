@@ -1,0 +1,204 @@
+{
+  "nodes": [
+    {
+      "id": "2f35671a-934a-49c5-9bd4-eb58182af271",
+      "name": "Crashlytics config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3840,
+        100
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "@file:integrations/crashlytics/crash-config.js"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "be1f3a4a-f437-4b86-902f-a44b49032f34",
+      "name": "Get Crashlytics report",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4080,
+        100
+      ],
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-goog-user-project",
+              "value": "={{ $json.quotaProject }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "googleApi": "@credential:google"
+      }
+    },
+    {
+      "id": "cba7fecc-5376-4bd4-a980-c4896456775f",
+      "name": "Crashlytics snapshot",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4800,
+        100
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "@file:integrations/crashlytics/crash-snapshot.js"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "a04d1eaf-80c7-4d03-a125-3c9afaa8b89c",
+      "name": "Latest release issues",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4320,
+        100
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "@file:integrations/crashlytics/latest-issues.js"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "4377daf7-31ac-4f11-a4a9-fbdec715cf34",
+      "name": "Get latest issues",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4560,
+        100
+      ],
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-goog-user-project",
+              "value": "={{ $json.quotaProject }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "googleApi": "@credential:google"
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "@file:integrations/crashlytics/store.sql",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify($json)] }}"
+        }
+      },
+      "id": "3d1d54db-e7bf-4e6b-a2df-f665d0119a61",
+      "name": "Store Crashlytics",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        5040,
+        -20
+      ],
+      "credentials": {
+        "postgres": "@credential:postgres"
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    }
+  ],
+  "connections": {
+    "Crashlytics config": {
+      "main": [
+        [
+          {
+            "node": "Get Crashlytics report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Crashlytics report": {
+      "main": [
+        [
+          {
+            "node": "Latest release issues",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Latest release issues": {
+      "main": [
+        [
+          {
+            "node": "Get latest issues",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get latest issues": {
+      "main": [
+        [
+          {
+            "node": "Crashlytics snapshot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Crashlytics snapshot": {
+      "main": [
+        [
+          {
+            "node": "Store Crashlytics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "nodeGroups": [
+    {
+      "id": "99674c37-f66a-4218-8ea6-dbc79d8da901",
+      "name": "Crashlytics",
+      "nodeNames": [
+        "Crashlytics config",
+        "Get Crashlytics report",
+        "Latest release issues",
+        "Get latest issues",
+        "Crashlytics snapshot",
+        "Store Crashlytics"
+      ],
+      "description": "Crash-free rates, ANR rate, top and new crashes from the Crashlytics Reports API, with hourly (7 days) and daily (90 days) history; saved in Postgres"
+    }
+  ]
+}

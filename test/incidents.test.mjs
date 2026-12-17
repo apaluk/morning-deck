@@ -16,7 +16,7 @@ const issue = (key, status, assignee, remainingMs, extra = {}) => ({
 
 const QUEUE = exampleConfig.incidents.queues[0];
 // the snapshot has one entry for each queue; these tests use one queue
-const run = (issues, { me = 'me', queue = { name: 'My Team Open' } } = {}) => runAll('panels/incidents/incidents-snapshot.js', {
+const run = (issues, { me = 'me', queue = { name: 'My Team Open' } } = {}) => runAll('integrations/incidents/incidents-snapshot.js', {
   input: [{ issues, isLast: true }],
   nodes: {
     'Incidents config': [QUEUE],
@@ -52,7 +52,7 @@ test('request errors are listed, not thrown', () => {
 });
 
 test('two queues: one entry for each, in the order of the config', () => {
-  const { output } = runAll('panels/incidents/incidents-snapshot.js', {
+  const { output } = runAll('integrations/incidents/incidents-snapshot.js', {
     input: [{ issues: [issue('A-1', 'New', null, 100)], isLast: true }, { issues: [issue('B-1', 'In Progress', 'me', 50), issue('B-2', 'New', null, 10)], isLast: true }],
     nodes: {
       'Incidents config': [{ serviceDesk: 'SD', queueId: 1 }, { serviceDesk: 'OPS', queueId: 7 }],

@@ -1,0 +1,202 @@
+{
+  "nodes": [
+    {
+      "id": "bf7dd8a5-7894-4c98-8aa8-3427ebea0b9e",
+      "name": "Play config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6000,
+        100
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "@file:integrations/googleplay/play-config.js"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "4203e7e9-55ef-451d-8da0-062961f3db73",
+      "name": "Open Play edit",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        6240,
+        100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://androidpublisher.googleapis.com/androidpublisher/v3/applications/{{ encodeURIComponent($json.packageName) }}/edits",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleApi",
+        "options": {}
+      },
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "googleApi": "@credential:googlePlay"
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "b3bf3aff-7b53-47d9-a786-ec807ea8d1be",
+      "name": "Get Play tracks",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        6480,
+        100
+      ],
+      "parameters": {
+        "url": "=https://androidpublisher.googleapis.com/androidpublisher/v3/applications/{{ encodeURIComponent($('Play config').item.json.packageName) }}/edits/{{ $json.id }}/tracks",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleApi",
+        "options": {}
+      },
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "googleApi": "@credential:googlePlay"
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "5c5f402c-ed75-4ab4-8aec-2b473bb72c7c",
+      "name": "Close Play edit",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        6720,
+        100
+      ],
+      "parameters": {
+        "method": "DELETE",
+        "url": "=https://androidpublisher.googleapis.com/androidpublisher/v3/applications/{{ encodeURIComponent($('Play config').item.json.packageName) }}/edits/{{ $('Open Play edit').item.json.id }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleApi",
+        "options": {}
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleApi": "@credential:googlePlay"
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "cd6b592a-4a00-44c1-80bf-9a7e58bdf54a",
+      "name": "Play snapshot",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6960,
+        100
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "@file:integrations/googleplay/play-snapshot.js"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "@file:integrations/googleplay/store.sql",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify($json)] }}"
+        }
+      },
+      "id": "cf266053-4cd4-41e5-9037-1b45744bdc41",
+      "name": "Store Play",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        6960,
+        -20
+      ],
+      "credentials": {
+        "postgres": "@credential:postgres"
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    }
+  ],
+  "connections": {
+    "Play config": {
+      "main": [
+        [
+          {
+            "node": "Open Play edit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Open Play edit": {
+      "main": [
+        [
+          {
+            "node": "Get Play tracks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Play tracks": {
+      "main": [
+        [
+          {
+            "node": "Close Play edit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Close Play edit": {
+      "main": [
+        [
+          {
+            "node": "Play snapshot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Play snapshot": {
+      "main": [
+        [
+          {
+            "node": "Store Play",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "nodeGroups": [
+    {
+      "id": "149dc421-2675-4db1-a747-a1fde225eb12",
+      "name": "Google Play",
+      "nodeNames": [
+        "Play config",
+        "Open Play edit",
+        "Get Play tracks",
+        "Close Play edit",
+        "Play snapshot",
+        "Store Play"
+      ],
+      "description": "Google Play release tracks per app (opens a read-only edit, reads the tracks, deletes the edit); saved in Postgres for the board card"
+    }
+  ]
+}

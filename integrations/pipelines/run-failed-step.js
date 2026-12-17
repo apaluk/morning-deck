@@ -1,5 +1,5 @@
 // Mode: Run once for each item. Where the failed run broke, from its timeline ($json): the failed task (with its job)
-// and the first error message. The same rule as panels/prs/failed-step.js.
+// and the first error message. The same rule as integrations/prs/failed-step.js.
 const run = $('Has failed run?').item.json;
 const records = $json.records ?? [];
 const failed = records.filter((r) => r.result === 'failed');

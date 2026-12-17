@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { buildWorkflow } from '../scripts/build.mjs';
+import { boardSql } from '../scripts/db-views.mjs';
 import { ROOT, exampleConfig } from './harness.mjs';
 
 const HOUR = 3600000;
@@ -41,7 +42,7 @@ export async function startDemoDb() {
     if (ready < 2) await new Promise((r) => setTimeout(r, 1000));
   }
   if (ready < 2) { stop(); return { why: 'postgres did not start' }; }
-  const init = readFileSync(join(ROOT, 'db', 'schema.sql'), 'utf8') + '\n' + readFileSync(join(ROOT, 'db', 'board.sql'), 'utf8');
+  const init = readFileSync(join(ROOT, 'db', 'schema.sql'), 'utf8') + '\n' + boardSql();
   sql(init, 'morning_deck', ['-v', `board_password=${RO_PASSWORD}`]);
 
   const demo = JSON.parse(readFileSync(join(ROOT, 'test', 'fixtures', 'demo-data.json'), 'utf8'));
@@ -52,7 +53,10 @@ export async function startDemoDb() {
   sql(withData(store['Store PRs'], { ...prs, generatedAt: now }));
   sql(withData(store['Store incidents'], { ...incidents, generatedAt: now }));
   sql(withData(store['Store honeycomb'], { ...honeycomb, generatedAt: now }));
-  sql(withData(store['Store sprint'], { ...sprint, generatedAt: now }));
+  // the demo sprint has fixed dates: move them so that the sprint ends in 1 day (the brief shows it in its last 2 days)
+  const sprintShift = Date.now() + 86400000 - Date.parse(sprint.boards[0].sprint.endDate);
+  const resprint = (s) => ({ ...s, startDate: iso(Date.parse(s.startDate) + sprintShift), endDate: iso(Date.parse(s.endDate) + sprintShift) });
+  sql(withData(store['Store sprint'], { ...sprint, generatedAt: now, boards: sprint.boards.map((b) => ({ ...b, sprint: resprint(b.sprint) })) }));
   // the demo runs are from the past: move them so that the newest run finished 2 hours ago
   const shift = Date.now() - Date.parse('2026-11-22T10:00:00Z');
   const move = (t) => (t ? iso(Date.parse(t) + shift) : t);

@@ -18,12 +18,12 @@ _In code_: the `<header>` of `board/index.html`
 **Notification panel**:
 The list on the left of the board. It shows what needs you now, most urgent first.
 _Avoid_: brief, alert list
-_In code_: `brief.hbs`, the brief query in `scripts/cards.mjs`
+_In code_: `board/cards/brief.hbs`, the brief query in `scripts/cards.mjs` (the frame) and `integrations/<name>/brief.mjs` (the notifications of each integration)
 
 **Notification**:
 One line of the notification panel. It says what needs you and links to the place where you can act.
 _Avoid_: brief item, alert, item
-_In code_: the rows of the brief query
+_In code_: the rows of the brief query, the `items` of `integrations/<name>/brief.mjs`
 
 **Severity**:
 How urgent a notification is: red (act now), amber (act soon) or blue (for your information). The same scale colors numbers on widgets.
@@ -33,12 +33,12 @@ _In code_: the columns `severity` and `tone`
 **Widget**:
 One box on the right side of the board. It shows the data of one integration in numbers and small graphs. You can add many widgets of one kind, each with its own selection and alert limits.
 _Avoid_: card, panel, tile
-_In code_: `card()` in `scripts/cards.mjs`, `board/cards/`, `page.widgets` in `config.json`
+_In code_: `integrations/<name>/card.mjs` and its templates, `card()` in `scripts/cards.mjs`, `page.widgets` in `config.json`
 
 **Widget kind**:
 The type of a widget, for example Pull requests, Pipelines or Crashlytics. Each kind belongs to one integration. The Add widget list shows the kinds.
 _Avoid_: widget type, template
-_In code_: `setup.widgets.<kind>` in `panels/<name>/panel.json`, `scripts/widgets.mjs`
+_In code_: `setup.widgets.<kind>` in `integrations/<name>/panel.json`, `scripts/widgets.mjs`
 
 **Edit mode**:
 The state of the board in which you add, edit, move, resize and remove widgets. Each widget has a toolbar on its corner. The Add widget tile is the last box. You start it with Edit board.
@@ -85,7 +85,7 @@ _In code_: `layout.json` in the volume `board_data`
 **Integration**:
 One source of data, for example Azure DevOps or Crashlytics. It is on when at least one widget uses it. It fetches its data and gives it to its widgets and notifications.
 _Avoid_: panel, module, plugin
-_In code_: `panels/<name>/`, `page.panels` in `config.json` (made from the widgets)
+_In code_: `integrations/<name>/` (one folder with all its parts), `page.panels` in `config.json` (made from the widgets)
 
 **Connection**:
 The access of an integration to its tool: an n8n credential that holds the token. You set it in the Setup panel. Widgets of the same integration share it.

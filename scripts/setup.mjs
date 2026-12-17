@@ -11,7 +11,7 @@
 //    (scripts/preflight.mjs), and finds a free port.
 // 2. Guides the user through the n8n owner account and the API key, and saves the key in .env (git-ignored).
 // 3. Starts Postgres next to n8n (docker-compose.yml) and creates its n8n credential. The password is in .env.
-// 4. Asks which panels to show. Each panel asks its own questions (panels/<name>/setup.mjs) and creates its
+// 4. Asks which panels to show. Each panel asks its own questions (integrations/<name>/setup.mjs) and creates its
 //    n8n credential. Tokens and keys go straight into n8n; this script does not save them anywhere.
 // 5. Writes config.json, starts the board (docker-compose.yml), which shows the dashboard of this data, creates or
 //    updates the workflow in n8n and publishes it.
@@ -157,7 +157,7 @@ async function main() {
   const ctx = { ...p, url, credential: credentialStep(api, credentials), http, title, viaCredential: (call) => callWithCredential(api, url, call) };
   for (const name of enabled) {
     title(PANELS[name].title);
-    const mod = await import(pathToFileURL(join(ROOT, 'panels', name, 'setup.mjs')).href);
+    const mod = await import(pathToFileURL(join(ROOT, 'integrations', name, 'setup.mjs')).href);
     const result = await mod.default(ctx, {
       previous: previous?.[name] ?? null,
       defaults: example[name],

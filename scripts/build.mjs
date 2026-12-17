@@ -3,8 +3,10 @@
 //
 //   node scripts/build.mjs [--config config.json] [--out dist/morning-deck.workflow.json]
 //
-// - workflow/template.json holds the nodes and connections. Values from the config are written
-//   as %%path.to.value%% and Code nodes point to their source with "@file:<path>".
+// - workflow/template.json holds the shared nodes (the triggers, Load snapshots, Collect snapshots and the morning
+//   message) and integrations/<name>/workflow.json the nodes, connections and node groups of each integration (see
+//   workflowTemplate). Values from the config are written as %%path.to.value%% and Code nodes point to their source with
+//   "@file:<path>".
 // - Code sources use `__CONFIG__`, replaced with the config (without credentials). SQL files use `__SCHEMA__`,
 //   replaced with db/schema.sql.
 // - Credentials are written as "@credential:<key>" and resolved from config.credentials (a name, or { name, id }).
@@ -27,11 +29,29 @@ const arg = (name, fallback) => {
 };
 const read = (p) => readFileSync(join(ROOT, p), 'utf8');
 
-/** All panels: panels/<name>/panel.json describes the n8n nodes and the credentials of a panel. */
-export const PANELS = Object.fromEntries(readdirSync(join(ROOT, 'panels'), { withFileTypes: true })
-  .filter((d) => d.isDirectory() && existsSync(join(ROOT, 'panels', d.name, 'panel.json')))
-  .map((d) => [d.name, JSON.parse(read(`panels/${d.name}/panel.json`))])
+/** All panels: integrations/<name>/panel.json describes the n8n nodes and the credentials of a panel. */
+export const PANELS = Object.fromEntries(readdirSync(join(ROOT, 'integrations'), { withFileTypes: true })
+  .filter((d) => d.isDirectory() && existsSync(join(ROOT, 'integrations', d.name, 'panel.json')))
+  .map((d) => [d.name, JSON.parse(read(`integrations/${d.name}/panel.json`))])
   .sort(([, a], [, b]) => (a.order ?? 99) - (b.order ?? 99)));
+
+/**
+ * The template of the workflow: the shared nodes of workflow/template.json, then the nodes, connections and node groups
+ * of each integration (integrations/<name>/workflow.json), in the order of the integrations. An integration has no
+ * connections to the nodes of another one: the build chains them (selectPanels).
+ */
+export function workflowTemplate() {
+  const template = JSON.parse(read('workflow/template.json'));
+  for (const name of Object.keys(PANELS)) {
+    const file = `integrations/${name}/workflow.json`;
+    if (!existsSync(join(ROOT, file))) continue;
+    const part = JSON.parse(read(file));
+    template.nodes.push(...(part.nodes ?? []));
+    Object.assign(template.connections, part.connections ?? {});
+    template.nodeGroups = [...(template.nodeGroups ?? []), ...(part.nodeGroups ?? [])];
+  }
+  return template;
+}
 
 const enabledPanels = (config) => {
   const panels = config.page?.panels ?? Object.keys(PANELS);
@@ -103,7 +123,7 @@ export function buildWorkflow(raw) {
     if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, fill(v)]));
     return value;
   };
-  return fill(selectPanels(JSON.parse(read('workflow/template.json')), enabledPanels(config), { message: !!config.message?.enabled, sync: !!config.message?.syncFirst, manual: config.n8n?.schedule === MANUAL }));
+  return fill(selectPanels(workflowTemplate(), enabledPanels(config), { message: !!config.message?.enabled, sync: !!config.message?.syncFirst, manual: config.n8n?.schedule === MANUAL }));
 }
 
 // Keeps the nodes of the enabled panels and chains them: triggers → panel 1 → panel 2 → … → Load snapshots (→ Collect snapshots).

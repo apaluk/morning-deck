@@ -17,7 +17,7 @@ const config = {
 const NOW = Date.parse('2026-03-01T12:00:00Z');
 
 test('config: one item per organization and project, with the IDs and minTime 90 days back', () => {
-  const { output } = runAll('panels/pipelines/pipelines-config.js', { config, now: NOW });
+  const { output } = runAll('integrations/pipelines/pipelines-config.js', { config, now: NOW });
   assert.deepEqual(output.map((o) => [o.org, o.project, o.ids]), [['org-a', 'Proj One', '1,2'], ['org-b', 'Proj Two', '7']]);
   assert.deepEqual(output[0].definitions, [{ id: 1, label: 'Android CI' }, { id: 2, label: 'iOS CI' }]);
   assert.equal(output[0].minTime, new Date(NOW - 90 * 86400000).toISOString());
@@ -28,8 +28,8 @@ const build = (id, definition, result, finish, extra = {}) => ({
   definition: { id: definition, name: `def-${definition}` }, requestedFor: { displayName: 'Alex Demo' },
   startTime: '2026-02-28T10:00:00Z', finishTime: finish, ...extra,
 });
-const projects = () => runAll('panels/pipelines/pipelines-config.js', { config, now: NOW }).output;
-const snapshot = (answers) => runAll('panels/pipelines/pipelines-snapshot.js', { config, input: answers, nodes: { 'Pipelines config': projects() }, now: NOW }).output[0];
+const projects = () => runAll('integrations/pipelines/pipelines-config.js', { config, now: NOW }).output;
+const snapshot = (answers) => runAll('integrations/pipelines/pipelines-snapshot.js', { config, input: answers, nodes: { 'Pipelines config': projects() }, now: NOW }).output[0];
 
 test('snapshot: results, partial = succeeded, canceled listed, URLs, newest first', () => {
   const d = snapshot([
@@ -83,22 +83,22 @@ test('snapshot: the commit SHA and CI message from the build, with a link for an
 
 test('run details: the 25 newest runs and the 25 newest failed runs, each once', () => {
   const runs = Array.from({ length: 80 }, (_, i) => ({ id: i, org: 'o', project: 'p', url: `u${i}`, result: i % 2 ? 'failed' : 'succeeded' }));
-  const { output } = runAll('panels/pipelines/run-details.js', { input: [{ runs }] });
+  const { output } = runAll('integrations/pipelines/run-details.js', { input: [{ runs }] });
   assert.equal(output.length, 25 + 13, '12 of the 25 failed are already in the newest 25');
   assert.deepEqual(output[0], { id: 0, org: 'o', project: 'p', url: 'u0', failed: false });
   assert.equal(output.filter((o) => o.failed).length, 25);
-  assert.deepEqual(runAll('panels/pipelines/run-details.js', { input: [{ runs: [] }] }).output, []);
+  assert.deepEqual(runAll('integrations/pipelines/run-details.js', { input: [{ runs: [] }] }).output, []);
 });
 
 test('run commit and failed step: the newest commit and where the run broke', () => {
   const run = { id: 7, org: 'o', project: 'p', url: 'u7', failed: true };
-  const withCommit = runEach('panels/pipelines/run-commit.js', {
+  const withCommit = runEach('integrations/pipelines/run-commit.js', {
     json: { count: 2, value: [{ id: 'abc123', message: 'Fix the map\nmore', author: { displayName: 'Sam Lee' }, displayUri: 'https://x/commit/abc123' }] },
     items: { 'Pick run details': run },
   });
   assert.deepEqual(withCommit.commit, { sha: 'abc123', message: 'Fix the map', author: 'Sam Lee', url: 'https://x/commit/abc123' });
-  assert.equal(runEach('panels/pipelines/run-commit.js', { json: { error: { message: '404' } }, items: { 'Pick run details': run } }).commit, null);
-  const step = runEach('panels/pipelines/run-failed-step.js', {
+  assert.equal(runEach('integrations/pipelines/run-commit.js', { json: { error: { message: '404' } }, items: { 'Pick run details': run } }).commit, null);
+  const step = runEach('integrations/pipelines/run-failed-step.js', {
     json: { records: [
       { id: 'j', type: 'Job', name: 'Build', result: 'failed' },
       { id: 't', parentId: 'j', type: 'Task', name: 'Gradle', result: 'failed', issues: [{ type: 'warning', message: 'w' }, { type: 'error', message: 'Compile error' }] },
@@ -114,7 +114,7 @@ test('add run details: merges the commit and the failed step into the snapshot r
     { id: 2, url: 'u2', result: 'succeeded', commit: null },
     { id: 3, url: 'u3', result: 'succeeded', commit: { sha: 'ccc', message: null, author: null, url: null } },
   ] };
-  const { output } = runAll('panels/pipelines/add-run-details.js', {
+  const { output } = runAll('integrations/pipelines/add-run-details.js', {
     input: [
       { url: 'u1', failed: true, commit: { sha: 'aaa', message: 'Real msg', author: 'Kim', url: null }, failedStep: 'Build › Gradle', failedMessage: 'boom' },
       { url: 'u2', failed: false, commit: { sha: 'bbb', message: 'M2', author: 'Alex', url: 'l2' } },
@@ -132,7 +132,7 @@ test('add run details: merges the commit and the failed step into the snapshot r
 });
 
 test('setup page: the credential and a pipeline link', async () => {
-  const hooks = await import('../panels/pipelines/setup.mjs');
+  const hooks = await import('../integrations/pipelines/setup.mjs');
   assert.deepEqual(hooks.credentialData({ pat: 'x' }), { user: 'pat', password: 'x' });
   assert.deepEqual(hooks.fromLink('https://dev.azure.com/acme/My%20App/_build?definitionId=42').row, { key: 'definitions', values: { org: 'acme', project: 'My App', definitionId: 42 } });
   assert.deepEqual(hooks.fromLink('https://acme.visualstudio.com/App/_build').row, { key: 'definitions', values: { org: 'acme', project: 'App' } });

@@ -1,12 +1,12 @@
 # The Morning Deck board (scripts/board-server.mjs). Build context: the repository folder (docker-compose.yml).
-# It needs only the packages for production, the server, the page, the card files of board/cards and the widget
-# definitions of panels/<name>/panel.json (the kinds of widgets).
+# It needs only the packages for production, the server, the page, the shared card files of board/cards and the
+# integrations of integrations/<name>/ (the kinds of widgets, their queries, templates and notifications).
 FROM node:22-alpine
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 COPY scripts/ scripts/
-COPY panels/ panels/
+COPY integrations/ integrations/
 COPY board/ board/
 # The layout of the user is in /data (the volume board_data). The user `node` must own it.
 RUN mkdir -p /data && chown node:node /data
