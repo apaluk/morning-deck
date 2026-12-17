@@ -47,6 +47,9 @@ that each integration uses only its own snapshot and views. The shared parts are
   (`javascript_tool`), for example that the new elements are there and visible.
   A passing test is not a live check.
 - Use the names of `docs/glossary.md` in docs and UI text.
+- Keep the docs small. Write why, not how: the code shows how. For a change, add 1 or 2 sentences at most, or nothing
+  when the reason is clear from the code. Endpoints, function names and step-by-step flows stay in the code.
+  Do not put measurements (times, sizes) in the docs: they depend on the data and the machine, and they get old.
 - Commit and push only when the user asks.
 - Never commit sensitive data. Before each commit, run `npm test` and read the staged diff (`git diff --cached`).
   Look for tokens, keys, passwords, emails, real names, org or project names and real IDs. Only placeholders and

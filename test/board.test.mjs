@@ -271,6 +271,10 @@ test('edit board: the header, the edit bar, the Add widget tile and the welcome 
   // start() runs while the module loads: what it uses must be defined above that call (a const is not usable before its line)
   const at = (t) => js.indexOf(t);
   for (const name of ['const narrow', 'const widgetCards', 'const nameOf', 'const reloadEditing']) assert.ok(at(name) > 0 && at(name) < at('await start();'), name);
+  // one request per widget, all at once; a card drops the answer of an older request; a changed variable loads only its cards
+  assert.ok(js.includes('Promise.allSettled(keys.map') && js.includes('only: key') && js.includes('card.seq'), 'one request per card with a sequence number');
+  assert.doesNotMatch(js, /let round|\+\+round/, 'no global round guard');
+  assert.ok(js.includes('changed.has(name)') && js.includes('c.vars'), 'setVars loads only the cards that use a changed variable');
   // a move is a draft: no save on each change; Save writes once; the browser asks before it drops a draft
   assert.doesNotMatch(js, /setTimeout\([^)]*\/api\/layout|window\.setTimeout\(\(\) => send\('PUT'/, 'no timer saves the layout');
   assert.equal(js.split("send('PUT', '/api/layout'").length - 1, 1, 'the layout is written in one place: Save');

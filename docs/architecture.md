@@ -94,7 +94,10 @@ data cannot change the query. The board does the same: it replaces `${range}` an
 from a fixed list.
 
 **Each widget query runs alone.** A broken query breaks only its widget. The page shows an error in that widget and
-draws the others.
+draws the others. Each widget also loads in its own request, so a slow query delays only its widget.
+
+**JIT is off in the database.** The queries are long but the data is small, so the JIT compile takes much longer than
+the query itself.
 
 **SVG is drawn by scripts.** The sanitizer of the old Grafana board removed every `<svg>` from a template. The
 board keeps the rule: templates and helpers print no `<svg>`. Scripts draw the graphs and icons after the render.

@@ -87,6 +87,10 @@ test('/api/board: the cards with their templates and scripts, no SQL; the addres
     assert.equal(c.sql, undefined, 'the page does not get the SQL');
     assert.match(c.template, /^<div class="mdk /);
   }
+  // vars: the dashboard variables that the query of the card uses (the page loads only these cards when a variable changes)
+  const varsOf = Object.fromEntries(b.cards.map((c) => [c.key, c.vars]));
+  assert.ok(b.cards.every((c) => Array.isArray(c.vars)));
+  assert.ok(varsOf.brief.includes('range'), 'the brief uses the range');
   assert.deepEqual([b.vars.action_url, b.vars.setup_url, b.vars.rangeDefault], ['http://n8n.test/webhook/x', undefined, '7d'], 'there is no setup page: the setup is on the board');
   assert.ok(b.kinds.some((k) => k.kind === 'pipelines' && k.name), 'the kinds for the Add widget tile');
   assert.ok(b.cards.every((c) => c.kind === undefined || typeof c.kind === 'string'));
