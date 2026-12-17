@@ -259,19 +259,32 @@ test('every card runs as board_ro against the demo data, and board_ro cannot wri
 // ---- Edit board, the Setup panel and Board settings (the page of the board) ---------------------------------------------
 test('edit board: the header, the edit bar, the Add widget tile and the welcome text are in the page', () => {
   const html = read('board/index.html');
-  for (const id of ['edit', 'editbar', 'reset', 'welcome', 'grid', 'add-host', 'preview-host']) assert.ok(html.includes(`id="${id}"`), id);
+  for (const id of ['edit', 'editbar', 'discard', 'save', 'edit-count', 'welcome', 'grid', 'add-host', 'preview-host']) assert.ok(html.includes(`id="${id}"`), id);
   assert.match(html, /Edit board/);
+  assert.ok(!html.includes('id="reset"') && !html.includes('Reset layout'), 'Reset layout is gone: Discard goes back to the last saved layout');
   assert.doesNotMatch(html, /<svg|Edit layout|Setup page|removed/i, 'no svg in the page (a script draws the icons), the old names are gone');
   assert.match(html, /Welcome to Morning Deck/);
   const js = read('board/board.js');
   // the toolbar of a widget: drag, edit, remove; the remove question is on the widget; the picker lists the kinds with "N on board"
-  for (const part of ["icon: 'grip'", "icon: 'pencil'", "icon: 'trash'", 'confirmOverlay(', 'addTile(', 'on board', '/api/setup/widgets/', "import('/setup-panel.js')", "import('/board-settings.js')"]) assert.ok(js.includes(part), part);
+  for (const part of ['gripHandle()', "icon: 'pencil'", "icon: 'trash'", 'confirmOverlay(', 'addTile(', 'on board', '/api/setup/widgets/', "import('/setup-panel.js')", "import('/board-settings.js')"]) assert.ok(js.includes(part), part);
   assert.doesNotMatch(js, /layout\.hidden|setup_url|rm-btn/, 'the hidden list and the setup link are gone');
   // start() runs while the module loads: what it uses must be defined above that call (a const is not usable before its line)
   const at = (t) => js.indexOf(t);
   for (const name of ['const narrow', 'const widgetCards', 'const nameOf', 'const reloadEditing']) assert.ok(at(name) > 0 && at(name) < at('await start();'), name);
+  // a move is a draft: no save on each change; Save writes once; the browser asks before it drops a draft
+  assert.doesNotMatch(js, /setTimeout\([^)]*\/api\/layout|window\.setTimeout\(\(\) => send\('PUT'/, 'no timer saves the layout');
+  assert.equal(js.split("send('PUT', '/api/layout'").length - 1, 1, 'the layout is written in one place: Save');
+  assert.ok(js.includes("addEventListener('beforeunload'") && js.includes('md-layout-draft'));
+  assert.ok(!js.includes("'DELETE', '/api/layout'"), 'no reset of the layout');
+  // Gridstack 14 has no commit(): batchUpdate(false) ends a batch. Each batch that starts also ends.
+  assert.doesNotMatch(js, /grid\.commit\(/, 'Gridstack has no commit()');
+  // the grip is not a button: Gridstack starts no drag on a button, an input, a select or a textarea
+  const parts = readFileSync(join(ROOT, 'board/ui/parts.js'), 'utf8');
+  assert.match(parts, /return el\('span', \{ class: 'ui-icon-btn grip'/, 'the grip handle is a span');
+  assert.equal(js.split('grid.batchUpdate()').length, js.split('grid.batchUpdate(false)').length, 'each batch ends');
   // an empty board starts the edit mode with the picker open
-  assert.match(js, /if \(empty \|\| window\.sessionStorage\.getItem\('md-edit'\)\) setEditing\(true\);[\s\S]*if \(empty\) openPicker\(\);/);
+  assert.match(js, /if \(empty \|\| resume\) setEditing\(true\);[\s\S]*if \(empty\) openPicker\(\);/);
+  assert.match(js, /const resume = !!window\.sessionStorage\.getItem\('md-edit'\);\n\s*if \(resume\) applyDraft\(\); else clearDraft\(\);/, 'a load that is not a reload of the edit mode drops the draft');
   // a tablet and a phone: no drag, but edit, remove and add
   const css = read('board/board.css');
   assert.match(css, /\.ui-icon-btn\.grip \{ display: none; \}/);
@@ -283,7 +296,7 @@ test('edit board: the header, the edit bar, the Add widget tile and the welcome 
 test('the icons: a script draws them, and every icon name that the page uses exists', () => {
   const icons = read('board/ui/icons.js');
   const names = [...icons.matchAll(/^  (\w+): \[/gm)].map((m) => m[1]);
-  assert.deepEqual(names.sort(), ['check', 'chevron', 'gear', 'grip', 'pencil', 'plus', 'search', 'trash', 'upload', 'x']);
+  assert.deepEqual(names.sort(), ['check', 'chevron', 'gear', 'grip', 'pencil', 'plus', 'search', 'trash', 'upload', 'warning', 'x']);
   for (const file of ['board/board.js', 'board/setup-panel.js', 'board/board-settings.js', 'board/ui/parts.js']) {
     const text = read(file);
     for (const m of text.matchAll(/(?:icon: |icon\()'(\w+)'/g)) assert.ok(names.includes(m[1]), `${file}: icon ${m[1]}`);

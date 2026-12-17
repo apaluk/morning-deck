@@ -21,10 +21,15 @@
   <button class="ui-link-btn" id="edit" type="button" aria-pressed="false" title="Add, edit, move, resize and remove widgets">✎ Edit board</button>
 </header>
 <div class="editbar" id="editbar" hidden>
-  <b>Edit board</b>
-  <span class="muted" id="edit-hint">Drag a widget to move it. Drag a corner to resize it.</span>
-  <span class="hdr-sp"></span>
-  <button class="ui-link-btn" id="reset" type="button">Reset layout</button>
+  <div class="editbar-row" id="edit-main">
+    <b>Edit board</b>
+    <span class="muted" id="edit-hint">Drag a widget to move it. Drag a corner to resize it.</span>
+    <span class="hdr-sp"></span>
+    <span class="ui-chip warn" id="edit-count" hidden></span>
+    <button class="ui-btn ui-btn-ghost" id="discard" type="button" title="Go back to how the board was before you selected Edit board">Discard</button>
+    <button class="ui-btn ui-btn-primary" id="save" type="button" title="Keep the new places of the widgets">Save</button>
+  </div>
+  <div class="editbar-row editbar-confirm" id="edit-confirm" role="alertdialog" aria-label="Discard the changes?" hidden></div>
 </div>
 <div class="err" id="err" role="alert" hidden></div>
 <main class="page">

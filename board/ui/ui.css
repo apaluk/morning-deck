@@ -84,10 +84,10 @@
 .mdk .ui-dot.none, .mdk .ui-dot.canceled { --c: var(--none); }
 
 /* ---- Status chip: a small word on a tone ---------------------------------------------------------------------- */
-.mdk .ui-chip { display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-xs); font-weight: 600; padding: 1px 6px; border-radius: 4px; white-space: nowrap; }
-.mdk .ui-chip.good { background: var(--good-bg); color: var(--good-ink); } .mdk .ui-chip.bad { background: var(--bad-bg); color: var(--bad-ink); }
-.mdk .ui-chip.warn { background: var(--warn-bg); color: var(--warn-ink); } .mdk .ui-chip.none { background: var(--none-bg); color: var(--none-ink); }
-.mdk .ui-chip.info { background: var(--info-bg); color: var(--info); }
+.ui-chip, .mdk .ui-chip { display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-xs); font-weight: 600; padding: 1px 6px; border-radius: 4px; white-space: nowrap; }
+.ui-chip.good, .mdk .ui-chip.good { background: var(--good-bg); color: var(--good-ink); } .ui-chip.bad, .mdk .ui-chip.bad { background: var(--bad-bg); color: var(--bad-ink); }
+.ui-chip.warn, .mdk .ui-chip.warn { background: var(--warn-bg); color: var(--warn-ink); } .ui-chip.none, .mdk .ui-chip.none { background: var(--none-bg); color: var(--none-ink); }
+.ui-chip.info, .mdk .ui-chip.info { background: var(--info-bg); color: var(--info); }
 
 /* ---- Filter chip: grey with an outline; selected is blue. The count keeps the colour of its tone ---------- */
 .mdk .ui-filters { display: flex; gap: 6px; flex-wrap: wrap; }

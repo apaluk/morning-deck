@@ -16,7 +16,7 @@
 // The environment: PGHOST, PGUSER, PGPASSWORD, PGDATABASE (the database); BOARD_HOST, BOARD_PORT, BOARD_DATA;
 // ACTION_URL (the address of the n8n webhook for the browser); SETUP_INTERNAL_URL and SETUP_TOKEN (the setup service).
 import http from 'node:http';
-import { mkdirSync, readFileSync, renameSync, rmSync, watchFile, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, watchFile, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -141,8 +141,6 @@ export function createBoardApp({ sql, getBoard = () => buildBoard(), dataDir, ro
     'GET /api/board': async () => board(),
     'GET /api/layout': () => layout(),
     'PUT /api/layout': (_q, body) => saveLayout(body),
-    // Reset layout: the default places.
-    'DELETE /api/layout': () => { rmSync(layoutFile, { force: true }); return { ok: true }; },
     'GET /api/cards': (q) => cardRows(q),
     'POST /api/preview': (q, body) => preview(body, q),
   };

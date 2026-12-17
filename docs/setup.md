@@ -188,9 +188,11 @@ key does not work, or the database has no credential. If all is ready, the board
      stays.
    - **Board settings** (the gear in the header) sets the morning message and the schedule of the sync.
 
-To move or resize a widget, select **✎ Edit board** in the header. Drag a widget, or drag its lower right corner. On a tablet or
-a phone you can edit, add and remove widgets, but not move them. Your layout stays when Morning Deck gets an update.
-**Reset layout** puts all widgets in their default places.
+To move or resize a widget, select **✎ Edit board** in the header. Drag a widget, or drag its lower right corner. The edit bar
+shows how many changes you made. Moves and resizes are a draft. **Save** keeps them. **Discard** puts the board back to how it
+was before you selected **✎ Edit board**. It asks first when there are changes. **Add**, **Edit** and **Remove** of a widget
+save at once. On a tablet or a phone you can edit, add and remove widgets, but not move them. Your layout stays when
+Morning Deck gets an update.
 
 Without Docker (an n8n of your own), run `npm run board`. It starts the board and the setup service in the same process.
 
