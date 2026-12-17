@@ -41,8 +41,9 @@ A live preview of the widget shows on the board. Tokens go straight into n8n cre
 The board has a slim header with the time range, **Board settings** (the gear), **↻ Refresh** and **✎ Edit board**.
 Edit board shows a toolbar on each widget (drag, edit, remove) and the **Add widget** tile at the end. You can add many
 widgets of one kind, each with its own selection and alert limits. The layout is saved in the Docker volume `board_data`.
-Your layout stays when Morning Deck gets an update. **Reset layout** puts the widgets back. **Board settings** sets the
-morning message and the schedule of the sync.
+Moves and resizes are a draft: **Save** keeps them, **Discard** puts the board back to how it was before you selected
+Edit board. Add, Edit and Remove of a widget save at once. Your layout stays when Morning Deck gets an update.
+**Board settings** sets the morning message and the schedule of the sync.
 The port is `BOARD_PORT` in `.env` (default 3000). `npm run setup` starts the board. To start it yourself, run
 `docker compose up -d --build board`.
 

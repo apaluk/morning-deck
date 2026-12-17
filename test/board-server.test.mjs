@@ -127,7 +127,9 @@ test('the layout: default first; a saved layout is read back; a write needs the 
   // another origin, no origin, a wrong content type, a wrong body
   assert.equal((await request('PUT', '/api/layout', { body: { places }, origin: false, headers: { Origin: 'http://evil.example' } })).status, 403);
   assert.equal((await request('PUT', '/api/layout', { body: { places }, origin: false })).status, 403);
-  assert.equal((await request('DELETE', '/api/layout', { origin: false, headers: { Origin: 'http://evil.example' } })).status, 403);
+  // Reset layout is gone: the route does not exist (the check of the route comes before the check of the Origin)
+  assert.equal((await request('DELETE', '/api/layout')).status, 404);
+  assert.equal((await request('DELETE', '/api/layout', { origin: false })).status, 404);
   assert.equal((await request('PUT', '/api/layout', { body: 'places=1', headers: { 'Content-Type': 'text/plain' } })).status, 415);
   assert.equal((await request('PUT', '/api/layout', { body: '{nope' })).status, 400);
   assert.equal((await request('PUT', '/api/layout', { body: { places: { nope: { x: 0, y: 0, w: 1, h: 1 } } } })).status, 400);
@@ -143,9 +145,10 @@ test('the layout: default first; a saved layout is read back; a write needs the 
   assert.ok('sprint' in again.places, 'a widget has a place: one without a saved place goes to the bottom');
   assert.ok(again.places.sprint.y >= 30);
 
-  // Reset layout: the default places again
-  assert.equal((await request('DELETE', '/api/layout')).status, 200);
-  assert.equal(existsSync(join(dataDir, 'layout.json')), false);
+  // the layout stays until the next Save; a Save with the first places puts the board back
+  assert.equal((await request('DELETE', '/api/layout')).status, 404);
+  assert.ok(existsSync(join(dataDir, 'layout.json')), 'no request removes the saved layout');
+  assert.equal((await request('PUT', '/api/layout', { body: { places: first.places } })).status, 200);
   assert.deepEqual((await request('GET', '/api/layout')).json().places, first.places);
 });
 

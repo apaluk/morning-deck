@@ -3,14 +3,15 @@
 // - /api/cards has the rows of each card (the server runs the card queries).
 // - Each card is drawn with Handlebars, with the helpers of board/ui/ui.js (Board UI) and board/cards/helpers.js. Then its script runs. The scripts
 //   and helpers use a `context` object (context.element, context.handlebars, context.data and context.board). makeContext builds it.
-// - Gridstack moves and resizes the cards (24 columns). The layout goes to /api/layout.
+// - Gridstack moves and resizes the cards (24 columns). The layout goes to /api/layout when the user selects Save in the edit mode.
 // - Edit board: a toolbar on each widget (move, edit, remove), the Add widget tile, and the Setup panel (board/setup-panel.js).
 //   The Board settings panel (board/board-settings.js) opens from the header. Both talk to the setup service through /api/setup/*.
 // - The expanded view: ?viewPanel=panel-<id> shows one card on the whole page (the helpers expanded and viewUrl).
-import { el, icon, iconBtn, toolbar, confirmOverlay, popover, addTile, kindLogo } from '/ui/parts.js';
+import { el, icon, btn, iconBtn, gripHandle, toolbar, confirmOverlay, popover, addTile, kindLogo } from '/ui/parts.js';
 
 const REFRESH_MS = 5 * 60 * 1000;
 const ADD_ID = '__add'; // the grid item of the "Add widget" tile
+const DRAFT_KEY = 'md-layout-draft'; // sessionStorage: the places that the user moved in the edit mode and did not save yet
 const ROW = 38; // a row of the grid: 30 px and an 8 px gap
 const $ = (id) => document.getElementById(id);
 
@@ -49,7 +50,8 @@ const narrow = window.matchMedia('(max-width: 1099.98px)');
 const widgetCards = () => [...cards.values()].filter((c) => c.kind);
 const nameOf = (card) => card.title || card.name;
 // After a change of the widgets the page loads again. The edit mode stays on (the page remembers it for one load).
-const reloadEditing = () => { window.sessionStorage.setItem('md-edit', '1'); window.location.reload(); };
+let reloading = false;
+const reloadEditing = () => { reloading = true; window.sessionStorage.setItem('md-edit', '1'); window.location.reload(); };
 
 // ---- The context of a card, what the scripts and helpers of the cards get ----------------------------------------------------
 function makeContext(card, hb) {
@@ -190,7 +192,7 @@ async function start() {
     // The toolbar of a widget: move, edit, remove. The notification panel has no toolbar (it has no settings): only the drag.
     if (card.kind) {
       content.appendChild(toolbar(
-        iconBtn({ icon: 'grip', title: 'Drag to move this widget', cls: 'grip' }),
+        gripHandle(),
         iconBtn({ icon: 'pencil', title: 'Edit this widget', onClick: () => openSetup({ widget: card.key }) }),
         iconBtn({ icon: 'trash', title: 'Remove this widget', cls: 'danger', onClick: () => askRemove(card, content) }),
       ));
@@ -201,14 +203,47 @@ async function start() {
 
   const grid = window.GridStack.init({ column: 24, cellHeight: ROW, margin: 4, float: false, staticGrid: true, animate: true, handle: '.grid-stack-item-content' }, gridEl);
 
-  // Saves the places of the cards (only while the user edits)
-  let timer = 0;
+  // The places of the cards. A move or a resize in the edit mode is a draft (sessionStorage). Save writes it to the server.
   const placesNow = () => Object.fromEntries(grid.getGridItems().filter((item) => item.gridstackNode.id !== ADD_ID).map((item) => [item.gridstackNode.id, { x: item.gridstackNode.x, y: item.gridstackNode.y, w: item.gridstackNode.w, h: item.gridstackNode.h }]));
-  const save = () => {
-    window.clearTimeout(timer);
-    timer = window.setTimeout(() => send('PUT', '/api/layout', { places: placesNow() }).catch((e) => showError(`The layout is not saved: ${e.message}`)), 300);
+  let saved = layout.places; // the places on the server: Discard goes back to them
+  let quiet = false; // true while the code moves the items itself: the 'change' event is not a move of the user
+  const samePlace = (p, q) => !!p && !!q && p.x === q.x && p.y === q.y && p.w === q.w && p.h === q.h;
+  const changeCount = () => Object.entries(placesNow()).filter(([key, p]) => saved[key] && !samePlace(p, saved[key])).length;
+  const clearDraft = () => window.sessionStorage.removeItem(DRAFT_KEY);
+  const showCount = () => {
+    const n = narrow.matches ? 0 : changeCount();
+    const chip = $('edit-count');
+    chip.hidden = n === 0;
+    chip.textContent = `${n} ${n === 1 ? 'change' : 'changes'}`;
+    return n;
   };
-  grid.on('change', () => { if (document.body.classList.contains('editing')) save(); });
+  // Keeps the draft in step with the grid: no change, no draft
+  const syncDraft = () => {
+    if (showCount() === 0) clearDraft();
+    else window.sessionStorage.setItem(DRAFT_KEY, JSON.stringify(placesNow()));
+  };
+  grid.on('change', () => { if (!quiet && document.body.classList.contains('editing')) syncDraft(); });
+  const itemOfKey = (key) => grid.getGridItems().find((item) => item.gridstackNode.id === key && key !== ADD_ID);
+  // Puts the items on the given places (a place of a key that is not on the board is left out)
+  const moveItems = (places) => {
+    quiet = true;
+    grid.batchUpdate();
+    try {
+      for (const [key, p] of Object.entries(places)) {
+        const item = itemOfKey(key);
+        if (item && [p?.x, p?.y, p?.w, p?.h].every(Number.isFinite)) grid.update(item, { x: p.x, y: p.y, w: p.w, h: p.h });
+      }
+    } finally {
+      grid.batchUpdate(false); // the end of the batch (this Gridstack has no commit())
+      quiet = false;
+    }
+  };
+  const applyDraft = () => {
+    try {
+      const draft = JSON.parse(window.sessionStorage.getItem(DRAFT_KEY) ?? 'null');
+      if (draft && typeof draft === 'object') moveItems(draft);
+    } catch { clearDraft(); }
+  };
 
   // ---- Remove: the question is on the widget itself
   function askRemove(card, content) {
@@ -357,32 +392,86 @@ async function start() {
   })();
 
   // ---- The edit mode
+  const editing = () => document.body.classList.contains('editing');
   const setEditing = (on) => {
     document.body.classList.toggle('editing', on);
     $('edit').setAttribute('aria-pressed', String(on));
-    $('edit').textContent = on ? '✓ Done' : '✎ Edit board';
+    $('edit').hidden = on; // Discard and Save of the edit bar close the edit mode
     $('editbar').hidden = !on;
+    closeConfirm();
     showAddItem(on);
     // a tablet and a phone have no drag grid: the widgets can be edited and removed, not moved
     grid.setStatic(!on || narrow.matches);
-    if (!on) { picker?.close(); sheet?.close(); }
+    if (on) showCount();
+    else { picker?.close(); sheet?.close(); }
   };
-  narrow.addEventListener('change', () => grid.setStatic(!document.body.classList.contains('editing') || narrow.matches));
-  $('edit').addEventListener('click', () => setEditing(!document.body.classList.contains('editing')));
-  $('reset').addEventListener('click', async () => {
-    if (!window.confirm('Put all widgets back in their default places?')) return;
-    try {
-      await send('DELETE', '/api/layout');
-      reloadEditing();
-    } catch (e) {
-      showError(`The layout is not reset: ${e.message}`);
-    }
-  });
+  narrow.addEventListener('change', () => { grid.setStatic(!editing() || narrow.matches); if (editing()) showCount(); });
+  $('edit').addEventListener('click', () => setEditing(true));
+  $('discard').prepend(icon('x'));
+  $('save').prepend(icon('check'));
 
+  // Save: the places go to the server once. No change: the edit mode closes.
+  async function save() {
+    const places = placesNow();
+    if (changeCount() === 0) { clearDraft(); return setEditing(false); }
+    $('save').disabled = true;
+    try {
+      showError('');
+      await send('PUT', '/api/layout', { places });
+      saved = places;
+      clearDraft();
+      setEditing(false);
+    } catch (e) {
+      showError(`The layout is not saved: ${e.message}`);
+    } finally {
+      $('save').disabled = false;
+    }
+  }
+  $('save').addEventListener('click', save);
+
+  // Discard: no change closes the edit mode at once. With changes, the edit bar asks first.
+  const confirmRow = $('edit-confirm');
+  function closeConfirm() {
+    confirmRow.hidden = true;
+    confirmRow.replaceChildren();
+    $('edit-main').hidden = false;
+  }
+  function discard() {
+    clearDraft();
+    moveItems(saved);
+    setEditing(false);
+  }
+  function askDiscard(n) {
+    const keep = btn({ text: 'Keep editing', kind: 'ghost', onClick: closeConfirm });
+    confirmRow.replaceChildren(
+      icon('warning'),
+      el('b', { text: `Discard ${n} ${n === 1 ? 'change' : 'changes'}?` }),
+      el('span', { class: 'muted', text: 'The board goes back to how it was before you edited it.' }),
+      el('span', { class: 'hdr-sp' }),
+      keep,
+      btn({ text: 'Discard', kind: 'danger', onClick: discard }));
+    $('edit-main').hidden = true;
+    confirmRow.hidden = false;
+    keep.focus();
+  }
+  $('discard').addEventListener('click', () => {
+    const n = changeCount();
+    if (n === 0) { clearDraft(); setEditing(false); } else askDiscard(n);
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !confirmRow.hidden) closeConfirm(); });
+  // The browser asks before the page goes with changes that are not saved (a reload by the code for a widget is no question)
+  window.addEventListener('beforeunload', (e) => {
+    if (reloading || !editing() || changeCount() === 0) return;
+    e.preventDefault();
+    e.returnValue = '';
+  });
   // An empty board starts the edit mode with the picker open. A page that a save loaded again keeps the edit mode.
   const empty = !widgetCards().length;
   $('welcome').hidden = !empty;
-  if (empty || window.sessionStorage.getItem('md-edit')) setEditing(true);
+  // A page that a save loaded again keeps the edit mode and the draft. Any other load drops a draft that is left over.
+  const resume = !!window.sessionStorage.getItem('md-edit');
+  if (resume) applyDraft(); else clearDraft();
+  if (empty || resume) setEditing(true);
   window.sessionStorage.removeItem('md-edit');
   if (empty) openPicker();
 

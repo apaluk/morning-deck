@@ -110,7 +110,8 @@ parent. A widget uses `--c` for its own colors, for example the status colors of
 
 ## Status chip: `ui-chip`
 
-A small word on a tone: Draft, partial, a reviewer vote, a pipeline name. Tones: `good`, `warn`, `bad`, `info`, `none`.
+A small word on a tone: Draft, partial, a reviewer vote, a pipeline name. Tones: `good`, `warn`, `bad`, `info`, `none`. It works in a widget
+and on the page of the board (the change count of the edit bar).
 
 ```html
 <span class="ui-chip warn">partial</span>
@@ -210,9 +211,11 @@ every icon (`icon(name)` of `board/ui/icons.js`): no template has an `<svg>`. Th
 
 | Class | Builder | Use |
 | --- | --- | --- |
-| `ui-icon` | `icon(name)` | An icon of 16 px that has the color of the text. Names: grip, pencil, trash, plus, x, check, chevron, search, upload, gear. |
+| `ui-icon` | `icon(name)` | An icon of 16 px that has the color of the text. Names: grip, pencil, trash, plus, x, check, warning, chevron, search, upload, gear. |
 | `ui-icon-btn` | `iconBtn({ icon, title, cls, onClick })` | A button of 28 px with only an icon. `title` is the tooltip. `danger` makes the hover red. |
+| `ui-icon-btn grip` | `gripHandle({ title })` | The drag handle of a widget. It looks like an icon button, but it is a `span`: Gridstack starts no drag on a `button`. |
 | `ui-btn` | `btn({ text, kind, icon, onClick })` | A text button. `kind`: empty, `primary`, `danger` or `ghost`. |
+| `editbar` | | The bar of the edit mode, under the header. It has the title, the hint, the change count (`ui-chip warn`), **Discard** (`ui-btn-ghost`) and **Save** (`ui-btn-primary`). With changes, Discard shows a question in the bar (`editbar-confirm`, red): "Discard N changes?", **Keep editing** and **Discard**. Escape is Keep editing. |
 | `ui-toolbar` | `toolbar(...buttons)` | The toolbar on the corner of a widget. It shows only in edit mode (`body.editing`). |
 | `ui-confirm` | `confirmOverlay({ title, text, onConfirm, onCancel })` | The question on top of a widget, for example before it is removed. It shows an error inside itself. |
 | `ui-popover`, `ui-search`, `ui-pick` | `popover({ anchor, content })` | A list under a button, for example the Add widget list. It closes on Escape and on a click outside. |

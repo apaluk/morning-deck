@@ -28,6 +28,14 @@ export function iconBtn({ icon: name, title, cls = '', onClick }) {
   return el('button', { type: 'button', class: `ui-icon-btn ${cls}`.trim(), title, 'aria-label': title, on: onClick ? { click: onClick } : {} }, icon(name));
 }
 
+/**
+ * The drag handle of a widget: it looks like an icon button, but it is a span. Gridstack starts no drag on a button
+ * (or an input, a select, a textarea).
+ */
+export function gripHandle({ title = 'Drag to move this widget' } = {}) {
+  return el('span', { class: 'ui-icon-btn grip', title }, icon('grip'));
+}
+
 /** A text button. kind: '' (plain), 'primary', 'danger' or 'ghost'. */
 export function btn({ text, kind = '', icon: name, onClick, title, disabled }) {
   return el('button', { type: 'button', class: `ui-btn${kind ? ` ui-btn-${kind}` : ''}`, title, disabled, on: onClick ? { click: onClick } : {} }, name ? icon(name) : null, text);

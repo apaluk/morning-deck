@@ -18,8 +18,16 @@ body { background: var(--page); color: var(--text); font: var(--fs-m)/1.35 var(-
 .mdk .brief-btns { display: none; }
 
 /* Edit board: the bar under the header. The corner toolbars and the Add widget tile show only in this mode (ui.css). */
-.editbar { display: flex; align-items: center; gap: 16px; height: 40px; padding: 0 12px; background: var(--info-bg); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.editbar { display: flex; align-items: center; min-height: 40px; padding: 0 12px; background: var(--info-bg); border-bottom: 1px solid var(--line); }
+.editbar-row { display: flex; align-items: center; gap: 16px; flex: 1; min-height: 40px; flex-wrap: wrap; }
 .editbar b { font-size: var(--fs-l); }
+.editbar .ui-btn { padding-top: 4px; padding-bottom: 4px; }
+/* The question before the changes are discarded: it takes the place of the bar */
+.editbar:has(.editbar-confirm:not([hidden])) { background: var(--bad-bg); }
+.editbar-confirm { color: var(--bad-ink); }
+.editbar-confirm .ui-icon { flex: none; }
+.editbar-confirm b { font-size: var(--fs-l); font-weight: 600; color: var(--bad-ink); }
+.editbar-confirm .muted { color: var(--bad-ink); opacity: .8; }
 .welcome { padding: 20px 8px 4px; }
 .welcome h3 { font-size: 26px; margin: 0 0 6px; }
 .welcome p { color: var(--muted); margin: 0; font-size: var(--fs-l); }
