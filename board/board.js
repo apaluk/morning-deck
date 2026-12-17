@@ -5,11 +5,16 @@
 //   and helpers use a `context` object (context.element, context.handlebars, context.data and context.board). makeContext builds it.
 // - Gridstack moves and resizes the cards (24 columns). The layout goes to /api/layout when the user selects Save in the edit mode.
 // - Edit board: a toolbar on each widget (move, edit, remove), the Add widget tile, and the Setup panel (board/setup-panel.js).
-//   The Board settings panel (board/board-settings.js) opens from the header. Both talk to the setup service through /api/setup/*.
+//   The Board settings panel (board/board-settings.js) opens from the menu at the top right of the header. Both talk to the setup service through /api/setup/*.
+// - The header: the age of the data, Refresh (it starts the n8n sync, then loads the widgets again) and the Board menu
+//   (Board settings, Edit board, the time of the next sync). The time range is in the header too, in line with the widgets.
 // - The expanded view: ?viewPanel=panel-<id> shows one card on the whole page (the helpers expanded and viewUrl).
-import { el, icon, btn, iconBtn, gripHandle, toolbar, confirmOverlay, popover, addTile, kindLogo } from '/ui/parts.js';
+import { el, icon, btn, iconBtn, gripHandle, toolbar, confirmOverlay, popover, menu, addTile, kindLogo } from '/ui/parts.js';
+import { nextRun } from '/next-sync.js';
 
 const REFRESH_MS = 5 * 60 * 1000;
+const SYNC_TIMEOUT_MS = 180000; // the n8n run takes 20 to 60 s; after 3 minutes the board shows what the database has
+const DATA_OLD_MS = 10 * 60000; // a source this much older than the newest data is named in the tooltip of the data age
 const ADD_ID = '__add'; // the grid item of the "Add widget" tile
 const DRAFT_KEY = 'md-layout-draft'; // sessionStorage: the places that the user moved in the edit mode and did not save yet
 const ROW = 38; // a row of the grid: 30 px and an 8 px gap
@@ -142,6 +147,7 @@ async function load(keys) {
     card.rows = answer.rows ?? [];
     card.error = answer.error ?? null;
     draw(card);
+    if (key === 'brief') renderAge();
   }));
   // one failed card shows its error on the card; the page-level error is for the case that every request failed
   const failed = results.filter((r) => r.status === 'rejected');
@@ -149,20 +155,103 @@ async function load(keys) {
 }
 const mounted = () => [...cards.values()].filter((c) => c.box);
 
-// Loads the given cards (all the mounted cards without keys). The button is busy until every request is settled.
-let pending = 0;
+// Loads the given cards (all the mounted cards without keys) from the database. It does not start an n8n sync.
 async function refresh(keys = mounted().map((c) => c.key)) {
-  const button = $('refresh');
-  pending += 1;
-  button.classList.add('busy');
   try {
     showError('');
     await load(keys);
   } catch (e) {
     showError(`The widgets could not be loaded: ${e.message}`);
+  }
+}
+
+// ---- The header: the age of the data and Refresh ---------------------------------------------------------------------
+// Refresh starts the n8n sync: it calls the webhook <path>/refresh, which runs the whole workflow and answers when the run is
+// done. The body is form-encoded, so the browser sends a simple CORS request without a preflight. The address is the variable
+// action_url with /refresh in place of /action. When n8n fails or does not answer in time, the widgets still load from the
+// database, and the age of the data says that the sync failed. Only one sync runs at a time.
+const clock = (ms) => new Date(Number(ms)).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+const agoText = (ms) => {
+  const m = Math.max(0, (Date.now() - Number(ms)) / 60000);
+  if (m < 1) return 'just now';
+  if (m < 60) return `${Math.round(m)} min ago`;
+  if (m < 48 * 60) return `${Math.round(m / 60)} h ago`;
+  return `${Math.round(m / 1440)} days ago`;
+};
+let syncing = false;
+let syncStart = 0;
+let syncFailed = null; // { url, message } of the last sync, until the next one starts
+
+// The text next to Refresh: how old the data is (the first row of the notification panel query), or the state of the sync
+function renderAge() {
+  const host = $('data-age');
+  const r = cards.get('brief')?.rows?.[0] ?? {};
+  const has = Number(r.upd_ms) > 0;
+  let name = 'clock';
+  let text;
+  let tone = '';
+  let tip = 'The time of the last n8n run';
+  if (syncing) {
+    const s = Math.floor((Date.now() - syncStart) / 1000);
+    name = 'refresh';
+    text = `Fetching new data from n8n… ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    tip = 'n8n is fetching the data of all widgets. This takes up to a minute.';
+  } else if (syncFailed) {
+    name = 'warning';
+    tone = 'bad';
+    text = has ? `Sync failed · showing data from ${clock(r.upd_ms)}` : 'Sync failed';
+    tip = `The request to ${syncFailed.url} failed (${syncFailed.message}). The board shows the data in the database.`;
+  } else if (has) {
+    text = `Data from ${clock(r.upd_ms)} · ${agoText(r.upd_ms)}`;
+    if (r.old_panel && Number(r.upd_ms) - Number(r.old_ms) > DATA_OLD_MS) {
+      name = 'warning';
+      tone = 'warn';
+      tip = `${r.old_panel} from ${clock(r.old_ms)}`;
+    }
+  } else {
+    text = 'No data yet';
+  }
+  const mark = icon(name);
+  if (syncing) mark.classList.add('spinning');
+  host.className = `hdr-age ${tone}`.trim();
+  host.title = tip;
+  host.replaceChildren(mark, el('span', { text }));
+  host.hidden = false;
+}
+
+function renderSyncButton() {
+  const button = $('refresh');
+  const mark = icon('refresh');
+  if (syncing) mark.classList.add('spinning');
+  button.disabled = syncing;
+  button.setAttribute('aria-busy', String(syncing));
+  button.replaceChildren(mark, el('span', { text: syncing ? 'Refreshing…' : 'Refresh' }));
+  $('hdr-progress').hidden = !syncing;
+}
+
+async function startSync() {
+  if (syncing) return;
+  syncing = true;
+  syncFailed = null;
+  syncStart = Date.now();
+  renderSyncButton();
+  renderAge();
+  const tick = window.setInterval(renderAge, 1000);
+  const url = String(vars.action_url ?? '').replace(/\/action\/?$/, '/refresh') || 'http://localhost:5678/webhook/morning-deck/refresh';
+  try {
+    const res = await fetch(url, { method: 'POST', body: new URLSearchParams({ from: 'board' }), signal: AbortSignal.timeout(SYNC_TIMEOUT_MS) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  } catch (e) {
+    console.error('Morning Deck: the n8n refresh failed', e);
+    syncFailed = { url, message: e.message };
+  }
+  try {
+    await refresh();
   } finally {
-    pending -= 1;
-    if (!pending) button.classList.remove('busy');
+    window.clearInterval(tick);
+    syncing = false;
+    renderSyncButton();
+    renderAge();
   }
 }
 
@@ -195,10 +284,24 @@ async function start() {
   const layout = await get('/api/layout');
   const gridEl = $('grid');
 
-  // The range chooser is in the header
+  // The time range is in the header. On a wide screen its left edge is in line with the widgets, which start right of the
+  // notification panel: the range is for them, not for the panel.
   const range = [...cards.values()].find((c) => c.header);
   if (range) range.box = boxOf($('range-host'));
-  $('refresh').addEventListener('click', () => refresh());
+  const alignRange = () => {
+    const host = $('range-host');
+    host.style.marginLeft = '';
+    if (!range || narrow.matches) return;
+    const lefts = [...gridEl.querySelectorAll('.grid-stack-item')]
+      .filter((item) => cards.get(item.getAttribute('gs-id'))?.kind && (item.gridstackNode?.y ?? Number(item.getAttribute('gs-y'))) === 0)
+      .map((item) => item.firstElementChild.getBoundingClientRect().left);
+    if (!lefts.length) return;
+    host.style.marginLeft = `${Math.max(0, Math.min(...lefts) - host.getBoundingClientRect().left)}px`;
+  };
+  renderSyncButton();
+  renderAge();
+  $('refresh').addEventListener('click', () => startSync());
+  window.setInterval(renderAge, 30000);
 
   // The items of the grid, in reading order (the order of the stacked cards on a phone)
   const placed = [...cards.values()].filter((c) => layout.places[c.key]);
@@ -352,7 +455,20 @@ async function start() {
   }
   const onSheetClose = () => { document.body.classList.remove('sheet-open'); sheet = null; };
   const openSetup = (target) => openSheet(async () => (await import('/setup-panel.js')).openSetupPanel({ ...sheetContext(), ...target, onClose: onSheetClose }));
-  $('settings').addEventListener('click', () => openSheet(async () => (await import('/board-settings.js')).openBoardSettings({ ...sheetContext(), onClose: onSheetClose })));
+  // The schedule of the sync, for the last line of the Board menu. It is read again when Board settings closes.
+  let schedule = null;
+  const loadSchedule = () => get('/api/setup/settings').then((s) => { schedule = s.schedule ?? null; }).catch(() => { schedule = null; });
+  loadSchedule();
+  const openSettings = () => openSheet(async () => (await import('/board-settings.js')).openBoardSettings({ ...sheetContext(), onClose: () => { onSheetClose(); loadSchedule(); } }));
+  const nextSyncLine = () => {
+    if (schedule === 'manual') return { text: 'Syncs only when you refresh' };
+    const next = schedule ? nextRun(schedule) : null;
+    if (!next) return null;
+    const now = new Date();
+    const days = Math.round((new Date(next).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / 86400000);
+    const when = days === 0 ? '' : days === 1 ? ' tomorrow' : ` on ${next.toLocaleDateString('en-GB', { weekday: 'long' })}`;
+    return { icon: 'clock', text: `Next sync at ${clock(next)}${when}` };
+  };
 
   // ---- The preview of the Setup panel: the widget with the settings that are not saved yet
   const preview = (() => {
@@ -417,8 +533,6 @@ async function start() {
   const editing = () => document.body.classList.contains('editing');
   const setEditing = (on) => {
     document.body.classList.toggle('editing', on);
-    $('edit').setAttribute('aria-pressed', String(on));
-    $('edit').hidden = on; // Discard and Save of the edit bar close the edit mode
     $('editbar').hidden = !on;
     closeConfirm();
     showAddItem(on);
@@ -428,7 +542,21 @@ async function start() {
     else { picker?.close(); sheet?.close(); }
   };
   narrow.addEventListener('change', () => { grid.setStatic(!editing() || narrow.matches); if (editing()) showCount(); });
-  $('edit').addEventListener('click', () => setEditing(true));
+  // the range follows the widgets: after a resize of the page and after a move in the edit mode
+  new ResizeObserver(() => window.requestAnimationFrame(alignRange)).observe(gridEl);
+  grid.on('change', () => window.requestAnimationFrame(alignRange));
+  alignRange();
+  // The Board menu: Edit board is not in it while editing (Discard and Save of the edit bar close the edit mode)
+  $('menu-btn').append(icon('dots-vertical'));
+  menu({
+    trigger: $('menu-btn'),
+    parent: $('menu-host'),
+    items: () => [
+      { icon: 'gear', label: 'Board settings', help: 'Morning message, sync schedule', onSelect: openSettings },
+      editing() ? null : { icon: 'layout-dashboard', label: 'Edit board', help: 'Add, move and resize widgets', onSelect: () => setEditing(true) },
+    ],
+    footer: nextSyncLine,
+  });
   $('discard').prepend(icon('x'));
   $('save').prepend(icon('check'));
 

@@ -63,7 +63,7 @@ flowchart TB
 ```
 
 Solid lines show the data. Dotted lines show the build buttons, the start of the board and the setup service. Only the hourly sync (or a
-POST to `…/refresh`) calls the APIs. The board reads Postgres. n8n does not serve a page.
+POST to `…/refresh`, which the Refresh button of the header sends) calls the APIs. The board reads Postgres. n8n does not serve a page.
 
 ## Design choices
 

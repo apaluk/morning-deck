@@ -7,21 +7,6 @@ const hour = new Date().getHours();
 // light or dark: the class on the card root picks the colour set in cards.css
 hb.registerHelper('mode', () => (dark ? 'dark' : 'light'));
 hb.registerHelper('greeting', () => (hour < 12 ? 'Good morning.' : hour < 18 ? 'Good afternoon.' : 'Good evening.'));
-hb.registerHelper('today', () => new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })
-  + ' · ' + new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }));
-// The top line of the brief: the date and the time of the data (the last n8n run, columns upd_ms, old_panel and old_ms
-// of the brief query). When one source is more than 10 minutes older than the newest, the line names it too.
-const clock = (ms) => new Date(Number(ms)).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-const DATA_OLD_MS = 10 * 60000;
-hb.registerHelper('dataTime', (rows) => {
-  const date = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
-  const r = rows && rows.length ? rows[0] : {};
-  if (!Number(r.upd_ms)) return date + ' · ' + clock(Date.now());
-  const since = ago(r.upd_ms);
-  let text = date + ' · data from ' + clock(r.upd_ms) + ' (' + (since === 'now' ? 'just now' : since + ' ago') + ')';
-  if (r.old_panel && Number(r.upd_ms) - Number(r.old_ms) > DATA_OLD_MS) text += ' · ' + r.old_panel + ' from ' + clock(r.old_ms);
-  return text;
-});
 hb.registerHelper('things', (n) => (Number(n) === 1 ? '1 thing needs you.' : n + ' things need you.'));
 hb.registerHelper('pct', (v) => (v === null || v === undefined || v === '' ? '–' : Number(v).toFixed(2) + '%'));
 hb.registerHelper('first', (rows) => (rows && rows.length ? rows[0] : {}));

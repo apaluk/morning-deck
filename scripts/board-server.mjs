@@ -35,6 +35,7 @@ export const STATIC = {
   '/layout-merge.js': ['board/layout-merge.js', JS],
   '/setup-panel.js': ['board/setup-panel.js', JS],
   '/board-settings.js': ['board/board-settings.js', JS],
+  '/next-sync.js': ['board/next-sync.js', JS],
   '/ui/ui.css': ['board/ui/ui.css', CSS],
   '/ui/ui.js': ['board/ui/ui.js', JS],
   '/ui/icons.js': ['board/ui/icons.js', JS],

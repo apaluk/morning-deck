@@ -219,6 +219,7 @@ every icon (`icon(name)` of `board/ui/icons.js`): no template has an `<svg>`. Th
 | `ui-toolbar` | `toolbar(...buttons)` | The toolbar on the corner of a widget. It shows only in edit mode (`body.editing`). |
 | `ui-confirm` | `confirmOverlay({ title, text, onConfirm, onCancel })` | The question on top of a widget, for example before it is removed. It shows an error inside itself. |
 | `ui-popover`, `ui-search`, `ui-pick` | `popover({ anchor, content })` | A list under a button, for example the Add widget list. It closes on Escape and on a click outside. |
+| `ui-menu`, `ui-menu-item`, `ui-menu-foot` | `menu({ trigger, items, footer })` | A dropdown under a button, aligned to its right edge: icon, label, one line of help, and a muted footer line. Arrow keys move, Escape closes and returns the focus. The Board menu in the header uses it. |
 | `ui-add-tile` | `addTile({ onClick })` | The dashed box "Add widget" at the end of the board. |
 | `ui-logo` | `kindLogo(badge)` | The coloured square with the badge text of a widget kind. |
 | `ui-sheet` | | The side panel of 460 px. Parts: `ui-sheet-head`, `ui-sheet-body`, `ui-sheet-foot`, and `ui-sec` (a section with an `h4`). |

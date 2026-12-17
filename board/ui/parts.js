@@ -60,7 +60,7 @@ export function confirmOverlay({ title, text, confirmText = 'Remove', onConfirm,
  * A popover under `anchor`. `content` is a node. It closes on Escape and on a click outside. Returns { node, close }.
  * `parent` is the element that is `position: relative` (the default is the anchor itself).
  */
-export function popover({ anchor, content, parent = anchor, onClose = () => {} }) {
+export function popover({ anchor, content, parent = anchor, onClose = () => {}, ignore = null }) {
   const node = el('div', { class: 'ui-popover', role: 'dialog' }, content);
   parent.appendChild(node);
   // no room under the anchor: open it above, or scroll it into view
@@ -69,7 +69,8 @@ export function popover({ anchor, content, parent = anchor, onClose = () => {} }
     if (anchor.getBoundingClientRect().top > box.height + 12) Object.assign(node.style, { top: 'auto', bottom: '100%', marginTop: '0', marginBottom: '6px' });
     else node.scrollIntoView({ block: 'nearest' });
   }
-  const outside = (e) => { if (!node.contains(e.target)) close(); };
+  // `ignore`: an element whose clicks are not "outside" (the button of a menu, which closes the menu itself)
+  const outside = (e) => { if (!node.contains(e.target) && !ignore?.contains(e.target)) close(); };
   const key = (e) => { if (e.key === 'Escape') close(); };
   function close() {
     document.removeEventListener('mousedown', outside, true);
@@ -80,6 +81,52 @@ export function popover({ anchor, content, parent = anchor, onClose = () => {} }
   // a click that opened the popover must not close it
   setTimeout(() => { document.addEventListener('mousedown', outside, true); document.addEventListener('keydown', key, true); });
   return { node, close };
+}
+
+/**
+ * A dropdown menu under `trigger` (a button in `parent`, which is `position: relative`). `items` is a list or a function that
+ * gives the list when the menu opens: { icon, label, help, onSelect } (a falsy entry is left out). `footer` is a muted line
+ * under a divider, { icon, text } (or null), also a value or a function. Arrow keys move, Enter and Space select, Escape and a
+ * click outside close it and give the focus back to the trigger. Returns { open, close }.
+ */
+export function menu({ trigger, parent = trigger.parentElement, items, footer = null }) {
+  let pop = null;
+  const close = () => pop?.close();
+  function open() {
+    const list = (typeof items === 'function' ? items() : items).filter(Boolean);
+    const foot = typeof footer === 'function' ? footer() : footer;
+    const buttons = list.map((item) => el('button', { type: 'button', class: 'ui-menu-item', role: 'menuitem', tabindex: '-1', on: { click: () => { close(); item.onSelect(); } } },
+      icon(item.icon),
+      el('span', { class: 'ui-menu-text' }, el('span', { class: 'ui-menu-label', text: item.label }), item.help ? el('span', { class: 'ui-menu-help', text: item.help }) : null)));
+    pop = popover({
+      anchor: trigger,
+      parent,
+      ignore: trigger,
+      content: [buttons, foot ? [el('div', { class: 'ui-menu-sep', role: 'separator' }), el('div', { class: 'ui-menu-foot', role: 'none' }, icon(foot.icon ?? 'clock'), el('span', { text: foot.text }))] : null],
+      onClose: () => {
+        pop = null;
+        trigger.setAttribute('aria-expanded', 'false');
+        const active = document.activeElement;
+        if (!active || active === document.body) trigger.focus();
+      },
+    });
+    pop.node.classList.add('ui-menu');
+    pop.node.setAttribute('role', 'menu');
+    pop.node.setAttribute('aria-label', trigger.getAttribute('aria-label') ?? trigger.title ?? 'Menu');
+    pop.node.addEventListener('keydown', (e) => {
+      const at = buttons.indexOf(document.activeElement);
+      const move = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+      if (move) { e.preventDefault(); buttons[at < 0 ? (move > 0 ? 0 : buttons.length - 1) : (at + move + buttons.length) % buttons.length]?.focus(); }
+      else if (e.key === 'Home') { e.preventDefault(); buttons[0]?.focus(); }
+      else if (e.key === 'End') { e.preventDefault(); buttons.at(-1)?.focus(); }
+      else if (e.key === 'Tab') close();
+    });
+    trigger.setAttribute('aria-expanded', 'true');
+    buttons[0]?.focus();
+  }
+  trigger.addEventListener('click', () => { if (pop) close(); else open(); });
+  trigger.addEventListener('keydown', (e) => { if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !pop) { e.preventDefault(); open(); } });
+  return { open, close };
 }
 
 /** The "Add widget" tile: the last box of the board in the edit mode. */

@@ -6,16 +6,30 @@ html, body { margin: 0; }
 body { background: var(--page); color: var(--text); font: var(--fs-m)/1.35 var(--font); }
 .muted { color: var(--muted); }
 
-/* The header: 32 px. Title, range chooser, then Board settings, Refresh and Edit board on the right. */
-.hdr { display: flex; align-items: center; gap: 16px; height: 32px; padding: 0 8px; }
+/* The header: 32 px. Title, the time range, then the age of the data, Refresh and the menu on the right. */
+.hdr { position: relative; display: flex; align-items: center; gap: 12px; height: 32px; padding: 0 8px; }
 .hdr-title { font-size: var(--fs-l); font-weight: 600; white-space: nowrap; }
 .hdr-sp { flex: 1; }
-/* The range card is a card: it needs a box of a fixed width (cards.css makes its box a container) */
+.hdr-age { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-s); color: var(--muted); white-space: nowrap; }
+.hdr-age.warn { color: var(--warn-ink); }
+.hdr-age.bad { color: var(--bad-ink); }
+.hdr-refresh { display: inline-flex; align-items: center; gap: 6px; }
+.hdr-refresh:disabled { cursor: progress; opacity: .85; text-decoration: none; }
+.hdr-refresh .spinning, .hdr-age .spinning { animation: hdr-spin 1s linear infinite; }
+@keyframes hdr-spin { to { transform: rotate(360deg); } }
+/* While the sync runs: a thin line moves along the bottom of the header */
+.hdr-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; overflow: hidden; background: var(--track); }
+.hdr-progress::before { content: ''; position: absolute; top: 0; bottom: 0; width: 30%; background: var(--link); animation: hdr-slide 1.4s ease-in-out infinite; }
+@keyframes hdr-slide { from { left: -30%; } to { left: 100%; } }
+@media (prefers-reduced-motion: reduce) {
+  .hdr-refresh .spinning, .hdr-age .spinning { animation: none; }
+  .hdr-progress::before { animation: none; left: 0; width: 100%; opacity: .5; }
+}
+/* The time range: in the header, above the widgets (board.js sets its left margin to the left edge of the widgets).
+   The range card is a card: it needs a box of a fixed size (cards.css makes its box a container). */
 .hdr-range { width: 236px; height: 28px; flex: none; }
 .hdr-range:empty { display: none; }
 .hdr-range .mdk.rng { justify-content: flex-start; padding: 0; }
-/* The Refresh button of the brief is hidden: the header has it. */
-.mdk .brief-btns { display: none; }
 
 /* Edit board: the bar under the header. The corner toolbars and the Add widget tile show only in this mode (ui.css). */
 .editbar { display: flex; align-items: center; min-height: 40px; padding: 0 12px; background: var(--info-bg); border-bottom: 1px solid var(--line); }
@@ -74,6 +88,9 @@ body.sheet-open .page { padding-right: 464px; }
   .ui-sheet { width: 100vw; }
   .hdr { height: auto; flex-wrap: wrap; padding: 6px 8px; row-gap: 4px; }
   .hdr-sp { display: none; }
+  .hdr-title { flex: 1; }
+  .hdr-age { flex: 1 1 100%; order: 3; white-space: normal; }
+  .hdr-range { margin-left: 0 !important; }
   #grid.grid-stack { display: grid !important; gap: 8px; height: auto !important; min-height: 0 !important; padding-bottom: 8px; align-items: stretch; }
   #grid.grid-stack > .grid-stack-item { position: relative !important; left: auto !important; top: auto !important; width: auto !important; height: auto !important; transform: none !important; }
   #grid.grid-stack > .grid-stack-item > .grid-stack-item-content { position: relative !important; inset: auto !important; margin: 0 !important; height: auto !important; overflow: visible !important; }

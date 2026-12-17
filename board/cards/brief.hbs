@@ -1,6 +1,5 @@
 <div class="mdk brief {{mode}}">
 <div class="brief-h">
-<div class="brief-top"><span class="muted" title="The time of the last n8n run">{{dataTime data}}</span><span class="brief-btns"><span class="refresh ui-link-btn" title="Fetch new data with n8n and refresh the board">↻ Refresh</span></span></div>
 <div class="hello">{{greeting}}<br>{{things (lookup (first data) "total")}}</div>
 </div>
 {{#each data}}

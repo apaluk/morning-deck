@@ -141,17 +141,32 @@ test('the scripts and helpers are valid JavaScript; the scripts have no layout c
   assert.match(buildBoard().cards.find((c) => c.key === 'range').script, /context\.board\?\.setVars/);
 });
 
-test('the brief has the Refresh button; the board hides it (its header has it); the header has the buttons', () => {
+test('the header: title, time range, data age, Refresh and the Board menu; the brief has no Refresh and no date line', () => {
   const brief = buildBoard().cards[0];
   for (const t of [brief.template, brief.emptyTemplate]) {
-    assert.match(t, /<span class="brief-btns"><span class="refresh ui-link-btn"[^>]*>↻ Refresh<\/span><\/span>/);
+    assert.doesNotMatch(t, /class="refresh|brief-btns|brief-top|dataTime|\{\{today\}\}/, 'the date line and the Refresh button are in the header');
     assert.doesNotMatch(t, /class="setup/, 'the setup is on the board: there is no link to a setup page');
   }
-  assert.match(read('board/board.css'), /\.mdk \.brief-btns \{ display: none; \}/);
-  // the header: the title, the range chooser, Board settings, Refresh and Edit board, left to right; light and dark colours
+  assert.doesNotMatch(read('board/board.css') + read('board/cards/cards.css'), /brief-btns|brief-top/);
   const html = read('board/index.html');
-  const at = ['Morning Deck</span>', 'id="range-host"', 'id="settings"', 'id="refresh"', 'id="edit"'].map((s) => html.indexOf(s));
+  const header = html.slice(html.indexOf('<header'), html.indexOf('</header>'));
+  const at = ['Morning Deck</span>', 'id="range-host"', 'id="data-age"', 'id="refresh"', 'id="menu-btn"'].map((x) => header.indexOf(x));
   assert.ok(at.every((n, i) => n > 0 && (i === 0 || n > at[i - 1])), 'the order of the header');
+  assert.match(header, /id="menu-btn"[^>]*aria-haspopup="menu"[^>]*aria-expanded="false"/);
+  assert.ok(!header.includes('id="settings"') && !header.includes('id="edit"'), 'no Board settings and Edit board buttons');
+  // the time range starts where the widgets start (right of the notification panel), on a wide screen
+  assert.match(read('board/board.js'), /const alignRange = \(\) => \{[\s\S]*?narrow\.matches[\s\S]*?marginLeft/);
+  // Refresh starts the n8n sync (webhook <path>/refresh) once at a time, then loads the widgets
+  const js = read('board/board.js');
+  assert.match(js, /async function startSync\(\) \{\n  if \(syncing\) return;\n  syncing = true;/, 'a second click while a sync runs does nothing');
+  assert.ok(js.includes("'/refresh'") && js.includes('disabled = syncing;') && js.includes('aria-busy'));
+  assert.match(read('board/board.css'), /prefers-reduced-motion/);
+  // the menu: the items and the next sync line
+  assert.match(js, /label: 'Board settings'[^}]*help: 'Morning message, sync schedule'/);
+  assert.match(js, /label: 'Edit board'[^}]*help: 'Add, move and resize widgets'/);
+  assert.match(js, /Next sync at/);
+  assert.match(read('board/ui/parts.js'), /export function menu\(/);
+  assert.match(read('board/ui/ui.css'), /\.ui-menu-item/);
   const css = read('board/board.css');
   assert.match(css, /\.hdr \{[^}]*height: 32px;/);
   assert.match(read('board/ui/ui.css'), /:root \{ color-scheme: light dark; \}/, 'the page follows prefers-color-scheme');
@@ -259,7 +274,7 @@ test('every card runs as board_ro against the demo data, and board_ro cannot wri
 // ---- Edit board, the Setup panel and Board settings (the page of the board) ---------------------------------------------
 test('edit board: the header, the edit bar, the Add widget tile and the welcome text are in the page', () => {
   const html = read('board/index.html');
-  for (const id of ['edit', 'editbar', 'discard', 'save', 'edit-count', 'welcome', 'grid', 'add-host', 'preview-host']) assert.ok(html.includes(`id="${id}"`), id);
+  for (const id of ['menu-btn', 'editbar', 'discard', 'save', 'edit-count', 'welcome', 'grid', 'add-host', 'preview-host']) assert.ok(html.includes(`id="${id}"`), id);
   assert.match(html, /Edit board/);
   assert.ok(!html.includes('id="reset"') && !html.includes('Reset layout'), 'Reset layout is gone: Discard goes back to the last saved layout');
   assert.doesNotMatch(html, /<svg|Edit layout|Setup page|removed/i, 'no svg in the page (a script draws the icons), the old names are gone');
@@ -299,8 +314,8 @@ test('edit board: the header, the edit bar, the Add widget tile and the welcome 
 
 test('the icons: a script draws them, and every icon name that the page uses exists', () => {
   const icons = read('board/ui/icons.js');
-  const names = [...icons.matchAll(/^  (\w+): \[/gm)].map((m) => m[1]);
-  assert.deepEqual(names.sort(), ['check', 'chevron', 'gear', 'grip', 'pencil', 'plus', 'search', 'trash', 'upload', 'warning', 'x']);
+  const names = [...icons.matchAll(/^  '?([\w-]+)'?: \[/gm)].map((m) => m[1]);
+  assert.deepEqual(names.sort(), ['check', 'chevron', 'clock', 'dots-vertical', 'gear', 'grip', 'layout-dashboard', 'pencil', 'plus', 'refresh', 'search', 'trash', 'upload', 'warning', 'x']);
   for (const file of ['board/board.js', 'board/setup-panel.js', 'board/board-settings.js', 'board/ui/parts.js']) {
     const text = read(file);
     for (const m of text.matchAll(/(?:icon: |icon\()'(\w+)'/g)) assert.ok(names.includes(m[1]), `${file}: icon ${m[1]}`);
@@ -310,13 +325,13 @@ test('the icons: a script draws them, and every icon name that the page uses exi
 
 test('the page scripts are valid ES modules, and Board UI documents every class of the page parts', async () => {
   const { spawnSync } = await import('node:child_process');
-  for (const file of ['board/board.js', 'board/setup-panel.js', 'board/board-settings.js', 'board/ui/icons.js', 'board/ui/parts.js']) {
+  for (const file of ['board/board.js', 'board/setup-panel.js', 'board/board-settings.js', 'board/next-sync.js', 'board/ui/icons.js', 'board/ui/parts.js']) {
     const run = spawnSync(process.execPath, ['--check', join(ROOT, file)], { encoding: 'utf8' });
     assert.equal(run.status, 0, `${file}: ${run.stderr}`);
   }
   const css = read('board/ui/ui.css');
   const doc = read('docs/ui.md');
-  for (const cls of ['ui-icon-btn', 'ui-btn', 'ui-toolbar', 'ui-confirm', 'ui-popover', 'ui-add-tile', 'ui-sheet', 'ui-field', 'ui-ok', 'ui-checks', 'ui-fold', 'ui-limits', 'ui-drop', 'ui-spin', 'ui-logo']) {
+  for (const cls of ['ui-icon-btn', 'ui-btn', 'ui-toolbar', 'ui-confirm', 'ui-popover', 'ui-menu', 'ui-add-tile', 'ui-sheet', 'ui-field', 'ui-ok', 'ui-checks', 'ui-fold', 'ui-limits', 'ui-drop', 'ui-spin', 'ui-logo']) {
     assert.ok(css.includes(`.${cls}`), `${cls} is in ui.css`);
     assert.ok(doc.includes(`\`${cls}`), `${cls} is in docs/ui.md`);
   }
@@ -355,4 +370,19 @@ test('a tablet and a phone: the Pipelines widget keeps a definite height (issue 
   for (const part of ['> .grid-stack-item-content', '.card-box', '.card-row']) assert.ok(sels.includes(part), `${part} has height 100%`);
   // the generic narrow rule for widgets leaves the Pipelines widget out
   assert.match(narrow, /\.mdk:not\(\.pipes\) \{ height: auto !important;/);
+});
+
+test('nextRun: the next minute that a cron expression matches', async () => {
+  const { nextRun } = await import('../board/next-sync.js');
+  const at = (d) => d && [d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes()].join('-');
+  const WEEKDAYS = '*/20 7-18 * * 1-5';
+  assert.equal(at(nextRun(WEEKDAYS, new Date(2026, 11, 18, 18, 45))), '2026-12-21-7-0', 'Friday evening: Monday morning');
+  assert.equal(at(nextRun(WEEKDAYS, new Date(2026, 11, 15, 9, 5))), '2026-12-15-9-20');
+  assert.equal(at(nextRun(WEEKDAYS, new Date(2026, 11, 15, 9, 20))), '2026-12-15-9-40', 'strictly after the given minute');
+  assert.equal(at(nextRun('0 * * * *', new Date(2026, 11, 15, 9, 5))), '2026-12-15-10-0');
+  assert.equal(at(nextRun('30 8 * * 0', new Date(2026, 11, 15, 9, 5))), '2026-12-20-8-30', 'Sunday is 0');
+  assert.equal(at(nextRun('30 8 * * 7', new Date(2026, 11, 15, 9, 5))), '2026-12-20-8-30', 'and 7');
+  assert.equal(at(nextRun('0,30 9 * * *', new Date(2026, 11, 15, 9, 5))), '2026-12-15-9-30', 'a list');
+  assert.equal(at(nextRun('0 9 20 * 1', new Date(2026, 11, 15, 9, 5))), '2026-12-20-9-0', 'day or weekday: the 20th (a Sunday) comes before Monday the 21st');
+  for (const bad of ['manual', '', null, undefined, '* * * *', '61 * * * *', '*/0 * * * *', 'a b c d e', '5-1 * * * *']) assert.equal(nextRun(bad, new Date(2026, 11, 15)), null, String(bad));
 });

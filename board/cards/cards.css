@@ -5,9 +5,6 @@
 /* Brief: a column on the left */
 .mdk.brief { display: flex; flex-direction: column; gap: 0; padding: 2px 4px; overflow-y: auto; }
 .mdk .brief-h { padding: 0 2px 12px; }
-.mdk .brief-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.mdk .brief-btns { display: flex; gap: 16px; flex: none; }
-.mdk .refresh.fail { color: var(--bad-ink); }
 .mdk .hello { font-size: var(--fs-num-l); font-weight: 600; line-height: 1.15; margin: 4px 0 0; }
 .mdk .todo { display: flex; gap: 10px; align-items: baseline; padding: 8px 2px; border-top: 1px solid var(--line); min-width: 0; flex: none; }
 .mdk .ico { width: 16px; flex: none; text-align: center; font-size: var(--fs-l); font-weight: 600; color: var(--muted); }
@@ -243,7 +240,7 @@
 }
 /* touch screens: controls at least 32 px high */
 @media (pointer: coarse) {
-  .mdk .act, .mdk .refresh { min-height: 32px; display: inline-flex; align-items: center; }
+  .mdk .act { min-height: 32px; display: inline-flex; align-items: center; }
   .mdk .rng-track { min-height: 34px; }
 }
 /* an empty widget has the class of its widget only for the layout: none of its styles */

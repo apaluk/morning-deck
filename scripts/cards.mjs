@@ -223,10 +223,10 @@ export function buildBoard({ widgets, enabled } = {}) {
   // The columns total and verdict are the same on every row. They are window functions, so they see ALL items before
   // the LIMIT: total ('+N more' under the items) and verdict ('bad' when any item is bad, else 'warn' when any is warn,
   // else 'good'; good and info items do not count). The card shows no verdict; the Teams message uses it.
-  const brief = card('brief', [0, 0, rows.length ? L : 24, Math.max(y, 8)], briefSql(), 'brief.hbs', { emptyFile: 'brief-empty.hbs', transparent: true, afterRender: readCard('brief-icons.js').replace('__BRIEF_ICONS__', () => JSON.stringify(briefIcons())) + '\n' + readCard('refresh.js') });
+  const brief = card('brief', [0, 0, rows.length ? L : 24, Math.max(y, 8)], briefSql(), 'brief.hbs', { emptyFile: 'brief-empty.hbs', transparent: true, afterRender: readCard('brief-icons.js').replace('__BRIEF_ICONS__', () => JSON.stringify(briefIcons())) });
   const cards = [brief];
 
-  // ---- The range chooser: a segmented control in the header, for the widgets of the kinds with `range` (card.mjs) ------
+  // ---- The range chooser: a segmented control above the widgets, for the widgets of the kinds with `range` (card.mjs) ------
   // It reads the current value of the variable `range` and sets it again on a click (board/cards/range.js).
   const rangeKinds = Object.keys(KIND_CARDS).filter((k) => KIND_CARDS[k].range && list.some((w) => w.kind === k));
   if (rangeKinds.length) {
