@@ -11,9 +11,14 @@ _Avoid_: dashboard, deck, page
 _In code_: `board/`, `scripts/board-server.mjs`
 
 **Header**:
-The slim bar at the top of the board. It holds the title, the time range (in line with the widgets), the age of the data, the Refresh button and the Board menu (Board settings, Edit board).
+The slim bar at the top of the board. It holds the title, the time range (in line with the widgets), the age of the data, the Refresh button and the Board menu (Board settings, Edit board, Edit tabs). With 2 or more tabs, the title is the tab switcher.
 _Avoid_: control bar, toolbar
 _In code_: the `<header>` of `board/index.html`
+
+**Tab**:
+One project on the board. It has its own widgets and its own notification panel, which shows only the notifications of its widgets. You open a tab in the switcher in the header, and you add, rename, reorder and delete tabs in the Edit tabs panel (Board menu, or the edit bar). The panel does not start edit mode: tabs are a setting of the board, not a part of the layout.
+_Avoid_: project, page, workspace
+_In code_: `page.tabs` in `config.json`, `tab` of a widget, the URL parameter `?tab=`, `board/tabs-panel.js`
 
 **Notification panel**:
 The list on the left of the board. It shows what needs you now, most urgent first.

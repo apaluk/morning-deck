@@ -292,7 +292,7 @@ test('edit board: the header, the edit bar, the Add widget tile and the welcome 
   assert.ok(js.includes('changed.has(name)') && js.includes('c.vars'), 'setVars loads only the cards that use a changed variable');
   // a move is a draft: no save on each change; Save writes once; the browser asks before it drops a draft
   assert.doesNotMatch(js, /setTimeout\([^)]*\/api\/layout|window\.setTimeout\(\(\) => send\('PUT'/, 'no timer saves the layout');
-  assert.equal(js.split("send('PUT', '/api/layout'").length - 1, 1, 'the layout is written in one place: Save');
+  assert.equal(js.split("send('PUT', `/api/layout").length - 1, 1, 'the layout is written in one place: Save');
   assert.ok(js.includes("addEventListener('beforeunload'") && js.includes('md-layout-draft'));
   assert.ok(!js.includes("'DELETE', '/api/layout'"), 'no reset of the layout');
   // Gridstack 14 has no commit(): batchUpdate(false) ends a batch. Each batch that starts also ends.
@@ -302,8 +302,13 @@ test('edit board: the header, the edit bar, the Add widget tile and the welcome 
   assert.match(parts, /return el\('span', \{ class: 'ui-icon-btn grip'/, 'the grip handle is a span');
   assert.equal(js.split('grid.batchUpdate()').length, js.split('grid.batchUpdate(false)').length, 'each batch ends');
   // an empty board starts the edit mode with the picker open
-  assert.match(js, /if \(empty \|\| resume\) setEditing\(true\);[\s\S]*if \(empty\) openPicker\(\);/);
-  assert.match(js, /const resume = !!window\.sessionStorage\.getItem\('md-edit'\);\n\s*if \(resume\) applyDraft\(\); else clearDraft\(\);/, 'a load that is not a reload of the edit mode drops the draft');
+  assert.match(js, /if \(newUser \|\| resume\) setEditing\(true\);[\s\S]*if \(newUser\) openPicker\(\);/, 'only a new user (one tab, no widget) starts in the edit mode with the picker');
+  // Edit tabs opens only its panel: the board keeps its mode. An empty tab shows the Add widget tile without the edit mode.
+  assert.match(js, /const openTabs = \(\) => \{\n\s*return openSheet\(/, 'Edit tabs does not start the edit mode');
+  assert.ok(js.includes('else if (!widgetCards().length) showAddItem(true);'), 'an empty tab shows the tile in view mode');
+  assert.ok(!/welcomeNote\(\)\) setEditing\(true\)/.test(js), 'a switch to an empty tab does not start the edit mode');
+  assert.ok(read('board/index.html').includes('id="edit-tabs"') && js.includes("$('edit-tabs').addEventListener('click'"), 'Edit tabs is in the edit bar');
+  assert.match(js, /const resume = !!window\.sessionStorage\.getItem\('md-edit'\);\n\s*if \(resume\) applyDraft\(\);\n?\s*else for \(const key of Object\.keys\(window\.sessionStorage\)\) if \(key\.startsWith\(DRAFT_KEY\)\)/, 'a load that is not a reload of the edit mode drops the drafts');
   // a tablet and a phone: no drag, but edit, remove and add
   const css = read('board/board.css');
   assert.match(css, /\.ui-icon-btn\.grip \{ display: none; \}/);
@@ -315,8 +320,8 @@ test('edit board: the header, the edit bar, the Add widget tile and the welcome 
 test('the icons: a script draws them, and every icon name that the page uses exists', () => {
   const icons = read('board/ui/icons.js');
   const names = [...icons.matchAll(/^  '?([\w-]+)'?: \[/gm)].map((m) => m[1]);
-  assert.deepEqual(names.sort(), ['check', 'chevron', 'clock', 'dots-vertical', 'gear', 'grip', 'layout-dashboard', 'pencil', 'plus', 'refresh', 'search', 'trash', 'upload', 'warning', 'x']);
-  for (const file of ['board/board.js', 'board/setup-panel.js', 'board/board-settings.js', 'board/ui/parts.js']) {
+  assert.deepEqual(names.sort(), ['arrow-down', 'arrow-up', 'check', 'chevron', 'chevron-down', 'clock', 'dots-vertical', 'gear', 'grip', 'layout-dashboard', 'pencil', 'plus', 'refresh', 'search', 'trash', 'upload', 'warning', 'x']);
+  for (const file of ['board/board.js', 'board/setup-panel.js', 'board/board-settings.js', 'board/tabs-panel.js', 'board/ui/parts.js']) {
     const text = read(file);
     for (const m of text.matchAll(/(?:icon: |icon\()'(\w+)'/g)) assert.ok(names.includes(m[1]), `${file}: icon ${m[1]}`);
     assert.doesNotMatch(text, /<svg/, `${file}: no <svg> in a string`);
@@ -325,7 +330,7 @@ test('the icons: a script draws them, and every icon name that the page uses exi
 
 test('the page scripts are valid ES modules, and Board UI documents every class of the page parts', async () => {
   const { spawnSync } = await import('node:child_process');
-  for (const file of ['board/board.js', 'board/setup-panel.js', 'board/board-settings.js', 'board/next-sync.js', 'board/ui/icons.js', 'board/ui/parts.js']) {
+  for (const file of ['board/board.js', 'board/setup-panel.js', 'board/board-settings.js', 'board/tabs-panel.js', 'board/next-sync.js', 'board/ui/icons.js', 'board/ui/parts.js']) {
     const run = spawnSync(process.execPath, ['--check', join(ROOT, file)], { encoding: 'utf8' });
     assert.equal(run.status, 0, `${file}: ${run.stderr}`);
   }
@@ -337,6 +342,64 @@ test('the page scripts are valid ES modules, and Board UI documents every class 
   }
   // the page parts do not change the lines of the widgets: .ui-more and .ui-error of a widget stay under .mdk
   assert.doesNotMatch(css.slice(css.indexOf('Parts of the page of the board')), /^\.ui-more\b/m);
+});
+
+test('tabs: the title is the switcher, the keys, the address and the edit panel are in the page', () => {
+  const html = read('board/index.html');
+  for (const id of ['title', 'tab-host', 'tab-btn', 'tab-badge', 'welcome-title', 'welcome-text']) assert.ok(html.includes(`id="${id}"`), id);
+  assert.match(html, /<span id="tab-badge" hidden>/, 'the badge starts hidden: no badge without notifications in other tabs');
+  const js = read('board/board.js');
+  // the switcher menu: a check for the open tab, the chips, the key hint 1 to 9, and the way to the Edit tabs panel
+  for (const part of ['checked: t.id === tabId', 'chips: tabChips(t.id)', "key: i < 9 ? String(i + 1) : undefined", "label: 'Edit tabs…'", "label: 'Edit tabs'", "align: 'left'", 'All clear', 'in other tabs', "import('/tabs-panel.js')"]) assert.ok(js.includes(part), part);
+  assert.match(js, /SEVERITIES = \[\['bad', 'red'\], \['warn', 'amber'\], \['info', 'blue'\]\]/, 'red, amber, blue');
+  // the keys 1 to 9: not with a modifier, not in a field
+  assert.match(js, /e\.metaKey \|\| e\.ctrlKey \|\| e\.altKey \|\| e\.shiftKey \|\| !\/\^\[1-9\]\$\/\.test\(e\.key\)/);
+  assert.match(js, /e\.target\.isContentEditable \|\| e\.target\.closest\?\.\('input, textarea, select'\)/);
+  // the address keeps the tab, a switch is a pushState and the back button works; no request for a tab that is loaded
+  assert.ok(js.includes("url.searchParams.set('tab', id)") && js.includes('window.history.pushState(null') && js.includes("addEventListener('popstate'"));
+  assert.ok(js.includes('tabData.get(id)') && js.includes('hit.sig === sigOf(card)'), 'a loaded tab draws from what the page has');
+  assert.doesNotMatch(js.slice(js.indexOf('async function switchTab'), js.indexOf('function applyTabs')), /await get\(|window\.location\.reload|\.href =/, 'a switch is no reload');
+  // the open tab is drawn first, then the other tabs load in the background
+  assert.match(js, /await refresh\(\);\n\s*\/\/[^\n]*\n\s*reloadOthers\(\);\n\s*loadCounts\(\);/);
+  for (const part of ['/api/board${tabQuery(id)}', '/api/layout${tabQuery(id)}', '/api/cards${tabQuery(id,', '/api/tabs?']) assert.ok(js.includes(part), part);
+  // unsaved changes of the layout: the edit bar asks before the switch
+  assert.match(js, /askRow\(\{\n\s*title: `Discard \$\{changesText\(n\)\} and open \$\{name\}\?`/);
+  assert.ok(js.includes('Keep editing'));
+  // a new widget goes to the open tab; the draft is saved for each tab
+  assert.ok(read('board/setup-panel.js').includes('...(existing || !tab ? {} : { tab })') && js.includes('tab: tabId'));
+  assert.ok(js.includes('const draftKey = () => `${DRAFT_KEY}:${tabId}`'));
+  // the Edit tabs panel: a field, Up, Down and Delete in each row, "+ Add tab", the question of the delete, Esc, Enter and blur
+  const panel = read('board/tabs-panel.js');
+  for (const part of ["icon: 'arrow-up'", "icon: 'arrow-down'", "icon: 'trash'", '+ Add tab', "'/api/setup/tabs'", '/api/setup/tabs/order', "'DELETE'", 'and its ${n}', 'Cancel', "e.key === 'Enter'", "e.key === 'Escape'", "addEventListener('blur'", 'The last tab cannot be deleted', 'role: \'alert\'']) assert.ok(panel.includes(part), part);
+  assert.doesNotMatch(panel, /localStorage|sessionStorage|console\./);
+  // the menu of Board UI has the options for the rows of the switcher
+  const parts = read('board/ui/parts.js');
+  for (const part of ['item.chips', 'item.key', 'item.checked', 'ui-menu-chips', 'ui-menu-key', 'menuitemradio', "align === 'left'"]) assert.ok(parts.includes(part), part);
+  const css = read('board/ui/ui.css');
+  for (const cls of ['ui-menu-chips', 'ui-menu-key', 'ui-menu-check', 'ui-menu-clear', 'ui-menu-left']) assert.ok(css.includes(`.${cls}`) && read('docs/ui.md').includes(cls), `${cls}: in ui.css and docs/ui.md`);
+  const ui = css.slice(css.indexOf('/* ---- Menu:'), css.indexOf('/* ---- Popover'));
+  assert.doesNotMatch(ui, /#[0-9a-f]{3,8}\b/i, 'the menu uses tokens, no colour values');
+  assert.match(read('board/board.css'), /\.hdr-switch/);
+});
+
+test('tabs: the detail view link and the back link keep the tab', () => {
+  globalThis.window = { location: { search: '?tab=t1&var-range=30d', pathname: '/' } };
+  try {
+    const hb = Handlebars.create();
+    const context = { board: { theme: { isDark: false } }, handlebars: hb };
+    new Function('context', ui)(context);
+    new Function('context', helpers)(context);
+    const open = hb.helpers.viewUrl('w1', true);
+    assert.equal(new URL(open, 'http://x').searchParams.get('tab'), 't1');
+    assert.equal(new URL(open, 'http://x').searchParams.get('viewPanel'), 'panel-w1');
+    window.location.search = `?${open.split('?')[1]}`;
+    const back = hb.compile('{{backLink "w1"}}')({});
+    assert.match(back, /href="\/\?tab&#x3D;t1&amp;var-range&#x3D;30d"/, 'back to the board: the same tab, no viewPanel');
+    assert.match(back, /← Back to the board/);
+    assert.equal(hb.helpers.briefView('w1', '["w1"]'), open, 'a notification opens the detail view in the same tab');
+  } finally {
+    delete globalThis.window;
+  }
 });
 
 test('the Setup panel has the three sections, the connection line, the folded limits and the preview', () => {

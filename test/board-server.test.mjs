@@ -21,8 +21,9 @@ function fakeSql(answer = () => [{ n: 1 }]) {
 }
 
 // Starts the app on a free port. request() sends a request with the given headers (a Host and an Origin of this server by default).
-async function start({ sql = fakeSql(), env = {}, dataDir = tmp(), board = buildBoard() } = {}) {
-  const app = createBoardApp({ sql, getBoard: () => board, dataDir, env });
+// tabs and boards: the tabs, and the board of each tab (a tab without an entry has `board`)
+async function start({ sql = fakeSql(), env = {}, dataDir = tmp(), board = buildBoard(), tabs, boards = {} } = {}) {
+  const app = createBoardApp({ sql, getBoard: (id) => boards[id] ?? board, getTabs: tabs ? () => tabs : undefined, dataDir, env });
   const server = http.createServer(app.handler());
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const { port } = server.address();
@@ -102,7 +103,7 @@ test('/api/board: the cards with their templates and scripts, no SQL; the addres
 
 test('files: only the fixed list; no path can leave it; only this computer', async () => {
   const { request } = await start();
-  for (const [path, type] of [['/', /text\/html/], ['/board.js', /javascript/], ['/board.css', /css/], ['/layout-merge.js', /javascript/], ['/ui/ui.css', /css/], ['/ui/ui.js', /javascript/], ['/ui/icons.js', /javascript/], ['/ui/parts.js', /javascript/], ['/setup-panel.js', /javascript/], ['/board-settings.js', /javascript/], ['/next-sync.js', /javascript/], ['/next-sync.js', /javascript/], ['/cards/cards.css', /css/],
+  for (const [path, type] of [['/', /text\/html/], ['/board.js', /javascript/], ['/board.css', /css/], ['/layout-merge.js', /javascript/], ['/ui/ui.css', /css/], ['/ui/ui.js', /javascript/], ['/ui/icons.js', /javascript/], ['/ui/parts.js', /javascript/], ['/setup-panel.js', /javascript/], ['/board-settings.js', /javascript/], ['/tabs-panel.js', /javascript/], ['/next-sync.js', /javascript/], ['/next-sync.js', /javascript/], ['/cards/cards.css', /css/],
     ['/cards/helpers.js', /javascript/], ['/vendor/handlebars.js', /javascript/], ['/vendor/gridstack-all.js', /javascript/], ['/vendor/gridstack.css', /css/]]) {
     const res = await request('GET', path);
     assert.equal(res.status, 200, path);
@@ -142,8 +143,10 @@ test('the layout: default first; a saved layout is read back; a write needs the 
 
   assert.equal((await request('PUT', '/api/layout', { body: { places } })).status, 200);
   const saved = JSON.parse(readFileSync(join(dataDir, 'layout.json'), 'utf8'));
-  assert.deepEqual(Object.keys(saved), ['places', 'defaults']);
-  assert.ok('sprint' in saved.defaults && !('sprint' in saved.places));
+  assert.deepEqual(Object.keys(saved), ['tabs'], 'a layout for each tab');
+  assert.deepEqual(Object.keys(saved.tabs), ['main']);
+  assert.deepEqual(Object.keys(saved.tabs.main), ['places', 'defaults']);
+  assert.ok('sprint' in saved.tabs.main.defaults && !('sprint' in saved.tabs.main.places));
   const again = (await request('GET', '/api/layout')).json();
   assert.deepEqual(again.places.prs, { x: 0, y: 30, w: 24, h: 6 });
   assert.ok('sprint' in again.places, 'a widget has a place: one without a saved place goes to the bottom');
@@ -154,6 +157,77 @@ test('the layout: default first; a saved layout is read back; a write needs the 
   assert.ok(existsSync(join(dataDir, 'layout.json')), 'no request removes the saved layout');
   assert.equal((await request('PUT', '/api/layout', { body: { places: first.places } })).status, 200);
   assert.deepEqual((await request('GET', '/api/layout')).json().places, first.places);
+});
+
+// ---- The tabs: ?tab= picks the widgets, the layout and the numbers of the switcher ---------------------------------------
+const TABS = [{ id: 'one', name: 'One' }, { id: 'two', name: 'Two' }, { id: 'three', name: 'Three' }];
+const tabBoards = () => ({
+  one: buildBoard({ widgets: [{ id: 'p1', kind: 'prs', tab: 'one', settings: {} }] }),
+  two: buildBoard({ widgets: [{ id: 'p2', kind: 'prs', tab: 'two', settings: {} }, { id: 'p3', kind: 'prs', tab: 'two', settings: {} }] }),
+  three: buildBoard({ widgets: [] }),
+});
+
+test('?tab=: /api/board, /api/cards and /api/layout use the widgets of the tab; no tab or an unknown tab is the first tab', async () => {
+  const sql = fakeSql();
+  const { request } = await start({ sql, tabs: TABS, boards: tabBoards() });
+  const keys = async (path) => (await request('GET', path)).json();
+  const board = await keys('/api/board?tab=two');
+  assert.deepEqual([board.tab, board.tabs], ['two', TABS]);
+  assert.deepEqual(board.cards.map((c) => c.key), ['brief', 'p2', 'p3']);
+  assert.deepEqual((await keys('/api/board')).cards.map((c) => c.key), ['brief', 'p1'], 'no tab: the first');
+  assert.deepEqual((await keys('/api/board?tab=nope')).tab, 'one', 'an unknown tab: the first');
+  assert.deepEqual((await keys('/api/cards?tab=two')).cards.map((c) => c.key), ['brief', 'p2', 'p3']);
+  assert.deepEqual(Object.keys((await keys('/api/layout?tab=two')).places), ['brief', 'p2', 'p3']);
+  assert.equal((await request('GET', '/api/cards?tab=one&only=p2')).status, 400, 'a widget of another tab is unknown');
+  // the brief of a tab gets only the widgets of that tab as $1
+  sql.queries.length = 0;
+  sql.params.length = 0;
+  await request('GET', '/api/cards?tab=two&only=brief');
+  assert.deepEqual(sql.params[0][0].map((w) => w.id), ['p2', 'p3']);
+});
+
+test('the layout is saved for each tab; an old file is the layout of the first tab', async () => {
+  const dataDir = tmp();
+  const { request } = await start({ tabs: TABS, boards: tabBoards(), dataDir });
+  // a file from before the tabs
+  const defaults = (await request('GET', '/api/layout?tab=one')).json().places;
+  const old = { places: { ...defaults, p1: { x: 6, y: 4, w: 8, h: 4 } }, defaults };
+  writeFileSync(join(dataDir, 'layout.json'), JSON.stringify(old));
+  assert.deepEqual((await request('GET', '/api/layout?tab=one')).json().places.p1, { x: 6, y: 4, w: 8, h: 4 });
+  assert.notDeepEqual((await request('GET', '/api/layout?tab=two')).json().places.p2, { x: 6, y: 4, w: 8, h: 4 }, 'another tab: its default places');
+  const two = (await request('GET', '/api/layout?tab=two')).json();
+  assert.equal((await request('PUT', '/api/layout?tab=two', { body: { places: { ...two.places, p2: { x: 0, y: 20, w: 5, h: 5 } } } })).status, 200);
+  const file = JSON.parse(readFileSync(join(dataDir, 'layout.json'), 'utf8'));
+  assert.deepEqual(Object.keys(file.tabs).sort(), ['one', 'two'], 'the old layout moved to the first tab');
+  assert.deepEqual(file.tabs.one.places.p1, { x: 6, y: 4, w: 8, h: 4 });
+  assert.deepEqual((await request('GET', '/api/layout?tab=two')).json().places.p2, { x: 0, y: 20, w: 5, h: 5 });
+  assert.equal((await request('PUT', '/api/layout?tab=one', { body: { places: { p2: { x: 0, y: 0, w: 1, h: 1 } } } })).status, 400, 'a widget of another tab is no card of this tab');
+});
+
+test('/api/tabs: the notifications of each severity in each tab; a tab without widgets has zeros; one broken tab does not break the others', async () => {
+  const sql = fakeSql((text) => {
+    if (!text.includes('n_bad')) return [];
+    return [{ n_bad: 2, n_warn: 3n, n_info: '1', title: 'x' }];
+  });
+  const { request } = await start({ sql, tabs: TABS, boards: tabBoards() });
+  const res = await request('GET', '/api/tabs?range=30d');
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.json().tabs, [
+    { id: 'one', name: 'One', counts: { bad: 2, warn: 3, info: 1 } },
+    { id: 'two', name: 'Two', counts: { bad: 2, warn: 3, info: 1 } },
+    { id: 'three', name: 'Three', counts: { bad: 0, warn: 0, info: 0 } },
+  ]);
+  assert.equal(sql.queries.length, 2, 'a tab without widgets runs no query');
+  assert.ok(sql.queries.every((q) => q.includes("interval '30d'") && !q.includes('${')), 'the range is filled in');
+  assert.deepEqual(sql.params.map((p) => p[0].map((w) => w.id)), [['p1'], ['p2', 'p3']], 'each query has the widgets of its tab');
+  assert.equal((await request('GET', '/api/tabs?range=1;drop')).status, 400);
+  // an error of one tab
+  const broken = await start({ sql: fakeSql((text) => { throw new Error('relation does not exist'); }), tabs: TABS, boards: tabBoards() });
+  const out = (await broken.request('GET', '/api/tabs')).json().tabs;
+  assert.deepEqual(out.map((t) => [t.id, t.counts, !!t.error]), [['one', { bad: 0, warn: 0, info: 0 }, true], ['two', { bad: 0, warn: 0, info: 0 }, true], ['three', { bad: 0, warn: 0, info: 0 }, false]]);
+  // a query that gives no row (no notification): zeros
+  const none = await start({ sql: fakeSql(() => []), tabs: TABS, boards: tabBoards() });
+  assert.deepEqual((await none.request('GET', '/api/tabs')).json().tabs[0].counts, { bad: 0, warn: 0, info: 0 });
 });
 
 test('the cards follow the panels that are on', async () => {

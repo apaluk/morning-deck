@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { INTEGRATIONS, KINDS, catalog, defaultSettings, limitsOf, migrate, newWidgetId, prepare, seedWidgets, unionConfig, widgetProblems, widgetsOf } from '../scripts/widgets.mjs';
+import { DEFAULT_TAB, INTEGRATIONS, KINDS, catalog, defaultSettings, limitsOf, migrate, newTabId, newWidgetId, prepare, seedWidgets, tabNameProblem, tabsOf, unionConfig, widgetProblems, widgetsOf } from '../scripts/widgets.mjs';
 import { buildWorkflow } from '../scripts/build.mjs';
 import { ROOT, exampleConfig } from './harness.mjs';
 
@@ -148,4 +148,43 @@ test('check: the problems of a widget are texts for the user', () => {
   delete rows.settings.definitions[0].definitionId;
   assert.match(widgetProblems(rows)[0], /Pipeline ID: an answer is necessary/);
   assert.equal(limitsOf('pipelines', { limits: { failWarn: 0.3, failBad: 0.1 } }).failBad, 0.3, 'the alert is never below the warning');
+});
+
+test('tabs: a config without tabs gets one tab and every widget is in it; a widget of an unknown tab goes to the first tab', () => {
+  for (const old of [legacy(), { page: { widgets: [{ id: 'a', kind: 'prs', settings: {} }] } }]) {
+    const m = migrate(old);
+    assert.deepEqual(m.page.tabs, [DEFAULT_TAB]);
+    assert.ok(m.page.widgets.every((w) => w.tab === 'main'));
+    assert.equal(old.page.tabs, undefined, 'the input is unchanged');
+  }
+  const config = { page: { tabs: [{ id: 't1', name: 'One' }, { id: 't2', name: 'Two' }], widgets: [{ id: 'a', kind: 'prs', tab: 't2' }, { id: 'b', kind: 'prs', tab: 'gone' }, { id: 'c', kind: 'prs' }] } };
+  assert.deepEqual(migrate(config).page.widgets.map((w) => [w.id, w.tab]), [['a', 't2'], ['b', 't1'], ['c', 't1']]);
+  assert.equal(migrate(exampleConfig), exampleConfig, 'a config that is in order is returned as it is');
+  assert.deepEqual(widgetsOf(config).map((w) => w.tab), ['t2', 't1', 't1']);
+  assert.deepEqual(tabsOf(null), [DEFAULT_TAB]);
+  assert.deepEqual(tabsOf(config).map((t) => t.id), ['t1', 't2']);
+  assert.deepEqual(prepare(config).page.tabs, config.page.tabs, 'the union keeps the tabs');
+});
+
+test('tabs: the name is trimmed, 1 to 40 characters and unique without regard to case; ids are t and 8 hex digits', () => {
+  const tabs = [{ id: 'a', name: 'Alpha' }, { id: 'b', name: 'Beta' }];
+  assert.equal(tabNameProblem('  Gamma ', tabs), null);
+  assert.match(tabNameProblem('   ', tabs), /type a name/);
+  assert.match(tabNameProblem(undefined, tabs), /type a name/);
+  assert.match(tabNameProblem('x'.repeat(41), tabs), /up to 40/);
+  assert.equal(tabNameProblem('x'.repeat(40), tabs), null);
+  assert.match(tabNameProblem(' alpha ', tabs), /another tab/);
+  assert.equal(tabNameProblem('ALPHA', tabs, 'a'), null, 'a tab may keep its own name, also with another case');
+  assert.match(tabNameProblem('beta', tabs, 'a'), /another tab/);
+  const ids = new Set(Array.from({ length: 50 }, newTabId));
+  assert.equal(ids.size, 50);
+  for (const id of ids) assert.match(id, /^t[0-9a-f]{8}$/);
+});
+
+test('tabs: the workflow and the morning message do not know them', () => {
+  const two = structuredClone(exampleConfig);
+  two.page.tabs.push({ id: 't2', name: 'Other' });
+  two.page.widgets[0].tab = 't2';
+  assert.equal(JSON.stringify(buildWorkflow(two)), JSON.stringify(buildWorkflow(exampleConfig)), 'the same workflow with 1 or 2 tabs');
+  assert.ok(!JSON.stringify(buildWorkflow(two)).includes('"tabs"'));
 });

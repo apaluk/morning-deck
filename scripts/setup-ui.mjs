@@ -4,7 +4,7 @@
 //   port. Only the board server reaches it (SETUP_INTERNAL_URL) and sends the token SETUP_TOKEN.
 // - Without Docker: `npm run board` starts it in this process (startSetupApi) on a free port of this computer.
 //
-// What it does: it saves the widgets of config.json (page.widgets), the connection of an integration (an n8n
+// What it does: it saves the widgets and the tabs of config.json (page.widgets, page.tabs), the connection of an integration (an n8n
 // credential), the board settings (the morning message and the schedule), and it deploys the workflow when the saved
 // change needs it. The fields of an integration are in integrations/<name>/panel.json -> setup, optional functions in
 // integrations/<name>/setup.mjs: credentialData(input, values), lookup({ values, input, http, saved }), fromLink(link) and
@@ -23,7 +23,7 @@ import { ROOT, ENV_FILE, n8nApi, readDotEnv, writeDotEnv, listCredentials, creat
 import { basicGet } from './http.mjs';
 import { boardUrl } from './board.mjs';
 import { fieldProblems, getPath, setPath, isEmpty } from './fields.mjs';
-import { KINDS, catalog, defaultSettings, limitsOf, migrate, newWidgetId, prepare, widgetProblems, widgetsOf, withDefaults } from './widgets.mjs';
+import { KINDS, catalog, defaultSettings, limitsOf, migrate, newTabId, newWidgetId, prepare, tabNameProblem, widgetProblems, widgetsOf, withDefaults } from './widgets.mjs';
 
 export { fieldProblems };
 
@@ -98,7 +98,7 @@ export function createSetupApp({
     + 'n8n can publish only one workflow for an address.';
 
   // ---- The catalog and the widgets -----------------------------------------------------------------------------------
-  const widgetOut = ({ id, kind, title, settings: s }) => ({ id, kind, title: title ?? null, settings: s ?? {} });
+  const widgetOut = ({ id, kind, tab, title, settings: s }) => ({ id, kind, tab: tab ?? null, title: title ?? null, settings: s ?? {} });
 
   /** GET /api/widgets: the widgets of the board. */
   const listWidgets = () => ({ widgets: widgetsOf(readConfig()).map(widgetOut) });
@@ -179,7 +179,10 @@ export function createSetupApp({
     const panel = panelOf(def.integration);
     const { setup } = panel;
     const title = typeof body.title === 'string' && body.title.trim() ? body.title.trim() : undefined;
-    const widget = withDefaults({ id: old?.id ?? newWidgetId(), kind: def.kind, ...(title ? { title } : {}), settings: body.settings ?? {} });
+    // The tab: a given one must exist; an edit keeps the tab of the widget, a new widget goes to the first tab
+    if (body.tab !== undefined && !config.page.tabs.some((t) => t.id === body.tab)) throw fail(400, 'This tab does not exist any more.');
+    const tab = body.tab ?? old?.tab ?? config.page.tabs[0].id;
+    const widget = withDefaults({ id: old?.id ?? newWidgetId(), kind: def.kind, tab, ...(title ? { title } : {}), settings: body.settings ?? {} });
     const shared = body.shared ?? {};
     const problems = widgetProblems(widget);
     config[def.integration] ??= {};
@@ -224,6 +227,60 @@ export function createSetupApp({
     const config = startConfig();
     if (!config.page.widgets.some((w) => w.id === id)) throw fail(404, 'This widget does not exist any more.');
     config.page.widgets = config.page.widgets.filter((w) => w.id !== id);
+    const next = prepare(config);
+    writeConfig(next);
+    return { ok: true, deploy: await deployIfChanged(before, next) };
+  }
+
+  // ---- The tabs: one tab is one project. They save at once, like the widgets. -----------------------------------------
+  /** GET /api/tabs: the tabs in their order, with the number of their widgets. */
+  async function listTabs() {
+    const config = startConfig();
+    return { tabs: config.page.tabs.map((t) => ({ ...t, widgets: config.page.widgets.filter((w) => w.tab === t.id).length })) };
+  }
+  /** Saves a change of the tabs. `change` edits config.page; the config is checked and written like a widget save. */
+  function saveTabs(change) {
+    const config = startConfig();
+    const out = change(config.page);
+    writeConfig(prepare(config));
+    return out;
+  }
+  const tabById = (page, id) => page.tabs.find((t) => t.id === id) ?? (() => { throw fail(404, 'This tab does not exist any more.'); })();
+  const checkName = (name, page, exceptId) => {
+    const problem = tabNameProblem(name, page.tabs, exceptId);
+    if (problem) throw fail(400, problem);
+    return name.trim();
+  };
+
+  /** POST /api/tabs: { name } adds a tab at the end. */
+  const addTab = async (body = {}) => ({ ok: true, tab: saveTabs((page) => {
+    const tab = { id: newTabId(), name: checkName(body.name, page) };
+    page.tabs.push(tab);
+    return tab;
+  }) });
+  /** PUT /api/tabs/<id>: { name } renames a tab. */
+  const renameTab = async (id, body = {}) => ({ ok: true, tab: saveTabs((page) => {
+    const tab = tabById(page, id);
+    tab.name = checkName(body.name, page, id);
+    return { ...tab };
+  }) });
+  /** PUT /api/tabs/order: { ids } sets the order. The ids must be all the tabs, each one time. */
+  const orderTabs = async (body = {}) => ({ ok: true, tabs: saveTabs((page) => {
+    const ids = body.ids;
+    if (!Array.isArray(ids) || ids.length !== page.tabs.length || new Set(ids).size !== ids.length || !ids.every((x) => page.tabs.some((t) => t.id === x))) {
+      throw fail(400, 'The order must have each tab one time.');
+    }
+    page.tabs = ids.map((x) => tabById(page, x));
+    return page.tabs.map((t) => ({ ...t }));
+  }) });
+  /** DELETE /api/tabs/<id>: removes the tab and its widgets (the data stays in the database). The last tab stays. */
+  async function deleteTab(id) {
+    const before = readConfig();
+    const config = startConfig();
+    tabById(config.page, id);
+    if (config.page.tabs.length === 1) throw fail(400, 'The last tab cannot be deleted. Rename it, or add another tab first.');
+    config.page.tabs = config.page.tabs.filter((t) => t.id !== id);
+    config.page.widgets = config.page.widgets.filter((w) => w.tab !== id);
     const next = prepare(config);
     writeConfig(next);
     return { ok: true, deploy: await deployIfChanged(before, next) };
@@ -411,6 +468,9 @@ export function createSetupApp({
     'GET /api/ping': () => ({ ok: true }),
     'GET /api/widgets': listWidgets,
     'POST /api/widgets': (body) => saveWidget(body),
+    'GET /api/tabs': listTabs,
+    'POST /api/tabs': addTab,
+    'PUT /api/tabs/order': orderTabs,
     'GET /api/kinds': listKinds,
     'POST /api/link': fromLink,
     'POST /api/lookup': lookup,
@@ -422,6 +482,8 @@ export function createSetupApp({
   const patterns = [
     ['PUT', /^\/api\/widgets\/([\w-]+)$/, (m, body) => saveWidget(body, m[1])],
     ['DELETE', /^\/api\/widgets\/([\w-]+)$/, (m) => deleteWidget(m[1])],
+    ['PUT', /^\/api\/tabs\/([\w-]+)$/, (m, body) => renameTab(m[1], body)],
+    ['DELETE', /^\/api\/tabs\/([\w-]+)$/, (m) => deleteTab(m[1])],
     ['GET', /^\/api\/kinds\/([\w-]+)$/, (m) => kindDetail(m[1])],
   ];
   const findRoute = (method, pathname) => {

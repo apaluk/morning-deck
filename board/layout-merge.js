@@ -7,10 +7,13 @@
 // - A layout that the user never changed follows the new default places.
 // - Without a saved layout, every card is in its default place.
 //
-// Saved layout: { places: { <key>: { x, y, w, h } }, defaults: { <key>: { x, y, w, h } } }.
+// Saved layout of a tab: { places: { <key>: { x, y, w, h } }, defaults: { <key>: { x, y, w, h } } }.
 // - places: the cards that are shown, where the user put them.
 // - defaults: the default places of all cards at the time of the last save. With it, the next load can tell a layout
 //   that the user changed from one that still is the default (every card of defaults is in places, in its default place).
+//
+// The file has one layout for each tab: { tabs: { <tabId>: { places, defaults } } }. A file from before the tabs ({ places,
+// defaults }) is the layout of the first tab. mergeLayout works on one tab: a new widget goes to the bottom of its own tab.
 export const COLUMNS = 24;
 const MAX_ROWS = 400;
 
@@ -61,4 +64,19 @@ export function checkPlaces(places, keys) {
     out[key] = place(p);
   }
   return out;
+}
+
+/** The saved layout of one tab from the file (the new shape, or the old one, which is the layout of the first tab), or null. */
+export function tabLayout(file, tabId, firstId) {
+  if (!file || typeof file !== 'object') return null;
+  if (file.tabs && typeof file.tabs === 'object') return file.tabs[tabId] ?? null;
+  return tabId === firstId && file.places ? { places: file.places, defaults: file.defaults } : null;
+}
+
+/** The file with the layout of one tab replaced. The other tabs stay; an old file becomes the layout of the first tab. */
+export function withTabLayout(file, tabId, layout, firstId) {
+  const tabs = file?.tabs && typeof file.tabs === 'object' ? { ...file.tabs } : {};
+  if (!file?.tabs && file?.places && firstId) tabs[firstId] = { places: file.places, defaults: file.defaults };
+  tabs[tabId] = layout;
+  return { tabs };
 }

@@ -9,10 +9,10 @@ const clone = (v) => JSON.parse(JSON.stringify(v ?? null));
 const isEmpty = (v) => v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length);
 
 /**
- * Opens the panel. ctx: { get, send, preview, params, onSaved, onClose }, and one of `widget` (the id of a widget to edit) or
+ * Opens the panel. ctx: { get, send, preview, params, tab, onSaved, onClose }, and `tab` (the id of the open tab: a new widget goes there), and one of `widget` (the id of a widget to edit) or
  * `kind` (a kind to add). Returns { close }.
  */
-export async function openSetupPanel({ get, send, preview, params, onSaved, onClose = () => {}, widget: widgetId, kind: kindArg }) {
+export async function openSetupPanel({ get, send, preview, params, tab, onSaved, onClose = () => {}, widget: widgetId, kind: kindArg }) {
   const all = (await get('/api/setup/widgets')).widgets;
   const existing = widgetId ? all.find((w) => w.id === widgetId) : null;
   if (widgetId && !existing) throw new Error('This widget does not exist any more.');
@@ -313,7 +313,7 @@ export async function openSetupPanel({ get, send, preview, params, onSaved, onCl
     busyLine.hidden = false;
     busyLine.querySelector('.ui-busy-text').textContent = existing ? 'Saving…' : 'Syncing the first data…';
     try {
-      const body = { kind, title: st.title, settings: outSettings(), shared, credential };
+      const body = { kind, title: st.title, settings: outSettings(), shared, credential, ...(existing || !tab ? {} : { tab }) };
       const res = existing ? await send('PUT', `/api/setup/widgets/${encodeURIComponent(existing.id)}`, body) : await send('POST', '/api/setup/widgets', body);
       st.input = {};
       saved = true;

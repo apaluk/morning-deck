@@ -14,7 +14,12 @@
 <!-- The slim header: the title, the time range (the card `range`, its left edge in line with the widgets), then on the
      right the age of the data, Refresh (starts the n8n sync) and the Board menu. -->
 <header class="hdr" id="hdr">
-  <span class="hdr-title">Morning Deck</span>
+  <span class="hdr-title" id="title">Morning Deck</span>
+  <!-- From 2 tabs on, the title is the tab switcher (board.js, renderTabs), with the worst severity of the other tabs next to it. -->
+  <span class="ui-menu-wrap hdr-tabs" id="tab-host" hidden>
+    <button class="hdr-title hdr-switch" id="tab-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Switch the tab"></button>
+    <span id="tab-badge" hidden></span>
+  </span>
   <div class="hdr-range" id="range-host"></div>
   <span class="hdr-sp"></span>
   <span class="hdr-age" id="data-age" role="status" hidden></span>
@@ -26,6 +31,7 @@
   <div class="editbar-row" id="edit-main">
     <b>Edit board</b>
     <span class="muted" id="edit-hint">Drag a widget to move it. Drag a corner to resize it.</span>
+    <button class="ui-link-btn" id="edit-tabs" type="button" title="Add, rename, reorder and delete tabs. The changes save at once.">Edit tabs</button>
     <span class="hdr-sp"></span>
     <span class="ui-chip warn" id="edit-count" hidden></span>
     <button class="ui-btn ui-btn-ghost" id="discard" type="button" title="Go back to how the board was before you selected Edit board">Discard</button>
@@ -36,8 +42,8 @@
 <div class="err" id="err" role="alert" hidden></div>
 <main class="page">
   <div class="welcome" id="welcome" hidden>
-    <h3>Welcome to Morning Deck</h3>
-    <p>Choose your first widget below. It takes about a minute.</p>
+    <h3 id="welcome-title">Welcome to Morning Deck</h3>
+    <p id="welcome-text">Choose your first widget below. It takes about a minute.</p>
   </div>
   <div class="grid-stack" id="grid"></div>
   <div class="preview-host" id="preview-host" hidden></div>

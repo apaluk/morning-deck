@@ -1,7 +1,7 @@
 // The layout of the board (board/layout-merge.js): the places of the cards that the user saved, and the default places.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mergeLayout, checkPlaces } from '../board/layout-merge.js';
+import { mergeLayout, checkPlaces, tabLayout, withTabLayout } from '../board/layout-merge.js';
 
 const card = (key, x, y, w = 6, h = 4) => ({ key, pos: { x, y, w, h } });
 const v1 = [card('a', 0, 0), card('b', 6, 0), card('c', 12, 0)];
@@ -62,4 +62,24 @@ test('checkPlaces: only known cards, whole numbers, inside the 24 columns', () =
     { a: { x: -1, y: 0, w: 1, h: 1 } }, { a: { x: 0.5, y: 0, w: 1, h: 1 } }, { a: { x: 0, y: 0, w: 1, h: '1' } }, { a: { x: 0, y: 0, w: 1, h: 1e6 } }, { a: null }]) {
     assert.throws(() => checkPlaces(bad, keys), (e) => e.status === 400, JSON.stringify(bad));
   }
+});
+
+test('tabs: the file has a layout for each tab; a file from before the tabs is the layout of the first tab', () => {
+  const first = mergeLayout(v1, null);
+  const old = saved(first, (p) => { p.a = { x: 0, y: 9, w: 24, h: 2 }; return p; });
+  assert.deepEqual(tabLayout(old, 'main', 'main'), old);
+  assert.equal(tabLayout(old, 'other', 'main'), null, 'the old layout is not the layout of another tab');
+  assert.equal(tabLayout(null, 'main', 'main'), null);
+  // a save of the second tab keeps the old layout as the layout of the first tab
+  const file = withTabLayout(old, 't2', mergeLayout([card('x', 0, 0)], null), 'main');
+  assert.deepEqual(Object.keys(file), ['tabs']);
+  assert.deepEqual(Object.keys(file.tabs), ['main', 't2']);
+  assert.deepEqual(at(mergeLayout(v1, tabLayout(file, 'main', 'main'))), { a: '0 9 24 2', b: '6 0 6 4', c: '12 0 6 4' });
+  // a new widget goes to the bottom of its own tab, not of another one
+  const second = [card('x', 0, 0), card('y', 6, 0)];
+  const one = withTabLayout(file, 't2', saved(mergeLayout([card('x', 0, 0)], null), (p) => { p.x = { x: 0, y: 3, w: 6, h: 4 }; return p; }), 'main');
+  assert.deepEqual(at(mergeLayout(second, tabLayout(one, 't2', 'main'))), { x: '0 3 6 4', y: '6 7 6 4' });
+  assert.deepEqual(at(mergeLayout(v1, tabLayout(one, 'main', 'main'))), { a: '0 9 24 2', b: '6 0 6 4', c: '12 0 6 4' }, 'the first tab does not change');
+  // the new shape without a layout for a tab: the default places
+  assert.equal(tabLayout(one, 't9', 'main'), null);
 });
