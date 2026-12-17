@@ -92,7 +92,7 @@ test('the picker: every kind with the number of widgets on the board; no secret 
   assert.equal(slos.onBoard, 1);
   assert.equal(slos.connected, true);
   assert.equal(kinds.find((k) => k.kind === 'prs').connected, false);
-  assert.deepEqual((await call('GET /api/widgets')).widgets, [{ id: 'a1', kind: 'hc-slos', title: null, settings: {} }]);
+  assert.deepEqual((await call('GET /api/widgets')).widgets, [{ id: 'a1', kind: 'hc-slos', tab: 'main', title: null, settings: {} }]);
   const detail = await call('GET /api/kinds/prs');
   assert.equal(detail.connection.set, false);
   assert.deepEqual(detail.connection.fields.map((f) => f.key), ['pat']);
@@ -308,4 +308,77 @@ test('a pasted link fills fields and rows; a link for another service is refused
   await assert.rejects(call('POST /api/link', { kind: 'hc-slos', link: 'https://example.com/x' }), /nothing for this integration. Use an address like https:\/\/ui\.eu1\.honeycomb\.io/);
   await assert.rejects(call('POST /api/link', { kind: 'prs', link: 'not a link' }), /not a web address/);
   assert.equal(read().prs, undefined, 'a link saves nothing');
+});
+
+// ---- The tabs: one tab is one project; they save at once ----------------------------------------------------------------
+const hcCredentials = { ...base.credentials, honeycomb: { id: 'h1', name: 'HC' } };
+const hcN8n = () => fakeN8n({ credentials: [{ id: 'h1', name: 'HC', type: 'httpHeaderAuth' }] });
+
+test('tabs: a config without tabs shows one tab; add, rename and order save at once and check the name', async () => {
+  const { call, read, app } = setup({ config: { ...base, page: { ...base.page, tabs: undefined, widgets: [] } } });
+  assert.deepEqual((await call('GET /api/tabs')).tabs, [{ id: 'main', name: 'My board', widgets: 0 }]);
+  const a = (await call('POST /api/tabs', { name: '  Alpha ' })).tab;
+  assert.deepEqual([a.name, /^t[0-9a-f]{8}$/.test(a.id)], ['Alpha', true]);
+  const b = (await call('POST /api/tabs', { name: 'Beta' })).tab;
+  assert.deepEqual(read().page.tabs.map((t) => t.name), ['My board', 'Alpha', 'Beta'], 'saved in the file, at the end');
+  for (const name of ['', '   ', 'x'.repeat(41), 'alpha', ' BETA ', 'my board']) await assert.rejects(call('POST /api/tabs', { name }), (e) => e.status === 400, JSON.stringify(name));
+  assert.equal(read().page.tabs.length, 3, 'a refused name saves nothing');
+  // rename: the own name may change its case; another tab's name may not be taken
+  assert.equal((await call(`PUT /api/tabs/${a.id}`, { name: 'ALPHA' })).tab.name, 'ALPHA');
+  await assert.rejects(call(`PUT /api/tabs/${a.id}`, { name: 'beta' }), (e) => e.status === 400);
+  await assert.rejects(call('PUT /api/tabs/nope', { name: 'X' }), (e) => e.status === 404);
+  // order: a permutation of all the ids
+  const ids = read().page.tabs.map((t) => t.id);
+  assert.deepEqual((await call('PUT /api/tabs/order', { ids: [b.id, 'main', a.id] })).tabs.map((t) => t.id), [b.id, 'main', a.id]);
+  assert.deepEqual(read().page.tabs.map((t) => t.id), [b.id, 'main', a.id]);
+  for (const bad of [[], ['main'], ['main', a.id, a.id], ['main', a.id, 'nope'], [...ids, 'extra'], 'main', null]) await assert.rejects(call('PUT /api/tabs/order', { ids: bad }), (e) => e.status === 400, JSON.stringify(bad));
+  // the route /api/tabs/order is not the route of a tab with the id "order"
+  assert.ok(app.findRoute('PUT', '/api/tabs/order') !== app.findRoute('PUT', '/api/tabs/other'));
+  assert.equal(JSON.stringify(read()).includes('undefined'), false);
+});
+
+test('tabs: a new widget goes to the given tab, or the first one; an edit keeps its tab; an unknown tab is refused', async () => {
+  const n8n = hcN8n();
+  const { call, read } = setup({ config: { ...base, credentials: hcCredentials, page: { ...base.page, widgets: [] } }, n8n });
+  const second = (await call('POST /api/tabs', { name: 'Second' })).tab;
+  const body = { kind: 'hc-slos', settings: {}, shared: HC_SHARED, credential: { mode: 'keep' } };
+  const a = (await call('POST /api/widgets', body)).widget;
+  const b = (await call('POST /api/widgets', { ...body, tab: second.id })).widget;
+  assert.deepEqual([a.tab, b.tab], ['main', second.id]);
+  await assert.rejects(call('POST /api/widgets', { ...body, tab: 'nope' }), (e) => e.status === 400 && /tab/i.test(e.message));
+  assert.equal((await call(`PUT /api/widgets/${b.id}`, body)).widget.tab, second.id, 'an edit without a tab keeps the tab');
+  assert.equal((await call(`PUT /api/widgets/${b.id}`, { ...body, tab: 'main' })).widget.tab, 'main', 'a valid new tab moves it');
+  await assert.rejects(call(`PUT /api/widgets/${b.id}`, { ...body, tab: 'nope' }), (e) => e.status === 400);
+  assert.deepEqual((await call('GET /api/widgets')).widgets.map((w) => w.tab), ['main', 'main']);
+  assert.deepEqual((await call('GET /api/tabs')).tabs.map((t) => [t.id, t.widgets]), [['main', 2], [second.id, 0]]);
+});
+
+test('tabs: Delete removes the tab and its widgets and deploys when the workflow changes; the last tab is refused', async () => {
+  const n8n = hcN8n();
+  const { call, read } = setup({ config: { ...base, credentials: hcCredentials, page: { ...base.page, widgets: [] } }, n8n });
+  const second = (await call('POST /api/tabs', { name: 'Second' })).tab;
+  const body = { kind: 'hc-slos', settings: {}, shared: HC_SHARED, credential: { mode: 'keep' } };
+  await call('POST /api/widgets', { ...body, tab: second.id });
+  const calls = n8n.calls.length;
+  const out = await call(`DELETE /api/tabs/${second.id}`);
+  assert.equal(out.ok, true);
+  assert.deepEqual(read().page.tabs.map((t) => t.id), ['main']);
+  assert.deepEqual(read().page.widgets, [], 'the widgets of the tab are gone');
+  assert.deepEqual(read().page.panels, [], 'so is the integration that only they used');
+  assert.ok(out.deploy, 'the workflow changed: deployed');
+  assert.ok(n8n.calls.length > calls);
+  await assert.rejects(call('DELETE /api/tabs/main'), (e) => e.status === 400 && /last tab/.test(e.message));
+  await assert.rejects(call('DELETE /api/tabs/nope'), (e) => e.status === 404);
+  assert.equal(read().page.tabs.length, 1);
+  // a tab without widgets: nothing changes in the workflow, so no deploy
+  const empty = (await call('POST /api/tabs', { name: 'Empty' })).tab;
+  assert.equal((await call(`DELETE /api/tabs/${empty.id}`)).deploy, null);
+});
+
+test('tabs: the tab routes work through the request handler (the board proxies /api/setup/tabs/*)', async () => {
+  const { app, read } = setup({ config: { ...base, page: { ...base.page, widgets: [] } } });
+  assert.ok(app.findRoute('GET', '/api/tabs') && app.findRoute('POST', '/api/tabs') && app.findRoute('PUT', '/api/tabs/order'));
+  assert.ok(app.findRoute('PUT', '/api/tabs/t1') && app.findRoute('DELETE', '/api/tabs/t1'));
+  assert.equal(app.findRoute('DELETE', '/api/tabs'), null);
+  assert.equal(read().page.tabs[0].id, 'main');
 });

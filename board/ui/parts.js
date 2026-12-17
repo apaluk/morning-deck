@@ -85,24 +85,35 @@ export function popover({ anchor, content, parent = anchor, onClose = () => {}, 
 
 /**
  * A dropdown menu under `trigger` (a button in `parent`, which is `position: relative`). `items` is a list or a function that
- * gives the list when the menu opens: { icon, label, help, onSelect } (a falsy entry is left out). `footer` is a muted line
- * under a divider, { icon, text } (or null), also a value or a function. Arrow keys move, Enter and Space select, Escape and a
- * click outside close it and give the focus back to the trigger. Returns { open, close }.
+ * gives the list when the menu opens: { icon, label, help, onSelect } (a falsy entry is left out). More options of an item:
+ * `checked` (true or false: a check mark, or the same room without it, in place of the icon; the item is a radio item),
+ * `chips` (a list of DOM nodes on the right, for example `ui-chip`) and `key` (a muted key hint on the far right). `{ sep: true }`
+ * is a divider. `footer` is a muted line under a divider, { icon, text } (or null), also a value or a function. `align: 'left'`
+ * opens the menu at the left edge of the trigger. Arrow keys move, Enter and Space select, Escape and a click outside close it
+ * and give the focus back to the trigger. Returns { open, close }.
  */
-export function menu({ trigger, parent = trigger.parentElement, items, footer = null }) {
+export function menu({ trigger, parent = trigger.parentElement, items, footer = null, align = 'right' }) {
   let pop = null;
   const close = () => pop?.close();
   function open() {
     const list = (typeof items === 'function' ? items() : items).filter(Boolean);
     const foot = typeof footer === 'function' ? footer() : footer;
-    const buttons = list.map((item) => el('button', { type: 'button', class: 'ui-menu-item', role: 'menuitem', tabindex: '-1', on: { click: () => { close(); item.onSelect(); } } },
-      icon(item.icon),
-      el('span', { class: 'ui-menu-text' }, el('span', { class: 'ui-menu-label', text: item.label }), item.help ? el('span', { class: 'ui-menu-help', text: item.help }) : null)));
+    const lead = (item) => (item.icon ? icon(item.icon) : item.checked === undefined ? null : item.checked ? el('span', { class: 'ui-menu-check' }, icon('check')) : el('span', { class: 'ui-menu-check' }));
+    const nodes = list.map((item) => {
+      if (item.sep) return el('div', { class: 'ui-menu-sep', role: 'separator' });
+      const radio = item.checked !== undefined;
+      return el('button', { type: 'button', class: 'ui-menu-item', role: radio ? 'menuitemradio' : 'menuitem', 'aria-checked': radio ? String(!!item.checked) : false, tabindex: '-1', on: { click: () => { close(); item.onSelect(); } } },
+        lead(item),
+        el('span', { class: 'ui-menu-text' }, el('span', { class: 'ui-menu-label', text: item.label }), item.help ? el('span', { class: 'ui-menu-help', text: item.help }) : null),
+        item.chips?.length ? el('span', { class: 'ui-menu-chips' }, item.chips) : null,
+        item.key ? el('kbd', { class: 'ui-menu-key', text: item.key }) : null);
+    });
+    const buttons = nodes.filter((n) => n.tagName === 'BUTTON');
     pop = popover({
       anchor: trigger,
       parent,
       ignore: trigger,
-      content: [buttons, foot ? [el('div', { class: 'ui-menu-sep', role: 'separator' }), el('div', { class: 'ui-menu-foot', role: 'none' }, icon(foot.icon ?? 'clock'), el('span', { text: foot.text }))] : null],
+      content: [nodes, foot ? [el('div', { class: 'ui-menu-sep', role: 'separator' }), el('div', { class: 'ui-menu-foot', role: 'none' }, icon(foot.icon ?? 'clock'), el('span', { text: foot.text }))] : null],
       onClose: () => {
         pop = null;
         trigger.setAttribute('aria-expanded', 'false');
@@ -111,6 +122,7 @@ export function menu({ trigger, parent = trigger.parentElement, items, footer = 
       },
     });
     pop.node.classList.add('ui-menu');
+    if (align === 'left') pop.node.classList.add('ui-menu-left');
     pop.node.setAttribute('role', 'menu');
     pop.node.setAttribute('aria-label', trigger.getAttribute('aria-label') ?? trigger.title ?? 'Menu');
     pop.node.addEventListener('keydown', (e) => {
@@ -122,7 +134,7 @@ export function menu({ trigger, parent = trigger.parentElement, items, footer = 
       else if (e.key === 'Tab') close();
     });
     trigger.setAttribute('aria-expanded', 'true');
-    buttons[0]?.focus();
+    (buttons.find((b) => b.getAttribute('aria-checked') === 'true') ?? buttons[0])?.focus();
   }
   trigger.addEventListener('click', () => { if (pop) close(); else open(); });
   trigger.addEventListener('keydown', (e) => { if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !pop) { e.preventDefault(); open(); } });

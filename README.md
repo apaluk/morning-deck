@@ -38,8 +38,9 @@ board itself. An empty board starts in edit mode with the list of widget kinds o
 opens on the right: it asks for the connection (a token), for what to show, and for the title and alert limits.
 A live preview of the widget shows on the board. Tokens go straight into n8n credentials, never into a file.
 
-The board has a slim header with the age of the data, **Refresh** (it starts a sync in n8n) and the **Board menu** (**Board settings** and **Edit board**). The time range in the header starts in line with the widgets.
-Edit board shows a toolbar on each widget (drag, edit, remove) and the **Add widget** tile at the end. You can add many
+The board has a slim header with the age of the data, **Refresh** (it starts a sync in n8n) and the **Board menu** (**Board settings**, **Edit board** and **Edit tabs**). The time range in the header starts in line with the widgets.
+A **tab** is one project with its own widgets and notification panel. With 2 or more tabs, the title opens the tab switcher (keys 1 to 9).
+An empty tab shows the **Add widget** tile without edit mode. Edit board shows a toolbar on each widget (drag, edit, remove) and the **Add widget** tile at the end. You can add many
 widgets of one kind, each with its own selection and alert limits. The layout is saved in the Docker volume `board_data`.
 Moves and resizes are a draft: **Save** keeps them, **Discard** puts the board back to how it was before you selected
 Edit board. Add, Edit and Remove of a widget save at once. Your layout stays when Morning Deck gets an update.

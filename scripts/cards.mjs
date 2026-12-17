@@ -122,6 +122,8 @@ const frameItems = (parts) => [
   FROM board_updates u JOIN w ON w.kind = ANY (${panelKinds('u.panel', parts)}) WHERE u.generated_at < now() - interval '2 hours'`,
 ];
 
+// The number of notifications of each severity, before the LIMIT: the switcher of the tabs shows them (a tab that is not open runs this query alone).
+const NOTES_BY_TONE = ',\n  count(*) FILTER (WHERE tone = \'bad\') OVER () AS n_bad, count(*) FILTER (WHERE tone = \'warn\') OVER () AS n_warn, count(*) FILTER (WHERE tone = \'info\') OVER () AS n_info';
 /**
  * The query of the brief: what needs you now, most urgent first. The items come from brief.mjs of each integration and
  * from the frame (frameItems). The brief card of the board runs it, and the morning message of the n8n workflow runs the
@@ -133,7 +135,7 @@ const frameItems = (parts) => [
  * widget: the id of the widget that opens the item (its detail view, when its kind has one), or NULL.
  * The brief opens that detail view from the title; url (the console) has the ↗ button.
  */
-export const briefSql = (parts = PARTS) => `
+export const briefSql = (parts = PARTS, { counts = true } = {}) => `
 WITH w AS (
   SELECT x->>'id' AS id, x->>'kind' AS kind, COALESCE(x->'settings', '{}'::jsonb) AS s, n AS pos
   FROM jsonb_array_elements($1::jsonb) WITH ORDINALITY AS t(x, n)
@@ -147,10 +149,10 @@ WITH w AS (
 SELECT icon, title, sub, url, tone, count(*) OVER () AS total, CASE WHEN bool_or(tone = 'bad') OVER () THEN 'bad' WHEN bool_or(tone = 'warn') OVER () THEN 'warn' ELSE 'good' END AS verdict, widget, ico,
   (SELECT round(extract(epoch FROM max(generated_at)) * 1000) FROM board_updates) AS upd_ms,
   (SELECT panel FROM board_updates ORDER BY generated_at LIMIT 1) AS old_panel,
-  (SELECT round(extract(epoch FROM min(generated_at)) * 1000) FROM board_updates) AS old_ms
+  (SELECT round(extract(epoch FROM min(generated_at)) * 1000) FROM board_updates) AS old_ms${counts ? NOTES_BY_TONE : ''}
 FROM picked ORDER BY sev, ord, title LIMIT ${BRIEF_MAX}`;
-/** The brief query for n8n: without variables. The range is the default of the range chooser. $1 is the widget list. */
-export const messageSql = () => briefSql().trim().replaceAll('${range}', RANGE_DEFAULT);
+/** The brief query for n8n: without variables, and without the counts of the tabs (the message does not use them). The range is the default of the range chooser. $1 is the widget list. */
+export const messageSql = () => briefSql(PARTS, { counts: false }).trim().replaceAll('${range}', RANGE_DEFAULT);
 
 // ---- The widgets ---------------------------------------------------------------------------------------------------
 // The base size of a widget kind in the grid, [columns, rows] (card.mjs → size). The widgets flow into rows of 18

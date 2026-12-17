@@ -207,9 +207,15 @@ body.editing .ui-toolbar { display: flex; }
 .ui-menu-item { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: 6px; background: none; font: inherit; color: var(--text); text-align: left; cursor: pointer; }
 .ui-menu-item:hover, .ui-menu-item:focus-visible { background: var(--track); outline: 0; }
 .ui-menu-item .ui-icon { width: 18px; height: 18px; margin-top: 1px; color: var(--muted); }
-.ui-menu-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.ui-menu-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
 .ui-menu-label { font-size: var(--fs-m); font-weight: 500; }
 .ui-menu-help { font-size: var(--fs-s); color: var(--muted); white-space: nowrap; }
+.ui-popover.ui-menu.ui-menu-left { left: 0; right: auto; }
+.ui-menu-check { flex: none; width: 18px; height: 18px; margin-top: 1px; }
+.ui-menu-check .ui-icon { margin-top: 0; color: var(--link); }
+.ui-menu-chips { display: inline-flex; align-items: center; gap: 4px; margin-left: 12px; align-self: center; flex: none; }
+.ui-menu-clear { font-size: var(--fs-s); color: var(--muted); }
+.ui-menu-key { align-self: center; flex: none; min-width: 14px; margin-left: 10px; font: inherit; font-size: var(--fs-s); color: var(--muted); text-align: right; }
 .ui-menu-sep { height: 1px; background: var(--line); margin: 6px 4px; }
 .ui-menu-foot { display: flex; align-items: center; gap: 10px; padding: 4px 10px 6px; font-size: var(--fs-s); color: var(--muted); }
 .ui-menu-foot .ui-icon { width: 18px; height: 18px; }

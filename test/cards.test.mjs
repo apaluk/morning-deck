@@ -9,7 +9,7 @@ import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { buildWorkflow } from '../scripts/build.mjs';
 import { boardSql } from '../scripts/db-views.mjs';
-import { ACTION_URL, briefIcons, buildBoard, widgetCard } from '../scripts/cards.mjs';
+import { ACTION_URL, PARTS, briefIcons, briefSql, buildBoard, messageSql, widgetCard } from '../scripts/cards.mjs';
 import { ROOT, exampleConfig } from './harness.mjs';
 import { demoWidgets } from './board-db.mjs';
 
@@ -516,10 +516,16 @@ test('the Google Play helper: one band per app, errors as red lines, the console
   assert.deepEqual(playHead([]), { url: '', many: false, anyRelease: false });
 });
 
+test('the brief query counts the notifications of each severity; the morning message query does not have the counts', () => {
+  assert.match(briefSql(), /AS n_bad, .* AS n_warn, .* AS n_info\nFROM picked/);
+  assert.doesNotMatch(messageSql(), /n_bad|n_warn|n_info/, 'the n8n workflow stays the same');
+  assert.equal(messageSql(), briefSql(PARTS, { counts: false }).trim().replaceAll('${range}', '7d'));
+});
+
 test('the brief has no health banner; the query still gives the verdict over all items (for the Teams message)', () => {
   const brief = buildBoard().cards[0];
   assert.match(brief.sql, /count\(\*\) OVER \(\) AS total, CASE WHEN bool_or\(tone = 'bad'\) OVER \(\) THEN 'bad' WHEN bool_or\(tone = 'warn'\) OVER \(\) THEN 'warn' ELSE 'good' END AS verdict, widget, ico,\n/);
-  assert.match(brief.sql, /\n  \(SELECT round\(extract\(epoch FROM max\(generated_at\)\) \* 1000\) FROM board_updates\) AS upd_ms,\n  \(SELECT panel FROM board_updates ORDER BY generated_at LIMIT 1\) AS old_panel,\n  \(SELECT round\(extract\(epoch FROM min\(generated_at\)\) \* 1000\) FROM board_updates\) AS old_ms\nFROM picked ORDER BY sev, ord, title LIMIT 8$/);
+  assert.match(brief.sql, /\n  \(SELECT round\(extract\(epoch FROM max\(generated_at\)\) \* 1000\) FROM board_updates\) AS upd_ms,\n  \(SELECT panel FROM board_updates ORDER BY generated_at LIMIT 1\) AS old_panel,\n  \(SELECT round\(extract\(epoch FROM min\(generated_at\)\) \* 1000\) FROM board_updates\) AS old_ms,\n  count\(\*\) FILTER \(WHERE tone = 'bad'\) OVER \(\) AS n_bad, count\(\*\) FILTER \(WHERE tone = 'warn'\) OVER \(\) AS n_warn, count\(\*\) FILTER \(WHERE tone = 'info'\) OVER \(\) AS n_info\nFROM picked ORDER BY sev, ord, title LIMIT 8$/);
   assert.equal(cardHelpers().health, undefined, 'no health helper');
   const c = brief.template;
   const e = brief.emptyTemplate;
@@ -709,6 +715,10 @@ test('every dashboard query runs as board_ro, and board_ro cannot write', { skip
   assert.match(times[0][2], /^\d{13}$/);
   assert.ok(Number(times[0][0]) >= Number(times[0][2]));
   assert.ok(['Pull requests', 'Crashlytics', 'Incidents', 'Google Play', 'Honeycomb', 'Sprint', 'Pipelines'].includes(times[0][1]), times[0][1]);
+  // the notifications of each severity (columns n_bad, n_warn, n_info), counted before the limit of 8: the switcher of the tabs shows them
+  const sev = sql(brief(), 'board_ro').split('\n').map((l) => l.split('|').slice(12, 15).map(Number));
+  assert.ok(sev.every((s) => s.join() === sev[0].join()), 'the same counts on every row');
+  assert.ok(sev[0][0] > 0 && sev[0][0] + sev[0][1] + sev[0][2] <= 17, `counts of the demo data: ${sev[0]}`);
 
   // ---- Google Play: the card and the brief -------------------------------------------------------------------
   const playSql = rolloutCard().sql;

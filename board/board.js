@@ -9,6 +9,9 @@
 // - The header: the age of the data, Refresh (it starts the n8n sync, then loads the widgets again) and the Board menu
 //   (Board settings, Edit board, the time of the next sync). The time range is in the header too, in line with the widgets.
 // - The expanded view: ?viewPanel=panel-<id> shows one card on the whole page (the helpers expanded and viewUrl).
+// - Tabs: one tab is one project (?tab=<id>). The title is the switcher when there are 2 or more tabs. The page draws the open tab
+//   first, then loads the other tabs in the background (tabData), so a switch is instant and makes no request. The tabs of the
+//   Edit tabs panel (board/tabs-panel.js) save at once.
 import { el, icon, btn, iconBtn, gripHandle, toolbar, confirmOverlay, popover, menu, addTile, kindLogo } from '/ui/parts.js';
 import { nextRun } from '/next-sync.js';
 
@@ -16,7 +19,7 @@ const REFRESH_MS = 5 * 60 * 1000;
 const SYNC_TIMEOUT_MS = 180000; // the n8n run takes 20 to 60 s; after 3 minutes the board shows what the database has
 const DATA_OLD_MS = 10 * 60000; // a source this much older than the newest data is named in the tooltip of the data age
 const ADD_ID = '__add'; // the grid item of the "Add widget" tile
-const DRAFT_KEY = 'md-layout-draft'; // sessionStorage: the places that the user moved in the edit mode and did not save yet
+const DRAFT_KEY = 'md-layout-draft'; // sessionStorage (one key for each tab: md-layout-draft:<tab>): the places that the user moved in the edit mode and did not save yet
 const ROW = 38; // a row of the grid: 30 px and an 8 px gap
 const $ = (id) => document.getElementById(id);
 
@@ -36,8 +39,11 @@ const showError = (msg) => { $('err').hidden = !msg; $('err').textContent = msg 
 
 const dark = window.matchMedia('(prefers-color-scheme: dark)');
 const params = new URLSearchParams(window.location.search);
-const board = await get('/api/board');
+// The tab of the address (?tab=); the server takes the first tab when it is missing or unknown.
+let board = await get(`/api/board${params.get('tab') ? `?${new URLSearchParams({ tab: params.get('tab') })}` : ''}`);
 const { vars } = board;
+let tabs = board.tabs; // [{ id, name }] in their order
+let tabId = board.tab; // the open tab
 const cards = new Map(board.cards.map((c) => [c.key, { ...c, rows: [], error: null, cleanup: null, box: null }]));
 // Board UI (board/ui/ui.js) first, then the helpers of the widgets: both get the same context
 const helpers = [await (await fetch('/ui/ui.js')).text(), await (await fetch('/cards/helpers.js')).text()];
@@ -50,12 +56,23 @@ const state = {
 };
 const variable = (name) => ({ ...state, action_url: vars.action_url })[name];
 
+// What the page knows of the tabs. tabData: the tabs that are loaded, tab id → { board, layout, rows: Map(card key → { rows, error, sig }) }.
+// sig is the value of the variables that the query of the card uses: rows of another range are not drawn on a switch.
+// counts: the notifications of each severity in each tab, tab id → { counts: { bad, warn, info }, error? } (GET /api/tabs).
+const tabData = new Map();
+const loadingTabs = new Map();
+const counts = new Map();
+const sigOf = (card, values = state) => (card.vars ?? []).map((name) => `${name}=${values[name]}`).join('&');
+const tabQuery = (id, extra = {}) => `?${new URLSearchParams({ tab: id, ...extra })}`;
+const draftKey = () => `${DRAFT_KEY}:${tabId}`;
+
 // ---- Helpers of the edit mode (defined before the board starts)
 const narrow = window.matchMedia('(max-width: 1099.98px)');
 const widgetCards = () => [...cards.values()].filter((c) => c.kind);
 const nameOf = (card) => card.title || card.name;
 // After a change of the widgets the page loads again. The edit mode stays on (the page remembers it for one load).
 let reloading = false;
+const reloadPlain = () => { reloading = true; window.location.reload(); };
 const reloadEditing = () => { reloading = true; window.sessionStorage.setItem('md-edit', '1'); window.location.reload(); };
 
 // ---- The context of a card, what the scripts and helpers of the cards get ----------------------------------------------------
@@ -82,7 +99,9 @@ function makeContext(card, hb) {
         window.history.replaceState(null, '', url);
         // only the cards whose query uses a changed variable load again
         const keys = mounted().filter((c) => (c.vars ?? []).some((name) => changed.has(name))).map((c) => c.key);
-        return keys.length ? refresh(keys) : Promise.resolve();
+        const done = keys.length ? refresh(keys) : Promise.resolve();
+        if (changed.size) { reloadOthers(); loadCounts(); }
+        return done;
       },
       replaceVariables: (text) => String(text).replace(/\$\{(\w+)\}/g, (all, name) => variable(name) ?? all),
     },
@@ -133,7 +152,9 @@ async function load(keys) {
     const card = cards.get(key);
     if (!card) return;
     const mine = (card.seq = (card.seq ?? 0) + 1);
-    const q = new URLSearchParams({ range: state.range, platform: state.platform, only: key });
+    const cache = tabData.get(tabId);
+    const sig = sigOf(card);
+    const q = new URLSearchParams({ range: state.range, platform: state.platform, only: key, tab: tabId });
     let answer;
     try {
       answer = (await get(`/api/cards?${q}`)).cards.find((a) => a.key === key);
@@ -146,6 +167,7 @@ async function load(keys) {
     if (mine !== card.seq || !answer) return;
     card.rows = answer.rows ?? [];
     card.error = answer.error ?? null;
+    cache?.rows.set(key, { rows: card.rows, error: card.error, sig });
     draw(card);
     if (key === 'brief') renderAge();
   }));
@@ -162,6 +184,72 @@ async function refresh(keys = mounted().map((c) => c.key)) {
     await load(keys);
   } catch (e) {
     showError(`The widgets could not be loaded: ${e.message}`);
+  }
+}
+
+// The other tabs, loaded in the background: the board, the layout and the rows of all cards, 3 requests for each tab. A
+// switch to a loaded tab needs no request. The answer of an older request never replaces the open tab (it has its own loads).
+function loadTab(id) {
+  if (loadingTabs.has(id)) return loadingTabs.get(id);
+  const values = { ...state };
+  const job = (async () => {
+    const [b, layout, answers] = await Promise.all([
+      get(`/api/board${tabQuery(id)}`), get(`/api/layout${tabQuery(id)}`), get(`/api/cards${tabQuery(id, { range: values.range, platform: values.platform })}`)]);
+    const rows = new Map(answers.cards.map((a) => [a.key, { rows: a.rows ?? [], error: a.error ?? null, sig: sigOf(b.cards.find((c) => c.key === a.key) ?? {}, values) }]));
+    if (id !== tabId) tabData.set(id, { board: b, layout, rows });
+    return tabData.get(id) ?? { board: b, layout, rows };
+  })().finally(() => loadingTabs.delete(id));
+  loadingTabs.set(id, job);
+  return job;
+}
+// Loads the tabs that are not open again (after a sync, a change of the range and every 5 minutes). A failure leaves the old data.
+const reloadOthers = () => { for (const t of tabs) if (t.id !== tabId) loadTab(t.id).catch(() => {}); };
+// The numbers of the switcher. With one tab there is nothing to show, so no query runs.
+async function loadCounts() {
+  if (tabs.length < 2) counts.clear();
+  else {
+    try {
+      const res = await get(`/api/tabs?${new URLSearchParams({ range: state.range, platform: state.platform })}`);
+      counts.clear();
+      for (const t of res.tabs) counts.set(t.id, t);
+    } catch { /* the old numbers stay */ }
+  }
+  renderTabs();
+}
+// A load of the open tab, then the other tabs and the numbers
+const refreshAll = async () => { await refresh(); reloadOthers(); loadCounts(); };
+
+// ---- The header: the title or the tab switcher
+const SEVERITIES = [['bad', 'red'], ['warn', 'amber'], ['info', 'blue']];
+const countOf = (id, tone) => counts.get(id)?.counts?.[tone] ?? 0;
+// The row chips of a tab in the switcher: one for each severity that has notifications, or "All clear"
+function tabChips(id) {
+  const c = counts.get(id);
+  if (!c) return [];
+  if (c.error) return [el('span', { class: 'ui-menu-clear', text: 'Unavailable', title: c.error })];
+  const chips = SEVERITIES.filter(([tone]) => countOf(id, tone) > 0)
+    .map(([tone, name]) => el('span', { class: `ui-chip ${tone}`, text: String(countOf(id, tone)), title: `${countOf(id, tone)} ${name}`, 'aria-label': `${countOf(id, tone)} ${name}` }));
+  return chips.length ? chips : [el('span', { class: 'ui-menu-clear', text: 'All clear' })];
+}
+// The title is the switcher from 2 tabs on, with the worst severity of the other tabs next to it
+function renderTabs() {
+  const many = tabs.length > 1;
+  const current = tabs.find((t) => t.id === tabId) ?? tabs[0];
+  $('title').hidden = many;
+  $('tab-host').hidden = !many;
+  document.title = many ? `${current.name} · Morning Deck` : 'Morning Deck';
+  if (!many) return;
+  $('tab-btn').replaceChildren(el('span', { class: 'hdr-muted', text: 'Morning Deck / ' }), el('span', { class: 'hdr-tab-name', text: current.name }), icon('chevron-down'));
+  $('tab-btn').title = 'Switch the tab (keys 1 to 9)';
+  const others = tabs.filter((t) => t.id !== tabId);
+  const sum = (tone) => others.reduce((n, t) => n + countOf(t.id, tone), 0);
+  const worst = SEVERITIES.find(([tone]) => sum(tone) > 0);
+  const badge = $('tab-badge');
+  badge.hidden = !worst;
+  if (worst) {
+    badge.className = `ui-chip hdr-badge ${worst[0]}`;
+    badge.textContent = `${sum(worst[0])} in other tabs`;
+    badge.title = `Other tabs: ${SEVERITIES.filter(([tone]) => sum(tone) > 0).map(([tone, name]) => `${sum(tone)} ${name}`).join(', ')}`;
   }
 }
 
@@ -246,7 +334,7 @@ async function startSync() {
     syncFailed = { url, message: e.message };
   }
   try {
-    await refresh();
+    await refreshAll();
   } finally {
     window.clearInterval(tick);
     syncing = false;
@@ -281,17 +369,17 @@ if (viewPanel) {
 
 // ---- The board --------------------------------------------------------------------------------------------------
 async function start() {
-  const layout = await get('/api/layout');
+  const layout = await get(`/api/layout${tabQuery(tabId)}`);
+  tabData.set(tabId, { board, layout, rows: new Map() });
   const gridEl = $('grid');
 
   // The time range is in the header. On a wide screen its left edge is in line with the widgets, which start right of the
   // notification panel: the range is for them, not for the panel.
-  const range = [...cards.values()].find((c) => c.header);
-  if (range) range.box = boxOf($('range-host'));
+  const rangeCard = () => [...cards.values()].find((c) => c.header);
   const alignRange = () => {
     const host = $('range-host');
     host.style.marginLeft = '';
-    if (!range || narrow.matches) return;
+    if (!rangeCard() || narrow.matches) return;
     const lefts = [...gridEl.querySelectorAll('.grid-stack-item')]
       .filter((item) => cards.get(item.getAttribute('gs-id'))?.kind && (item.gridstackNode?.y ?? Number(item.getAttribute('gs-y'))) === 0)
       .map((item) => item.firstElementChild.getBoundingClientRect().left);
@@ -303,9 +391,10 @@ async function start() {
   $('refresh').addEventListener('click', () => startSync());
   window.setInterval(renderAge, 30000);
 
-  // The items of the grid, in reading order (the order of the stacked cards on a phone)
-  const placed = [...cards.values()].filter((c) => layout.places[c.key]);
-  placed.sort((a, b) => layout.places[a.key].y - layout.places[b.key].y || layout.places[a.key].x - layout.places[b.key].x);
+  // The grid of the open tab. A switch of the tab builds it again (mountGrid): the places of the cards are in `saved`.
+  let grid = null;
+  let saved = {}; // the places on the server: Discard goes back to them
+  let quiet = false; // true while the code moves the items itself: the 'change' event is not a move of the user
   const itemOf = (card, p) => {
     const item = document.createElement('div');
     item.className = 'grid-stack-item' + (card.transparent ? ' transparent' : '');
@@ -324,17 +413,32 @@ async function start() {
     }
     return item;
   };
-  for (const card of placed) gridEl.appendChild(itemOf(card, layout.places[card.key]));
-
-  const grid = window.GridStack.init({ column: 24, cellHeight: ROW, margin: 4, float: false, staticGrid: true, animate: true, handle: '.grid-stack-item-content' }, gridEl);
+  function mountGrid(at) {
+    grid?.destroy(false);
+    gridEl.replaceChildren();
+    const range = rangeCard();
+    $('range-host').replaceChildren();
+    if (range) range.box = boxOf($('range-host'));
+    saved = at.places;
+    // The items of the grid, in reading order (the order of the stacked cards on a phone)
+    const placed = [...cards.values()].filter((c) => at.places[c.key]);
+    placed.sort((a, b) => at.places[a.key].y - at.places[b.key].y || at.places[a.key].x - at.places[b.key].x);
+    for (const card of placed) gridEl.appendChild(itemOf(card, at.places[card.key]));
+    grid = window.GridStack.init({ column: 24, cellHeight: ROW, margin: 4, float: false, staticGrid: true, animate: true, handle: '.grid-stack-item-content' }, gridEl);
+    grid.on('change', () => {
+      if (!quiet && document.body.classList.contains('editing')) syncDraft();
+      window.requestAnimationFrame(alignRange); // the range follows the widgets after a move in the edit mode
+    });
+    if (editing()) { showAddItem(true); grid.setStatic(narrow.matches); showCount(); }
+    else if (!widgetCards().length) showAddItem(true); // an empty tab shows the Add widget tile without the edit mode
+    alignRange();
+  }
 
   // The places of the cards. A move or a resize in the edit mode is a draft (sessionStorage). Save writes it to the server.
   const placesNow = () => Object.fromEntries(grid.getGridItems().filter((item) => item.gridstackNode.id !== ADD_ID).map((item) => [item.gridstackNode.id, { x: item.gridstackNode.x, y: item.gridstackNode.y, w: item.gridstackNode.w, h: item.gridstackNode.h }]));
-  let saved = layout.places; // the places on the server: Discard goes back to them
-  let quiet = false; // true while the code moves the items itself: the 'change' event is not a move of the user
   const samePlace = (p, q) => !!p && !!q && p.x === q.x && p.y === q.y && p.w === q.w && p.h === q.h;
   const changeCount = () => Object.entries(placesNow()).filter(([key, p]) => saved[key] && !samePlace(p, saved[key])).length;
-  const clearDraft = () => window.sessionStorage.removeItem(DRAFT_KEY);
+  const clearDraft = () => window.sessionStorage.removeItem(draftKey());
   const showCount = () => {
     const n = narrow.matches ? 0 : changeCount();
     const chip = $('edit-count');
@@ -345,9 +449,8 @@ async function start() {
   // Keeps the draft in step with the grid: no change, no draft
   const syncDraft = () => {
     if (showCount() === 0) clearDraft();
-    else window.sessionStorage.setItem(DRAFT_KEY, JSON.stringify(placesNow()));
+    else window.sessionStorage.setItem(draftKey(), JSON.stringify(placesNow()));
   };
-  grid.on('change', () => { if (!quiet && document.body.classList.contains('editing')) syncDraft(); });
   const itemOfKey = (key) => grid.getGridItems().find((item) => item.gridstackNode.id === key && key !== ADD_ID);
   // Puts the items on the given places (a place of a key that is not on the board is left out)
   const moveItems = (places) => {
@@ -365,7 +468,7 @@ async function start() {
   };
   const applyDraft = () => {
     try {
-      const draft = JSON.parse(window.sessionStorage.getItem(DRAFT_KEY) ?? 'null');
+      const draft = JSON.parse(window.sessionStorage.getItem(draftKey()) ?? 'null');
       if (draft && typeof draft === 'object') moveItems(draft);
     } catch { clearDraft(); }
   };
@@ -440,26 +543,33 @@ async function start() {
     input.focus();
   }
 
-  // ---- The Setup panel and the Board settings panel: loaded when they are needed
-  const sheetContext = () => ({ get, send, showError, cards, board, params: () => ({ range: state.range, platform: state.platform }), preview, onSaved: reloadEditing });
+  // ---- The side panels (the Setup panel, Board settings, Edit tabs): loaded when they are needed
+  const sheetContext = () => ({ get, send, showError, cards, board, tab: tabId, params: () => ({ range: state.range, platform: state.platform }), preview, onSaved: () => (editing() ? reloadEditing() : reloadPlain()) });
   let sheet = null;
-  async function openSheet(load) {
+  let sheetKind = null;
+  async function openSheet(load, kind = 'widget') {
     sheet?.close();
     sheet = null;
     try {
       sheet = await load();
+      sheetKind = kind;
       document.body.classList.add('sheet-open');
     } catch (e) {
       showError(`The panel could not open: ${e.message}`);
     }
   }
-  const onSheetClose = () => { document.body.classList.remove('sheet-open'); sheet = null; };
+  const onSheetClose = () => { document.body.classList.remove('sheet-open'); sheet = null; sheetKind = null; };
   const openSetup = (target) => openSheet(async () => (await import('/setup-panel.js')).openSetupPanel({ ...sheetContext(), ...target, onClose: onSheetClose }));
   // The schedule of the sync, for the last line of the Board menu. It is read again when Board settings closes.
   let schedule = null;
   const loadSchedule = () => get('/api/setup/settings').then((s) => { schedule = s.schedule ?? null; }).catch(() => { schedule = null; });
   loadSchedule();
   const openSettings = () => openSheet(async () => (await import('/board-settings.js')).openBoardSettings({ ...sheetContext(), onClose: () => { onSheetClose(); loadSchedule(); } }));
+  // Edit tabs: only the panel. The board keeps its mode: the tabs are a setting of the board, not a part of the layout, and
+  // the changes of the panel save at once (Save and Discard of the edit bar are for the layout only).
+  const openTabs = () => {
+    return openSheet(async () => (await import('/tabs-panel.js')).openTabsPanel({ ...sheetContext(), tabs, current: tabId, onTabs: applyTabs, onOpen: (id) => switchTab(id), onClose: onSheetClose }), 'tabs');
+  };
   const nextSyncLine = () => {
     if (schedule === 'manual') return { text: 'Syncs only when you refresh' };
     const next = schedule ? nextRun(schedule) : null;
@@ -483,7 +593,7 @@ async function start() {
         previewHost.hidden = true;
         addHost.hidden = false;
         sizeAddItem(TILE_SIZE);
-        if (!document.body.classList.contains('editing')) showAddItem(false);
+        if (!document.body.classList.contains('editing') && widgetCards().length) showAddItem(false);
       }
       document.querySelectorAll('.preview-slot').forEach((n) => n.classList.remove('preview-slot'));
       document.querySelectorAll('.preview-tag').forEach((n) => n.remove());
@@ -535,17 +645,15 @@ async function start() {
     document.body.classList.toggle('editing', on);
     $('editbar').hidden = !on;
     closeConfirm();
-    showAddItem(on);
+    showAddItem(on || !widgetCards().length); // an empty tab keeps the tile
     // a tablet and a phone have no drag grid: the widgets can be edited and removed, not moved
     grid.setStatic(!on || narrow.matches);
     if (on) showCount();
     else { picker?.close(); sheet?.close(); }
   };
   narrow.addEventListener('change', () => { grid.setStatic(!editing() || narrow.matches); if (editing()) showCount(); });
-  // the range follows the widgets: after a resize of the page and after a move in the edit mode
+  // the range follows the widgets: after a resize of the page
   new ResizeObserver(() => window.requestAnimationFrame(alignRange)).observe(gridEl);
-  grid.on('change', () => window.requestAnimationFrame(alignRange));
-  alignRange();
   // The Board menu: Edit board is not in it while editing (Discard and Save of the edit bar close the edit mode)
   $('menu-btn').append(icon('dots-vertical'));
   menu({
@@ -554,9 +662,24 @@ async function start() {
     items: () => [
       { icon: 'gear', label: 'Board settings', help: 'Morning message, sync schedule', onSelect: openSettings },
       editing() ? null : { icon: 'layout-dashboard', label: 'Edit board', help: 'Add, move and resize widgets', onSelect: () => setEditing(true) },
+      { icon: 'pencil', label: 'Edit tabs', help: 'Add, rename, reorder and delete tabs', onSelect: openTabs },
     ],
     footer: nextSyncLine,
   });
+  // The switcher: the tabs with the notifications of each severity, and the way to the Edit tabs panel
+  menu({
+    trigger: $('tab-btn'),
+    parent: $('tab-host'),
+    align: 'left',
+    items: () => [
+      ...tabs.map((t, i) => ({ label: t.name, checked: t.id === tabId, chips: tabChips(t.id), key: i < 9 ? String(i + 1) : undefined, onSelect: () => switchTab(t.id) })),
+      { sep: true },
+      { icon: 'pencil', label: 'Edit tabs…', onSelect: openTabs },
+    ],
+  });
+  // Edit tabs in the edit bar: the same panel, without the way through the Board menu
+  $('edit-tabs').prepend(icon('pencil'));
+  $('edit-tabs').addEventListener('click', () => openTabs());
   $('discard').prepend(icon('x'));
   $('save').prepend(icon('check'));
 
@@ -567,8 +690,10 @@ async function start() {
     $('save').disabled = true;
     try {
       showError('');
-      await send('PUT', '/api/layout', { places });
+      await send('PUT', `/api/layout${tabQuery(tabId)}`, { places });
       saved = places;
+      const data = tabData.get(tabId);
+      if (data) data.layout = { ...data.layout, places };
       clearDraft();
       setEditing(false);
     } catch (e) {
@@ -579,34 +704,36 @@ async function start() {
   }
   $('save').addEventListener('click', save);
 
-  // Discard: no change closes the edit mode at once. With changes, the edit bar asks first.
+  // The question of the edit bar (Discard, or a switch of the tab with changes): it takes the place of the bar
   const confirmRow = $('edit-confirm');
   function closeConfirm() {
     confirmRow.hidden = true;
     confirmRow.replaceChildren();
     $('edit-main').hidden = false;
   }
+  function askRow({ title, text, onDiscard, onKeep = () => {} }) {
+    const keep = btn({ text: 'Keep editing', kind: 'ghost', onClick: () => { closeConfirm(); onKeep(); } });
+    confirmRow.replaceChildren(
+      icon('warning'),
+      el('b', { text: title }),
+      el('span', { class: 'muted', text }),
+      el('span', { class: 'hdr-sp' }),
+      keep,
+      btn({ text: 'Discard', kind: 'danger', onClick: onDiscard }));
+    $('edit-main').hidden = true;
+    confirmRow.hidden = false;
+    keep.focus();
+  }
+  // Discard: no change closes the edit mode at once. With changes, the edit bar asks first.
   function discard() {
     clearDraft();
     moveItems(saved);
     setEditing(false);
   }
-  function askDiscard(n) {
-    const keep = btn({ text: 'Keep editing', kind: 'ghost', onClick: closeConfirm });
-    confirmRow.replaceChildren(
-      icon('warning'),
-      el('b', { text: `Discard ${n} ${n === 1 ? 'change' : 'changes'}?` }),
-      el('span', { class: 'muted', text: 'The board goes back to how it was before you edited it.' }),
-      el('span', { class: 'hdr-sp' }),
-      keep,
-      btn({ text: 'Discard', kind: 'danger', onClick: discard }));
-    $('edit-main').hidden = true;
-    confirmRow.hidden = false;
-    keep.focus();
-  }
+  const changesText = (n) => `${n} ${n === 1 ? 'change' : 'changes'}`;
   $('discard').addEventListener('click', () => {
     const n = changeCount();
-    if (n === 0) { clearDraft(); setEditing(false); } else askDiscard(n);
+    if (n === 0) { clearDraft(); setEditing(false); } else askRow({ title: `Discard ${changesText(n)}?`, text: 'The board goes back to how it was before you edited it.', onDiscard: discard });
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !confirmRow.hidden) closeConfirm(); });
   // The browser asks before the page goes with changes that are not saved (a reload by the code for a widget is no question)
@@ -615,18 +742,122 @@ async function start() {
     e.preventDefault();
     e.returnValue = '';
   });
-  // An empty board starts the edit mode with the picker open. A page that a save loaded again keeps the edit mode.
-  const empty = !widgetCards().length;
-  $('welcome').hidden = !empty;
+
+  // ---- The tabs: open a tab, draw it from what the page has loaded
+  const welcomeNote = () => {
+    const none = !widgetCards().length;
+    $('welcome').hidden = !none;
+    // a new user (one tab, no widget) gets the welcome; another empty tab only says what to do
+    const fresh = tabs.length === 1;
+    $('welcome-title').hidden = !fresh;
+    $('welcome-text').textContent = fresh ? 'Choose your first widget below. It takes about a minute.' : `Add the first widget of ${(tabs.find((t) => t.id === tabId) ?? tabs[0]).name}.`;
+    return none;
+  };
+  // Takes the open tab down: the scripts of its widgets, the preview, the picker and the panel of a widget
+  function teardown() {
+    preview.hide();
+    picker?.close();
+    if (sheet && sheetKind !== 'tabs') sheet.close();
+    for (const c of cards.values()) { c.cleanup?.(); c.cleanup = null; }
+    closeConfirm();
+  }
+  // Draws a tab from its data. Returns the keys of the cards that have no rows for the current variables.
+  function mountTab(id) {
+    const data = tabData.get(id);
+    teardown();
+    tabId = id;
+    board = data.board;
+    cards.clear();
+    for (const c of board.cards) cards.set(c.key, { ...c, rows: [], error: null, cleanup: null, box: null });
+    mountGrid(data.layout);
+    const need = [];
+    for (const card of mounted()) {
+      const hit = data.rows.get(card.key);
+      if (hit && hit.sig === sigOf(card)) { card.rows = hit.rows; card.error = hit.error; draw(card); } else need.push(card.key);
+    }
+    renderAge();
+    renderTabs();
+    return need;
+  }
+  const urlOf = (id) => {
+    const url = new URL(window.location.href);
+    url.searchParams.set('tab', id);
+    url.searchParams.delete('viewPanel');
+    return url.pathname + url.search;
+  };
+  const tabFromUrl = () => {
+    const id = new URLSearchParams(window.location.search).get('tab');
+    return tabs.some((t) => t.id === id) ? id : tabs[0].id;
+  };
+  // Opens a tab. A tab that is loaded draws at once, with no request. With unsaved changes of the layout the edit bar asks first.
+  async function switchTab(id, { push = true, force = false } = {}) {
+    if (id === tabId || !tabs.some((t) => t.id === id)) return;
+    const name = tabs.find((t) => t.id === id).name;
+    if (!force && editing() && changeCount() > 0) {
+      const n = changeCount();
+      askRow({
+        title: `Discard ${changesText(n)} and open ${name}?`,
+        text: 'The places of the widgets in this tab go back to how they were.',
+        onDiscard: () => { closeConfirm(); switchTab(id, { push, force: true }); },
+        onKeep: () => { if (!push) window.history.pushState(null, '', urlOf(tabId)); },
+      });
+      return;
+    }
+    let data = tabData.get(id);
+    if (!data) {
+      try { data = await loadTab(id); } catch (e) {
+        showError(`The tab could not be opened: ${e.message}`);
+        if (!push) window.history.pushState(null, '', urlOf(tabId));
+        return;
+      }
+    }
+    if (id === tabId) return;
+    clearDraft();
+    showError('');
+    const need = mountTab(id);
+    if (push) window.history.pushState(null, '', urlOf(id));
+    // an empty tab: the Add widget tile shows without the edit mode (mountGrid)
+    welcomeNote();
+    if (need.length) refresh(need);
+  }
+  // The Edit tabs panel changed the tabs (a name, the order, a new tab or a deleted one). The open tab that is deleted gives way to the first.
+  function applyTabs(list) {
+    tabs = list;
+    for (const id of [...tabData.keys()]) if (!tabs.some((t) => t.id === id)) tabData.delete(id);
+    for (const id of [...counts.keys()]) if (!tabs.some((t) => t.id === id)) counts.delete(id);
+    renderTabs();
+    if (!tabs.some((t) => t.id === tabId)) switchTab(tabs[0].id, { force: true });
+    else welcomeNote();
+    loadCounts();
+  }
+  window.addEventListener('popstate', () => { const id = tabFromUrl(); if (id !== tabId) switchTab(id, { push: false }); });
+  // The keys 1 to 9 open the tabs (not in a field, not with a modifier)
+  document.addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || !/^[1-9]$/.test(e.key) || tabs.length < 2) return;
+    if (e.target.isContentEditable || e.target.closest?.('input, textarea, select')) return;
+    const tab = tabs[Number(e.key) - 1];
+    if (tab) { e.preventDefault(); switchTab(tab.id); }
+  });
+
+  // ---- The first draw
+  mountTab(tabId);
+  // A new user (one tab, no widget) starts in the edit mode with the picker open. Another empty tab shows only the Add widget
+  // tile. A page that a save loaded again keeps the edit mode.
+  const empty = welcomeNote();
+  const newUser = empty && tabs.length === 1;
   // A page that a save loaded again keeps the edit mode and the draft. Any other load drops a draft that is left over.
   const resume = !!window.sessionStorage.getItem('md-edit');
-  if (resume) applyDraft(); else clearDraft();
-  if (empty || resume) setEditing(true);
+  if (resume) applyDraft();
+  else for (const key of Object.keys(window.sessionStorage)) if (key.startsWith(DRAFT_KEY)) window.sessionStorage.removeItem(key);
+  if (newUser || resume) setEditing(true);
   window.sessionStorage.removeItem('md-edit');
-  if (empty) openPicker();
+  if (newUser) openPicker();
 
   // The theme: the cards are drawn again (the helper `mode` gives the class of the card)
   dark.addEventListener('change', () => mounted().forEach(draw));
   await refresh();
-  window.setInterval(() => refresh(), REFRESH_MS);
+  // The open tab is drawn: now the other tabs and the numbers of the switcher
+  reloadOthers();
+  loadCounts();
+  window.setInterval(() => refreshAll(), REFRESH_MS);
 }

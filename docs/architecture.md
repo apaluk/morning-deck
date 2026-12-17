@@ -113,6 +113,10 @@ browser. It survives an update and works from each browser. The server accepts a
 The rules of the merge: a widget that you removed stays away, a new widget goes to the bottom, and a layout that you
 never changed follows the new default places. Each widget has a key that never changes, because the layout uses it.
 
+**A tab is a view on the same sync.** A widget has a `tab`, and the board builds one notification panel and one layout for each tab.
+n8n still fetches the union of all widgets of all tabs, and the morning message lists all tabs together: the tabs are about how you
+look at the data, not about what is fetched, so the workflow does not know them and a new, renamed or moved tab needs no deploy.
+
 **The detail view is a URL.** `?viewPanel=` shows one widget on the whole board. It has the "← Back to the board" link
 first. A test checks that.
 

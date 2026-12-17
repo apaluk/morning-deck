@@ -10,6 +10,14 @@ body { background: var(--page); color: var(--text); font: var(--fs-m)/1.35 var(-
 .hdr { position: relative; display: flex; align-items: center; gap: 12px; height: 32px; padding: 0 8px; }
 .hdr-title { font-size: var(--fs-l); font-weight: 600; white-space: nowrap; }
 .hdr-sp { flex: 1; }
+/* The tab switcher: the title is a button; "Morning Deck /" is muted. The popover opens under it. */
+.hdr-tabs { align-items: center; gap: 8px; }
+.hdr-switch { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; margin: 0 -6px; border: 0; border-radius: 6px; background: none; font: inherit; font-size: var(--fs-l); font-weight: 600; color: var(--text); cursor: pointer; white-space: nowrap; }
+.hdr-switch:hover, .hdr-switch[aria-expanded="true"] { background: var(--track); }
+.hdr-switch:focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
+.hdr-muted { color: var(--muted); font-weight: 500; }
+.hdr-switch .ui-icon { color: var(--muted); }
+.hdr-badge { cursor: default; }
 .hdr-age { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-s); color: var(--muted); white-space: nowrap; }
 .hdr-age.warn { color: var(--warn-ink); }
 .hdr-age.bad { color: var(--bad-ink); }
@@ -30,6 +38,17 @@ body { background: var(--page); color: var(--text); font: var(--fs-m)/1.35 var(-
 .hdr-range { width: 236px; height: 28px; flex: none; }
 .hdr-range:empty { display: none; }
 .hdr-range .mdk.rng { justify-content: flex-start; padding: 0; }
+
+/* The Edit tabs panel (board/tabs-panel.js): a row for each tab, with the question to delete under it */
+.tp-list { display: flex; flex-direction: column; gap: 10px; }
+.tp-row { display: flex; flex-direction: column; gap: 4px; }
+.tp-line { display: flex; align-items: center; gap: 4px; }
+.tp-line .ui-input { flex: 1; min-width: 0; }
+.tp-line .ui-input.invalid { border-color: var(--bad); }
+.tp-line .ui-icon-btn:disabled { opacity: .35; cursor: default; }
+.tp-ask { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 10px; border-radius: 6px; background: var(--bad-bg); color: var(--bad-ink); }
+.tp-ask b { flex: 1; min-width: 0; }
+.tp-add { align-self: flex-start; }
 
 /* Edit board: the bar under the header. The corner toolbars and the Add widget tile show only in this mode (ui.css). */
 .editbar { display: flex; align-items: center; min-height: 40px; padding: 0 12px; background: var(--info-bg); border-bottom: 1px solid var(--line); }
@@ -89,6 +108,8 @@ body.sheet-open .page { padding-right: 464px; }
   .hdr { height: auto; flex-wrap: wrap; padding: 6px 8px; row-gap: 4px; }
   .hdr-sp { display: none; }
   .hdr-title { flex: 1; }
+  .hdr-tabs { flex: 1; }
+  .hdr-switch.hdr-title { flex: none; }
   .hdr-age { flex: 1 1 100%; order: 3; white-space: normal; }
   .hdr-range { margin-left: 0 !important; }
   #grid.grid-stack { display: grid !important; gap: 8px; height: auto !important; min-height: 0 !important; padding-bottom: 8px; align-items: stretch; }

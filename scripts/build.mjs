@@ -85,10 +85,10 @@ export function buildWorkflow(raw) {
   const minutes = Number(input.message?.skipSyncMinutes ?? 0);
   if (!Number.isInteger(minutes) || minutes < 0) throw new Error(`message.skipSyncMinutes must be a number of minutes, not "${input.message?.skipSyncMinutes}"`);
   const config = input.message?.enabled ? { ...input, message: { ...input.message, cron: messageCron(input.message.time), skipSyncMinutes: minutes } } : input;
-  // The widgets stay out of the Code nodes: their limits and titles are only in the board, so changing them needs no new deploy.
+  // The widgets and the tabs stay out of the Code nodes: their limits, titles and names are only in the board, so changing them needs no new deploy.
   // The message query gets the widgets as its own parameter (@param:widgets).
   const { credentials, ...withPage } = config;
-  const { widgets: _widgets, ...page } = withPage.page ?? {};
+  const { widgets: _widgets, tabs: _tabs, ...page } = withPage.page ?? {};
   const publicConfig = { ...withPage, page };
   const configJson = JSON.stringify(publicConfig, null, 2);
   const lookup = (path) => {
