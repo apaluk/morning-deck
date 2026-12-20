@@ -5,3 +5,7 @@ config.json
 config.json.bak
 dist
 node_modules
+CLAUDE.local.md
+crashlytics.json
+.claude
+plans
