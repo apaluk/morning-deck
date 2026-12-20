@@ -13,6 +13,8 @@
     "build": "node scripts/build.mjs",
     "test": "node --test test/*.test.mjs",
     "deploy": "node scripts/deploy.mjs",
+    "redeploy": "node scripts/redeploy.mjs",
+    "check": "node scripts/check-staged.mjs",
     "board": "node scripts/board-server.mjs"
   },
   "dependencies": {

@@ -14,3 +14,6 @@ CLAUDE.local.md
 .idea/
 .vscode/
 crashlytics.json
+# Claude Code: the worktrees and the personal settings
+.claude/worktrees/
+.claude/settings.local.json
