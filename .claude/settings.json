@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "deny": [
+      "Read(**/.env)",
+      "Read(**/config.json)",
+      "Read(**/config.json.bak)",
+      "Bash(cat .env*)",
+      "Bash(cat config.json*)"
+    ],
+    "allow": [
+      "Bash(npm test)",
+      "Bash(npm run build)",
+      "Bash(npm run deploy -- --dry)",
+      "Bash(npm run redeploy*)",
+      "Bash(npm run check)",
+      "Bash(git status*)",
+      "Bash(git diff*)",
+      "Bash(git log*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/check-staged.mjs\" --hook",
+            "timeout": 180
+          }
+        ]
+      }
+    ]
+  }
+}

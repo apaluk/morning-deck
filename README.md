@@ -84,6 +84,8 @@ npm run deploy
 npm test          # all tests, with fixture data
 npm run build     # dist/morning-deck.workflow.json
 npm run deploy    # build, write into your n8n workflow and publish (-- --dry for a summary)
+npm run redeploy  # only the parts of the live stack that the changed files need (-- --dry for the plan)
+npm run check     # check the staged changes before a commit: private files, keys, personal values, tests
 npm run board     # the board server on this computer (needs PGHOST, PGUSER, PGPASSWORD and PGDATABASE; in Docker: the service `board`)
 ```
 

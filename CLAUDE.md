@@ -16,6 +16,8 @@ that each integration uses only its own snapshot and views. The shared parts are
 - `npm test`: run all tests. Run them after each change.
 - `npm run build`: build the workflow JSON into `dist/`.
 - `npm run deploy`: build and publish the workflow to the n8n in `.env`. Use `-- --dry` for a summary only.
+- `npm run redeploy`: bring the changes of this checkout to the live stack. Use `-- --dry` for the plan only.
+- `npm run check`: the commit check of the staged changes (the same as the hook).
 - `npm run setup`: the first steps in the terminal when they are necessary (n8n, API key, database), then it starts the board
   and opens it. The widgets, their connections and the board settings are set on the board itself (edit mode, the Setup panel,
   Board settings). The setup service (`scripts/setup-ui.mjs`, an API with no page) is the Docker service `setup`, with no published
@@ -36,21 +38,16 @@ that each integration uses only its own snapshot and views. The shared parts are
 - Each detail view (`viewPanel`) has the "← Back to the board" link at the top left, before the content.
   A test in `test/board.test.mjs` checks this.
 - Deploy each finished change to the live stack when `npm test` passes. Do not wait for the user to ask.
-  For a change to the widgets, the views or the brief (`integrations/*/card.mjs`, `integrations/*/*.hbs`, the widget scripts in
-  `integrations/*/`, `integrations/*/brief.mjs`, `integrations/*/view.sql`, `scripts/board*.mjs`, `scripts/cards.mjs`, `scripts/card-kit.mjs`,
-  `board/`, `db/board.sql` or `db/board-end.sql`), run `docker compose up -d --build db-init board` from the worktree that
-  has the change. For a change to the setup service (`scripts/setup-ui.mjs`, `scripts/widgets.mjs`, `scripts/build.mjs`,
-  `integrations/*/setup.mjs`), also run `docker compose up -d --force-recreate setup`.
-  For a change to the n8n workflow (`workflow/`, `integrations/*/workflow.json`, `integrations/*/panel.json`, the Code node files or
-  `integrations/*/store.sql`), also run `npm run deploy`.
-  Then check the live result in the browser pane: open http://localhost:3000 and read the DOM of the changed widget
-  (`javascript_tool`), for example that the new elements are there and visible.
-  A passing test is not a live check.
+  Run `npm run redeploy` from the worktree that has the change. It finds the changed files and runs only the
+  necessary steps (board, setup service, n8n workflow). When you add a new kind of file, add it to `scripts/redeploy.mjs`.
+  Then check the live result with the `live-check` skill. A passing test is not a live check.
 - Use the names of `docs/glossary.md` in docs and UI text.
 - Keep the docs small. Write why, not how: the code shows how. For a change, add 1 or 2 sentences at most, or nothing
   when the reason is clear from the code. Endpoints, function names and step-by-step flows stay in the code.
   Do not put measurements (times, sizes) in the docs: they depend on the data and the machine, and they get old.
 - Commit and push only when the user asks.
-- Never commit sensitive data. Before each commit, run `npm test` and read the staged diff (`git diff --cached`).
-  Look for tokens, keys, passwords, emails, real names, org or project names and real IDs. Only placeholders and
-  made-up demo data are allowed. `.env`, `config.json`, `config.json.bak` and `dist/` must never be staged.
+- Never commit sensitive data. Before each commit, read the staged diff (`git diff --cached`).
+  Look for real names, org or project names and real IDs. Only placeholders and made-up demo data are allowed.
+  A hook in `.claude/settings.json` runs `scripts/check-staged.mjs` before each `git commit`: it blocks private files,
+  keys, real emails, the personal values of `config.json` and a failing `npm test`. It cannot find all personal data,
+  so the read of the diff is still necessary. Do not work around a block: tell the user.
