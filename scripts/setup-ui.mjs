@@ -4,7 +4,7 @@
 //   port. Only the board server reaches it (SETUP_INTERNAL_URL) and sends the token SETUP_TOKEN.
 // - Without Docker: `npm run board` starts it in this process (startSetupApi) on a free port of this computer.
 //
-// What it does: it saves the widgets and the tabs of config.json (page.widgets, page.tabs), the connection of an integration (an n8n
+// What it does: it saves the widgets and the tabs of the config (page.widgets, page.tabs; in Postgres, scripts/store.mjs), the connection of an integration (an n8n
 // credential), the board settings (the morning message and the schedule), and it deploys the workflow when the saved
 // change needs it. The fields of an integration are in integrations/<name>/panel.json -> setup, optional functions in
 // integrations/<name>/setup.mjs: credentialData(input, values), lookup({ values, input, http, saved }), fromLink(link) and
@@ -14,21 +14,26 @@
 // - Every request needs the header X-Setup-Token (the token of SETUP_TOKEN), and the Host must be this server. A
 //   request with an Origin header must come from this server too.
 import http from 'node:http';
-import { readFileSync, writeFileSync, existsSync, copyFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { buildWorkflow, messageCron, connectionsOf, MANUAL, PANELS } from './build.mjs';
 import { ROOT, ENV_FILE, n8nApi, readDotEnv, writeDotEnv, listCredentials, createCredential, deployWorkflow, callWithCredential } from './n8n.mjs';
 import { basicGet } from './http.mjs';
+import { connectStore } from './store.mjs';
 import { boardUrl } from './board.mjs';
 import { fieldProblems, getPath, setPath, isEmpty } from './fields.mjs';
 import { KINDS, catalog, defaultSettings, limitsOf, migrate, newTabId, newWidgetId, prepare, tabNameProblem, widgetProblems, widgetsOf, withDefaults } from './widgets.mjs';
 
 export { fieldProblems };
 
+/**
+ * store: the settings of the user (scripts/store.mjs; test/fake-store.mjs in the tests). The setup service of Docker
+ * and `npm run board` give it the one with the database.
+ */
 export function createSetupApp({
-  configFile = join(ROOT, 'config.json'),
+  store,
   envFile = ENV_FILE,
   exampleFile = join(ROOT, 'config.example.json'),
   env = process.env,
@@ -40,9 +45,9 @@ export function createSetupApp({
   loadHooks = (name) => import(pathToFileURL(join(ROOT, 'integrations', name, 'setup.mjs')).href),
 } = {}) {
   // An empty SETUP_TOKEN gives a random token that nobody knows: the service refuses every request (fail closed).
+  if (!store) throw new Error('createSetupApp needs a store.');
   const token = env.SETUP_TOKEN || randomBytes(24).toString('hex');
   const example = JSON.parse(readFileSync(exampleFile, 'utf8'));
-  let backedUp = false;
 
   const settings = () => {
     const e = { ...readDotEnv(envFile), ...env };
@@ -52,19 +57,15 @@ export function createSetupApp({
     return { url, inner: ((local && e.N8N_INTERNAL_URL) || url).replace(/\/$/, ''), apiKey: e.N8N_API_KEY || '', workflowId: e.N8N_WORKFLOW_ID || '', dashboard: boardUrl(e) };
   };
   const api = () => { const s = settings(); return makeApi({ ...s, url: s.inner }); };
-  const readConfig = () => (existsSync(configFile) ? JSON.parse(readFileSync(configFile, 'utf8')) : null);
-  const startConfig = () => migrate(readConfig() ?? { n8n: example.n8n, credentials: {}, page: { ...example.page, widgets: [] } });
-  function writeConfig(config) {
-    // The config from before this run stays as config.json.bak
-    if (!backedUp && existsSync(configFile)) copyFileSync(configFile, configFile + '.bak');
-    backedUp = true;
-    writeFileSync(configFile, JSON.stringify(config, null, 2) + '\n');
-  }
+  const readConfig = () => store.getConfig();
+  const startConfig = async () => migrate((await readConfig()) ?? { n8n: example.n8n, credentials: {}, page: { ...example.page, widgets: [] } });
+  // Each save is a new version in the history of the store: the config from before stays there
+  const writeConfig = (config) => store.saveConfig(config);
   const fail = (status, message) => Object.assign(new Error(message), { status });
   const panelOf = (name) => panels[name]?.setup ? panels[name] : (() => { throw fail(404, `Unknown integration "${name}".`); })();
   const kindOf = (kind) => KINDS[kind] ?? (() => { throw fail(404, `Unknown widget kind "${kind}".`); })();
 
-  /** The credential of an integration: its config key and n8n type, the one in config.json and the ones that exist in n8n. */
+  /** The credential of an integration: its config key and n8n type, the one in the config and the ones that exist in n8n. */
   function credentialState(panel, config, all) {
     const key = panel.setup.credential.key;
     const type = panel.credentials[key];
@@ -108,11 +109,11 @@ export function createSetupApp({
   const widgetOut = ({ id, kind, tab, title, settings: s }) => ({ id, kind, tab: tab ?? null, title: title ?? null, settings: s ?? {} });
 
   /** GET /api/widgets: the widgets of the board. */
-  const listWidgets = () => ({ widgets: widgetsOf(readConfig()).map(widgetOut) });
+  const listWidgets = async () => ({ widgets: widgetsOf(await readConfig()).map(widgetOut) });
 
   /** GET /api/kinds: the picker. Each kind with the number of widgets on the board and whether its connection is saved. */
   async function listKinds() {
-    const config = readConfig();
+    const config = await readConfig();
     const all = await credentialsOrNull();
     return {
       kinds: catalog(widgetsOf(config)).map((k) => ({ ...k, connected: !!panels[k.integration]?.setup && credentialState(panels[k.integration], config, all).set })),
@@ -123,7 +124,8 @@ export function createSetupApp({
   async function kindDetail(kind) {
     const def = kindOf(kind);
     const panel = panelOf(def.integration);
-    const config = readConfig() && prepare(readConfig());
+    const saved = await readConfig();
+    const config = saved && prepare(saved);
     const all = await credentialsOrNull();
     const cred = credentialState(panel, config, all);
     const field = (key) => panel.setup.fields.find((f) => f.key === key);
@@ -181,8 +183,8 @@ export function createSetupApp({
    * or { mode: 'new', name, input }: `input` holds the token fields and goes only to n8n.
    */
   async function saveWidget(body = {}, id = null) {
-    const before = readConfig();
-    const config = startConfig();
+    const before = await readConfig();
+    const config = await startConfig();
     const old = id ? config.page.widgets.find((w) => w.id === id) : null;
     if (id && !old) throw fail(404, 'This widget does not exist any more.');
     const def = kindOf(old?.kind ?? body.kind);
@@ -234,32 +236,32 @@ export function createSetupApp({
     else config.page.widgets.push(widget);
     const next = prepare(config);
     if (hooks.normalize) next[def.integration] = hooks.normalize(next[def.integration]);
-    writeConfig(next);
+    await writeConfig(next);
     return { ok: true, widget: widgetOut(widget), deploy: await deployIfChanged(before, next) };
   }
 
   /** Removes a widget. The data stays in the database: another widget can show it again. */
   async function deleteWidget(id) {
-    const before = readConfig();
-    const config = startConfig();
+    const before = await readConfig();
+    const config = await startConfig();
     if (!config.page.widgets.some((w) => w.id === id)) throw fail(404, 'This widget does not exist any more.');
     config.page.widgets = config.page.widgets.filter((w) => w.id !== id);
     const next = prepare(config);
-    writeConfig(next);
+    await writeConfig(next);
     return { ok: true, deploy: await deployIfChanged(before, next) };
   }
 
   // ---- The tabs: one tab is one project. They save at once, like the widgets. -----------------------------------------
   /** GET /api/tabs: the tabs in their order, with the number of their widgets. */
   async function listTabs() {
-    const config = startConfig();
+    const config = await startConfig();
     return { tabs: config.page.tabs.map((t) => ({ ...t, widgets: config.page.widgets.filter((w) => w.tab === t.id).length })) };
   }
   /** Saves a change of the tabs. `change` edits config.page; the config is checked and written like a widget save. */
-  function saveTabs(change) {
-    const config = startConfig();
+  async function saveTabs(change) {
+    const config = await startConfig();
     const out = change(config.page);
-    writeConfig(prepare(config));
+    await writeConfig(prepare(config));
     return out;
   }
   const tabById = (page, id) => page.tabs.find((t) => t.id === id) ?? (() => { throw fail(404, 'This tab does not exist any more.'); })();
@@ -270,19 +272,19 @@ export function createSetupApp({
   };
 
   /** POST /api/tabs: { name } adds a tab at the end. */
-  const addTab = async (body = {}) => ({ ok: true, tab: saveTabs((page) => {
+  const addTab = async (body = {}) => ({ ok: true, tab: await saveTabs((page) => {
     const tab = { id: newTabId(), name: checkName(body.name, page) };
     page.tabs.push(tab);
     return tab;
   }) });
   /** PUT /api/tabs/<id>: { name } renames a tab. */
-  const renameTab = async (id, body = {}) => ({ ok: true, tab: saveTabs((page) => {
+  const renameTab = async (id, body = {}) => ({ ok: true, tab: await saveTabs((page) => {
     const tab = tabById(page, id);
     tab.name = checkName(body.name, page, id);
     return { ...tab };
   }) });
   /** PUT /api/tabs/order: { ids } sets the order. The ids must be all the tabs, each one time. */
-  const orderTabs = async (body = {}) => ({ ok: true, tabs: saveTabs((page) => {
+  const orderTabs = async (body = {}) => ({ ok: true, tabs: await saveTabs((page) => {
     const ids = body.ids;
     if (!Array.isArray(ids) || ids.length !== page.tabs.length || new Set(ids).size !== ids.length || !ids.every((x) => page.tabs.some((t) => t.id === x))) {
       throw fail(400, 'The order must have each tab one time.');
@@ -292,14 +294,14 @@ export function createSetupApp({
   }) });
   /** DELETE /api/tabs/<id>: removes the tab and its widgets (the data stays in the database). The last tab stays. */
   async function deleteTab(id) {
-    const before = readConfig();
-    const config = startConfig();
+    const before = await readConfig();
+    const config = await startConfig();
     tabById(config.page, id);
     if (config.page.tabs.length === 1) throw fail(400, 'The last tab cannot be deleted. Rename it, or add another tab first.');
     config.page.tabs = config.page.tabs.filter((t) => t.id !== id);
     config.page.widgets = config.page.widgets.filter((w) => w.tab !== id);
     const next = prepare(config);
-    writeConfig(next);
+    await writeConfig(next);
     return { ok: true, deploy: await deployIfChanged(before, next) };
   }
 
@@ -336,7 +338,7 @@ export function createSetupApp({
     try {
       if (saved && panel.setup.credential.multiple) {
         // One lookup for each connection (or the one of `owner`): the lists are put together
-        const cred = credentialState(panel, readConfig(), await credentialsOrNull());
+        const cred = credentialState(panel, await readConfig(), await credentialsOrNull());
         const mine = cred.connections.filter((c) => c.inN8n && (!owner || c.owner === owner));
         if (!mine.length) throw fail(400, `The connection is not saved yet. Add one in the Connection section.`);
         const out = { message: [], options: {}, items: [], values: {} };
@@ -351,7 +353,7 @@ export function createSetupApp({
       }
       let call = httpGet;
       if (saved) {
-        const cred = credentialState(panel, readConfig(), await credentialsOrNull());
+        const cred = credentialState(panel, await readConfig(), await credentialsOrNull());
         if (!cred.current) throw fail(400, 'The connection is not saved yet. Type the token.');
         call = viaN8n(cred, cred.current);
       }
@@ -362,11 +364,11 @@ export function createSetupApp({
     }
   }
 
-  /** Builds the workflow from config.json, writes it into n8n, publishes it and fetches the data once. */
+  /** Builds the workflow from the config, writes it into n8n, publishes it and fetches the data once. */
   async function deploy() {
     const s = settings();
-    const config = readConfig();
-    if (!config) throw fail(400, 'There is no config.json yet. Add a widget first.');
+    const config = await readConfig();
+    if (!config) throw fail(400, 'There is no config yet. Add a widget first.');
     if (!config.credentials?.postgres) throw fail(400, 'The database is not set up. Run `npm run setup:cli` in the terminal.');
     const all = await listCredentials(api()).catch((e) => { throw fail(502, `n8n does not answer: ${e.message}`); });
     const prepared = prepare(config);
@@ -385,7 +387,7 @@ export function createSetupApp({
     if (open.length) throw fail(400, open.join('\n'));
     let wf;
     try { wf = buildWorkflow(config); } catch (e) { throw fail(400, e.message); }
-    let id = s.workflowId;
+    let id = (await store.getWorkflowId()) || s.workflowId;
     if (id && !(await api()('GET', `/workflows/${id}`).catch((e) => (e.status === 404 ? null : Promise.reject(e))))) id = '';
     // Do not create a second workflow for the same address: n8n would refuse to publish it.
     const path = config.n8n.webhookPath;
@@ -402,6 +404,8 @@ export function createSetupApp({
       throw fail(409, `n8n did not publish the workflow: another published workflow uses the address /webhook/${path}/refresh or /webhook/${path}/action. `
         + 'Open n8n → Overview, find the other workflow with the same webhooks, unpublish or delete it, and deploy again.');
     }
+    // The database is the truth. .env keeps the id too, for `npm run deploy` on this computer.
+    await store.saveWorkflowId(id);
     writeDotEnv({ N8N_WORKFLOW_ID: id }, envFile);
 
     const refresh = `${s.inner}/webhook/${path}/refresh`;
@@ -433,7 +437,7 @@ export function createSetupApp({
   };
   /** GET /api/connections/<integration>: the connections (owner and n8n credential name, never a token). */
   async function listConnections(name) {
-    return connectionsOut(multiplePanel(name), readConfig(), await credentialsOrNull());
+    return connectionsOut(multiplePanel(name), await readConfig(), await credentialsOrNull());
   }
   /**
    * POST /api/connections/<integration>: adds a connection { owner, name?, mode: 'new' | 'existing', id?, input }. A new one
@@ -444,8 +448,8 @@ export function createSetupApp({
     const { setup } = panel;
     const owner = String(body.owner ?? '').trim();
     if (!/^[\w.-]+$/.test(owner)) throw fail(400, `${setup.credential.by === 'owner' ? 'Owner' : 'Name'}: type the user or organization name, for example octo-org.`);
-    const before = readConfig();
-    const config = startConfig();
+    const before = await readConfig();
+    const config = await startConfig();
     config.credentials ??= {};
     const key = setup.credential.key;
     const type = panel.credentials[key];
@@ -466,21 +470,21 @@ export function createSetupApp({
     }
     config.credentials[key] = [...connectionsOf(config.credentials, key).filter((c) => c.owner?.toLowerCase() !== owner.toLowerCase()), { owner, ...ref }];
     const next = prepare(config);
-    writeConfig(next);
+    await writeConfig(next);
     return { ok: true, ...connectionsOut(panel, next, await credentialsOrNull()), deploy: await deployIfChanged(before, next) };
   }
-  /** DELETE /api/connections/<integration>/<owner>: removes it from config.json. The n8n credential stays in n8n. */
+  /** DELETE /api/connections/<integration>/<owner>: removes it from the config. The n8n credential stays in n8n. */
   async function removeConnection(name, owner) {
     const panel = multiplePanel(name);
     const key = panel.setup.credential.key;
-    const before = readConfig();
-    const config = startConfig();
+    const before = await readConfig();
+    const config = await startConfig();
     const list = connectionsOf(config.credentials, key);
     const gone = list.find((c) => c.owner === owner);
     if (!gone) throw fail(404, 'This connection does not exist any more.');
     config.credentials[key] = list.filter((c) => c !== gone);
     const next = prepare(config);
-    writeConfig(next);
+    await writeConfig(next);
     return { ok: true, note: `The n8n credential "${gone.name}" stays in n8n. Delete it there if you do not need it.`, ...connectionsOut(panel, next, await credentialsOrNull()), deploy: await deployIfChanged(before, next) };
   }
 
@@ -496,10 +500,10 @@ export function createSetupApp({
   /**
    * Saves the message settings. `webhook` is the address that the Teams workflow shows, typed now or empty to keep the
    * saved one. Its signature (the query value `sig`) is the secret: it goes into an n8n credential. The rest of the
-   * address goes into config.json.
+   * address goes into the config.
    */
   async function saveMessage({ enabled, time, skipDates, webhook, syncFirst, skipSyncMinutes }) {
-    const config = startConfig();
+    const config = await startConfig();
     config.credentials ??= {};
     const dates = [...new Set((Array.isArray(skipDates) ? skipDates : []).map((d) => String(d).trim()).filter(Boolean))].sort();
     const wrong = dates.find((d) => !DATE.test(d) || Number.isNaN(Date.parse(d)));
@@ -522,7 +526,7 @@ export function createSetupApp({
     }
     if (next.enabled && !(next.webhookUrl && config.credentials.teams)) throw fail(400, 'Webhook address: paste the address of your Teams workflow first.');
     config.message = next;
-    writeConfig(config);
+    await writeConfig(config);
     return { ok: true, message: messageState(config, null) };
   }
   /**
@@ -535,15 +539,15 @@ export function createSetupApp({
     if (value !== MANUAL && !(parts.length === 5 && parts.every((x) => /^[\d*/,\-]+$/.test(x)))) {
       throw fail(400, 'Custom: type a cron expression of 5 parts (minute, hour, day, month, day of the week), for example "*/20 7-18 * * 1-5".');
     }
-    const config = startConfig();
+    const config = await startConfig();
     config.n8n = { ...config.n8n, schedule: value };
-    writeConfig(config);
+    await writeConfig(config);
     return { ok: true, schedule: value };
   }
   /** "Send a test message": runs the message part of the deployed workflow one time (the webhook <path>/message). */
   async function sendMessage() {
     const s = settings();
-    const config = readConfig();
+    const config = await readConfig();
     if (!config?.message?.enabled) throw fail(400, 'Turn the morning message on and save it first.');
     let res;
     try {
@@ -561,17 +565,17 @@ export function createSetupApp({
 
   // ---- The board settings: the morning message and the schedule ---------------------------------------------------
   async function boardSettings() {
-    const config = readConfig();
+    const config = await readConfig();
     const all = await credentialsOrNull();
     return { message: messageState(config, all), schedule: (config ?? example).n8n.schedule, dashboard: settings().dashboard, database: !!config?.credentials?.postgres };
   }
   /** POST /api/settings: { message?, schedule? }. Saves and deploys when the workflow changes. */
   async function saveBoardSettings({ message, schedule } = {}) {
-    const before = readConfig();
+    const before = await readConfig();
     let out = {};
     if (message !== undefined) out = await saveMessage(message);
     if (schedule !== undefined) out = { ...out, ...(await saveSchedule({ schedule })) };
-    const after = readConfig();
+    const after = await readConfig();
     return { ...out, ok: true, message: messageState(after, null), schedule: (after ?? example).n8n.schedule, deploy: after ? await deployIfChanged(before, prepare(after)) : null };
   }
 
@@ -659,8 +663,12 @@ export function startSetupApi({ env = process.env, port = 0, host = '127.0.0.1',
  * The always-on service: `node scripts/setup-ui.mjs --serve` (the service `setup` of docker-compose.yml).
  * It listens on SETUP_PORT. In a container it must listen on all addresses. docker-compose.yml publishes no port.
  */
-export function serveSetupUi({ port = Number(process.env.SETUP_PORT || 5680), host = process.env.SETUP_HOST || '127.0.0.1', log = console.log } = {}) {
-  const app = createSetupApp();
+export async function serveSetupUi({ port = Number(process.env.SETUP_PORT || 5680), host = process.env.SETUP_HOST || '127.0.0.1', log = console.log } = {}) {
+  const configFile = join(ROOT, 'config.json');
+  const store = await connectStore(process.env, { mirrorFile: configFile });
+  // The one-time import of the config.json of before (only when the user has no config in the database yet)
+  await store.importLocal({ configFile }).then((done) => { if (done.config) log('config.json was imported into the database.'); }, (e) => log(`config.json was not imported: ${e.message}`));
+  const app = createSetupApp({ store });
   if (!process.env.SETUP_TOKEN) log('SETUP_TOKEN is not set in .env: the setup service refuses every request. Run `npm run setup`.');
   const server = http.createServer(app.handler());
   server.listen(port, host, () => log(`The setup service (an API for the board): port ${port}`));

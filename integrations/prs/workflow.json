@@ -321,7 +321,7 @@
         "operation": "executeQuery",
         "query": "@file:integrations/prs/store.sql",
         "options": {
-          "queryReplacement": "={{ [JSON.stringify($json)] }}"
+          "queryReplacement": "={{ [JSON.stringify($json), 'local'] }}"
         }
       },
       "id": "dcc26d9e-86df-4fe6-91dc-189a01574486",

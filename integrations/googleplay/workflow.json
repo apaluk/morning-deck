@@ -109,7 +109,7 @@
         "operation": "executeQuery",
         "query": "@file:integrations/googleplay/store.sql",
         "options": {
-          "queryReplacement": "={{ [JSON.stringify($json)] }}"
+          "queryReplacement": "={{ [JSON.stringify($json), 'local'] }}"
         }
       },
       "id": "cf266053-4cd4-41e5-9037-1b45744bdc41",

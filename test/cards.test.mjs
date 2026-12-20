@@ -11,6 +11,7 @@ import { buildWorkflow } from '../scripts/build.mjs';
 import { boardSql } from '../scripts/db-views.mjs';
 import { ACTION_URL, PARTS, briefIcons, briefSql, buildBoard, messageSql, widgetCard } from '../scripts/cards.mjs';
 import { ROOT, exampleConfig } from './harness.mjs';
+import { migrate } from './migrate.mjs';
 import { demoWidgets } from './board-db.mjs';
 
 const HOUR = 3600000;
@@ -584,7 +585,7 @@ after(() => {
   if (started) docker(['rm', '-f', '-v', name]);
 });
 
-const psql = (user, text, vars = []) => docker(['exec', '-i', '-e', 'PGPASSWORD=ro-test', name, 'psql', '-h', '127.0.0.1', '-U', user, '-d', 'morning_deck',
+const psql = (user, text, vars = []) => docker(['exec', '-i', '-e', 'PGPASSWORD=ro-test', '-e', 'PGOPTIONS=-c app.user_id=local', name, 'psql', '-h', '127.0.0.1', '-U', user, '-d', 'morning_deck',
   '-v', 'ON_ERROR_STOP=1', ...vars, '-q', '-t', '-A', '-F', '|'], text);
 const sql = (text, user = 'morning_deck', vars) => {
   const r = psql(user, text, vars);
@@ -604,10 +605,12 @@ test('every dashboard query runs as board_ro, and board_ro cannot write', { skip
   }
   assert.equal(ready, 2, 'postgres did not start');
 
-  // Like the db-init service: schema, then views and role. Twice, because it runs at each start.
-  const init = readFileSync(join(ROOT, 'db', 'schema.sql'), 'utf8') + '\n' + boardSql();
-  sql(init, 'morning_deck', ['-v', 'board_password=ro-test']);
-  sql(init, 'morning_deck', ['-v', 'board_password=ro-test']);
+  // Like the db-init service: migrations, then views and role. Twice, because it runs at each start.
+  migrate(name);
+  migrate(name);
+  const init = boardSql();
+  sql(init, 'morning_deck', ['-v', 'board_password=ro-test', '-v', 'board_rw_password=rw-test']);
+  sql(init, 'morning_deck', ['-v', 'board_password=ro-test', '-v', 'board_rw_password=rw-test']);
 
   const rawBrief = () => current().cards[0].sql;
   const brief = () => rawBrief().replaceAll('${range}', '7d'); // the default range
@@ -615,7 +618,7 @@ test('every dashboard query runs as board_ro, and board_ro cannot write', { skip
 
   const store = Object.fromEntries(buildWorkflow(exampleConfig).nodes
     .filter((n) => n.type === 'n8n-nodes-base.postgres').map((n) => [n.name, n.parameters.query]));
-  const withData = (query, data) => query.replaceAll('$1', `'${JSON.stringify(data).replaceAll("'", "''")}'`);
+  const withData = (query, data) => query.replaceAll('$2', "'local'").replaceAll('$1', `'${JSON.stringify(data).replaceAll("'", "''")}'`);
   const now = new Date().toISOString();
   const { crash, incidents, honeycomb, sprint, play, pipelines, github, ...prs } = demo;
   sql(withData(store['Store PRs'], { ...prs, generatedAt: now, repos: [...prs.repos, { label: 'Broken', error: 'HTTP 401', mine: [], review: [] }] }));
@@ -1015,9 +1018,8 @@ test('every dashboard query runs as board_ro, and board_ro cannot write', { skip
   }
   assert.equal(sql("select count(*) from pg_class where relname = 'crash_metrics'"), '0');
 
-  for (const write of ["insert into panel_state values ('x', '{}', now())", 'select * from panel_state']) {
-    assert.notEqual(psql('board_ro', write).status, 0, `board_ro must not run: ${write}`);
-  }
+  assert.notEqual(psql('board_ro', "insert into panel_state (user_id, panel, data, generated_at) values ('local', 'x', '{}', now())").status, 0, 'board_ro must not write');
+  assert.equal(sql("set app.user_id = ''; select count(*) from panel_state", 'board_ro').split('\n').pop(), '0', 'with no user id, board_ro reads no row of the table (row security)');
   useDb = false;
 });
 
@@ -1140,12 +1142,13 @@ test('db/board.sql removes the old Grafana names (the views grafana_*, the funct
   }
   assert.equal(ready, 2, 'postgres did not start');
   // a database as the Grafana version left it: the role, a function, two views and a grant
-  old(readFileSync(join(ROOT, 'db', 'schema.sql'), 'utf8')
+  old(readFileSync(join(ROOT, 'db', 'migrations', '001-baseline.sql'), 'utf8')
     + "CREATE ROLE grafana_ro LOGIN PASSWORD 'old'; CREATE FUNCTION grafana_array(j jsonb) RETURNS jsonb LANGUAGE sql AS 'SELECT j';"
     + 'CREATE VIEW grafana_prs AS SELECT 1 AS a; CREATE VIEW grafana_updates AS SELECT 1 AS a; GRANT SELECT ON grafana_prs TO grafana_ro; GRANT CONNECT ON DATABASE morning_deck TO grafana_ro;');
-  const init = readFileSync(join(ROOT, 'db', 'schema.sql'), 'utf8') + '\n' + boardSql();
-  old(init, 'morning_deck', ['-v', 'board_password=ro-test']);
-  old(init, 'morning_deck', ['-v', 'board_password=ro-test']);
+  migrate(`${name}-old`);
+  const init = boardSql();
+  old(init, 'morning_deck', ['-v', 'board_password=ro-test', '-v', 'board_rw_password=rw-test']);
+  old(init, 'morning_deck', ['-v', 'board_password=ro-test', '-v', 'board_rw_password=rw-test']);
   assert.equal(old("select count(*) from pg_roles where rolname = 'grafana_ro'"), '0', 'the old role is gone');
   assert.equal(old("select count(*) from pg_class where relname like 'grafana\\_%'"), '0', 'the old views are gone');
   assert.equal(old("select count(*) from pg_proc where proname like 'grafana\\_%'"), '0', 'the old function is gone');

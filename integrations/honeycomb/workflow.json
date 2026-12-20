@@ -112,7 +112,7 @@
         "operation": "executeQuery",
         "query": "@file:integrations/honeycomb/store.sql",
         "options": {
-          "queryReplacement": "={{ [JSON.stringify($json)] }}"
+          "queryReplacement": "={{ [JSON.stringify($json), 'local'] }}"
         }
       },
       "id": "f5e0d4a6-7b8b-4c2e-9a59-1d6c0b2e8f05",

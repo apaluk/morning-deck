@@ -6,22 +6,24 @@
 // - It runs the SQL of each card as the read-only database role board_ro (the board_* views of integrations/<name>/view.sql) and
 //   sends the rows to the page. The page renders the cards (board/board.js): the templates and scripts of the widgets
 //   (integrations/<name>/), and the helpers of board/cards.
-// - It builds one card for each widget of config.json (page.widgets), and one board for each tab (page.tabs): the requests take ?tab=, and
+// - It builds one card for each widget of the config (page.widgets; in Postgres, scripts/store.mjs), and one board for each tab (page.tabs): the requests take ?tab=, and
 //   the first tab is the default. A widget query gets the settings of the widget as $1.
-// - It keeps the layout that the user made (drag, resize) in a file (BOARD_DATA/layout.json, a Docker volume).
+// - It keeps the layout that the user made (drag, resize) in the store (scripts/store.mjs). The layout.json of before
+//   (BOARD_DATA, a Docker volume) is imported once.
 // - POST /api/preview runs the query of a widget with settings that are not saved yet (the live preview of the setup panel).
 // - /api/setup/* goes to the setup service (scripts/setup-ui.mjs, an API only) with the setup token. The browser never
 //   sees the token, and the setup service has no published port.
 // - Same style as scripts/setup-ui.mjs: node:http, only this computer (Host check), and a write needs a request from
 //   its own page (Origin check).
-// The environment: PGHOST, PGUSER, PGPASSWORD, PGDATABASE (the database); BOARD_HOST, BOARD_PORT, BOARD_DATA;
+// The environment: PGHOST, PGUSER, PGPASSWORD, PGDATABASE (the database); PGUSER_RW, PGPASSWORD_RW (the role board_rw of the store); BOARD_HOST, BOARD_PORT, BOARD_DATA;
 // ACTION_URL (the address of the n8n webhook for the browser); SETUP_INTERNAL_URL and SETUP_TOKEN (the setup service).
 import http from 'node:http';
-import { mkdirSync, readFileSync, renameSync, watchFile, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { ROOT } from './n8n.mjs';
+import { connectStore } from './store.mjs';
 import { ACTION_URL, BASE, PLATFORMS, RANGES, VARS, buildBoard, fillQuery, widgetCard } from './board.mjs';
 import { DEFAULT_TAB, KINDS, tabsOf, widgetsOf } from './widgets.mjs';
 import { checkPlaces, mergeLayout, tabLayout, withTabLayout } from '../board/layout-merge.js';
@@ -58,30 +60,29 @@ const plainRow = (row) => Object.fromEntries(Object.entries(row).map(([k, v]) =>
 
 /**
  * The app. All parts are arguments, so the tests can use a fake database.
- * - sql: a postgres.js client (only `unsafe(text)` is used).
+ * - sql: a postgres.js client (only `unsafe(text)` and `begin(fn)` are used).
  * - getBoard: (tabId) => { cards, widgets, vars }, the cards of one tab (buildBoard on the widgets of the tab).
  * - getTabs: () => [{ id, name }], the tabs in their order. The first one is the default of every request without ?tab=.
- * - dataDir: the folder of layout.json.
+ * - store: the settings of the user (the layout; scripts/store.mjs).
  * - root: the folder of the files that the server sends.
  */
-export function createBoardApp({ sql, getBoard = () => buildBoard(), getTabs = () => [{ ...DEFAULT_TAB }], dataDir, root = ROOT, env = process.env, setupRequest = proxySetup, onSetupWrite = () => {} } = {}) {
-  const layoutFile = join(dataDir, 'layout.json');
+export function createBoardApp({ sql, getBoard = () => buildBoard(), getTabs = () => [{ ...DEFAULT_TAB }], store, root = ROOT, env = process.env, setupRequest = proxySetup, onSetupWrite = () => {} } = {}) {
   // The tab of a request: ?tab=, or the first tab when it is missing or unknown
   const tabOf = (query) => {
     const tabs = getTabs();
     return (tabs.find((t) => t.id === query.get('tab')) ?? tabs[0]).id;
   };
+  // Every query for the data runs in a transaction that sets the user: the row security of the database (db/board-end.sql)
+  // shows only the rows of that user. The user is always `local` until the sign-in (plan step 2.3).
+  const userId = 'local';
+  const asUser = (fn) => sql.begin(async (tx) => {
+    await tx.unsafe("SELECT set_config('app.user_id', $1, true)", [userId]);
+    return fn(tx);
+  });
   const gridCards = (tab) => getBoard(tab).cards.filter((c) => !c.header);
 
-  const readLayout = () => {
-    try { return JSON.parse(readFileSync(layoutFile, 'utf8')); } catch { return null; }
-  };
-  const writeLayout = (layout) => {
-    mkdirSync(dataDir, { recursive: true });
-    const tmp = layoutFile + '.tmp';
-    writeFileSync(tmp, JSON.stringify(layout, null, 2) + '\n');
-    renameSync(tmp, layoutFile);
-  };
+  const readLayout = () => store.getLayout();
+  const writeLayout = (layout) => store.saveLayout(layout);
 
   // ---- The cards ------------------------------------------------------------------------------------------------
   // The parameter $1 of a query: the list of the widgets (the brief), or the settings of the widget (a widget card). It
@@ -97,7 +98,7 @@ export function createBoardApp({ sql, getBoard = () => buildBoard(), getTabs = (
     fillQuery('', vars);
     const out = await Promise.all(cards.filter((c) => only.includes(c.key)).map(async (c) => {
       try {
-        const rows = await sql.unsafe(fillQuery(c.sql, vars), paramsOf(c, widgets));
+        const rows = await asUser((tx) => tx.unsafe(fillQuery(c.sql, vars), paramsOf(c, widgets)));
         return { key: c.key, id: c.id, rows: [...rows].map(plainRow) };
       } catch (e) {
         return { key: c.key, id: c.id, error: e.message };
@@ -133,22 +134,22 @@ export function createBoardApp({ sql, getBoard = () => buildBoard(), getTabs = (
     fillQuery('', vars);
     const { sql: text, ...card } = widgetCard({ id: 'preview', kind, title, settings }, { x: 0, y: 0, w: 9, h: 6 });
     try {
-      const rows = await sql.unsafe(fillQuery(text, vars), [settings]);
+      const rows = await asUser((tx) => tx.unsafe(fillQuery(text, vars), [settings]));
       return { card, rows: [...rows].map(plainRow) };
     } catch (e) {
       return { card, error: e.message };
     }
   }
 
-  const layout = (query) => {
+  const layout = async (query) => {
     const tab = tabOf(query);
-    return mergeLayout(gridCards(tab), tabLayout(readLayout(), tab, getTabs()[0].id));
+    return mergeLayout(gridCards(tab), tabLayout(await readLayout(), tab, getTabs()[0].id));
   };
-  function saveLayout(query, body) {
+  async function saveLayout(query, body) {
     const tab = tabOf(query);
     const cards = gridCards(tab);
     const places = checkPlaces(body?.places, cards.map((c) => c.key));
-    writeLayout(withTabLayout(readLayout(), tab, { places, defaults: mergeLayout(cards, null).defaults }, getTabs()[0].id));
+    await writeLayout(withTabLayout(await readLayout(), tab, { places, defaults: mergeLayout(cards, null).defaults }, getTabs()[0].id));
     return { ok: true };
   }
 
@@ -163,7 +164,7 @@ export function createBoardApp({ sql, getBoard = () => buildBoard(), getTabs = (
       const brief = cards.find((c) => c.key === 'brief');
       if (!widgets.length || !brief) return { id, name, counts };
       try {
-        const [row] = await sql.unsafe(fillQuery(brief.sql, vars), [widgets]);
+        const [row] = await asUser((tx) => tx.unsafe(fillQuery(brief.sql, vars), [widgets]));
         if (row) for (const [key, col] of [['bad', 'n_bad'], ['warn', 'n_warn'], ['info', 'n_info']]) counts[key] = Number(row[col]) || 0;
         return { id, name, counts };
       } catch (e) {
@@ -222,8 +223,8 @@ export function createBoardApp({ sql, getBoard = () => buildBoard(), getTabs = (
         }
         if (setupPath) {
           const answer = await setupRequest({ method: req.method, path: setupPath[1], search: url.search, body, env });
-          // A saved widget changes the cards: the board server reads config.json again before the page asks for the cards
-          if (req.method !== 'GET' && answer.status < 300) onSetupWrite();
+          // A saved widget changes the cards: the board server reads the config again before the page asks for the cards
+          if (req.method !== 'GET' && answer.status < 300) await onSetupWrite();
           return send(answer.status, answer.body);
         }
         send(200, await route(url.searchParams, body));
@@ -233,34 +234,19 @@ export function createBoardApp({ sql, getBoard = () => buildBoard(), getTabs = (
     };
   }
 
-  return { handler, layoutFile };
+  return { handler };
 }
 
-/**
- * The widgets of the board, from config.json: page.widgets, or the widgets that follow from page.panels of a config from
- * before the widgets (scripts/widgets.mjs, migrate). A missing or broken file: no widgets (an empty board).
- */
-export function readWidgets(file = join(ROOT, 'config.json')) {
-  try {
-    return widgetsOf(JSON.parse(readFileSync(file, 'utf8')));
-  } catch {
-    return [];
-  }
-}
+/** The widgets of a config object: page.widgets, or the widgets that follow from page.panels of a config from before the widgets (scripts/widgets.mjs, migrate). No config: no widgets (an empty board). */
+export const readWidgets = (config) => { try { return widgetsOf(config); } catch { return []; } };
 
-/** The tabs of config.json (scripts/widgets.mjs, tabsOf). A missing or broken file: the one default tab. */
-export function readTabs(file = join(ROOT, 'config.json')) {
-  try {
-    return tabsOf(JSON.parse(readFileSync(file, 'utf8')));
-  } catch {
-    return [{ ...DEFAULT_TAB }];
-  }
-}
+/** The tabs of a config object (scripts/widgets.mjs, tabsOf). No config: the one default tab. */
+export const readTabs = (config) => { try { return tabsOf(config); } catch { return [{ ...DEFAULT_TAB }]; } };
 
-/** The boards of all tabs: tab id → buildBoard of the widgets of that tab. */
-export function readBoards(file = join(ROOT, 'config.json')) {
-  const tabs = readTabs(file);
-  const widgets = readWidgets(file);
+/** The boards of all tabs of a config object: tab id → buildBoard of the widgets of that tab. */
+export function readBoards(config) {
+  const tabs = readTabs(config);
+  const widgets = readWidgets(config);
   return { tabs, boards: new Map(tabs.map((t) => [t.id, buildBoard({ widgets: widgets.filter((w) => w.tab === t.id) })])) };
 }
 
@@ -307,21 +293,33 @@ export async function connect(env = process.env) {
   });
 }
 
-/** Starts the board: the server on BOARD_HOST:BOARD_PORT. config.json is read again when it changes. */
+/** Starts the board: the server on BOARD_HOST:BOARD_PORT. The config is read again when its version in the store changes. */
 export async function startBoard({ env = process.env, log = console.log } = {}) {
-  const configFile = join(ROOT, 'config.json');
-  let state = readBoards(configFile);
-  const reload = () => { try { state = readBoards(configFile); log('config.json changed: the widgets are updated.'); } catch (e) { log(`The widgets are not updated: ${e.message}`); } };
-  watchFile(configFile, { interval: 3000 }, (cur, prev) => { if (cur.mtimeMs !== prev.mtimeMs) reload(); });
   const dataDir = env.BOARD_DATA || '/data';
+  const store = await connectStore(env, { mirrorFile: join(ROOT, 'config.json') });
+  // The one-time import of the layout.json of before (the volume of the board). Without Docker the setup API of this process imports config.json.
+  await store.importLocal({ layoutFile: join(dataDir, 'layout.json'), ...(env.SETUP_INTERNAL_URL ? {} : { configFile: join(ROOT, 'config.json') }) })
+    .then((done) => { if (done.layout) log('layout.json was imported into the database.'); if (done.config) log('config.json was imported into the database.'); },
+      (e) => log(`The files of before were not imported: ${e.message}`));
+  let state = readBoards(await store.getConfig());
+  let version = await store.getConfigVersion();
+  const reload = async () => {
+    try {
+      state = readBoards(await store.getConfig());
+      version = await store.getConfigVersion();
+      log('The config changed: the widgets are updated.');
+    } catch (e) { log(`The widgets are not updated: ${e.message}`); }
+  };
+  // Another process (the setup service) saves the config: the version tells when to read it again
+  setInterval(() => { store.getConfigVersion().then((v) => { if (v !== version) return reload(); }).catch(() => {}); }, 3000).unref();
   // Without Docker, the setup service runs in this process on a free port. With Docker, it is the service `setup`.
   let setupEnv = env;
   if (!env.SETUP_INTERNAL_URL) {
     const { startSetupApi } = await import('./setup-ui.mjs');
-    const setup = await startSetupApi({ env: { ...env, SETUP_TOKEN: env.SETUP_TOKEN || randomBytes(24).toString('hex') } });
+    const setup = await startSetupApi({ env: { ...env, SETUP_TOKEN: env.SETUP_TOKEN || randomBytes(24).toString('hex') }, store });
     setupEnv = { ...env, SETUP_INTERNAL_URL: setup.url, SETUP_TOKEN: setup.token };
   }
-  const app = createBoardApp({ sql: await connect(env), getBoard: (tab) => state.boards.get(tab) ?? state.boards.get(state.tabs[0].id), getTabs: () => state.tabs, dataDir, env: setupEnv, log, onSetupWrite: reload });
+  const app = createBoardApp({ sql: await connect(env), store, getBoard: (tab) => state.boards.get(tab) ?? state.boards.get(state.tabs[0].id), getTabs: () => state.tabs, env: setupEnv, log, onSetupWrite: reload });
   const server = http.createServer(app.handler());
   const port = Number(env.BOARD_PORT || 3000);
   server.listen(port, env.BOARD_HOST || '127.0.0.1', () => log(`The board: http://localhost:${port}`));

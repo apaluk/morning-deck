@@ -7,8 +7,8 @@
 //   message) and integrations/<name>/workflow.json the nodes, connections and node groups of each integration (see
 //   workflowTemplate). Values from the config are written as %%path.to.value%% and Code nodes point to their source with
 //   "@file:<path>".
-// - Code sources use `__CONFIG__`, replaced with the config (without credentials). SQL files use `__SCHEMA__`,
-//   replaced with db/schema.sql.
+// - Code sources use `__CONFIG__`, replaced with the config (without credentials). The tables are made by
+//   db/migrations/, not by the queries.
 // - Credentials are written as "@credential:<key>" and resolved from config.credentials (a name, or { name, id }).
 //   A credential with setup.credential.multiple is a list (one connection for each owner): "@credential:<key>#<i>" is
 //   the i-th. The nodes of panel.json → perConnection are copied once for each connection (fanOut).
@@ -105,9 +105,7 @@ export function buildWorkflow(raw) {
     if (typeof value === 'string') {
       if (value.startsWith('@file:')) {
         const file = value.slice('@file:'.length);
-        let code = read(file).replace('__CONFIG__', () => configJson);
-        if (code.includes('__SCHEMA__')) code = code.replace('__SCHEMA__', () => read('db/schema.sql').trim());
-        return code;
+        return read(file).replace('__CONFIG__', () => configJson);
       }
       if (value === '@sql:brief') return messageSql();
       // The widgets of the board are the parameter of the message query: each widget has its own alert limits. The braces

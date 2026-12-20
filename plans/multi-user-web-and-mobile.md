@@ -1,6 +1,6 @@
 # Plan: Morning Deck for many users, on the web and on mobile
 
-Created: 2026-12-20. Status: nothing is built yet.
+Created: 2026-12-20. Status: Phase 0 spikes are done (except 0.3 iOS and 0.5), Phase 1 is built.
 
 **How to keep this plan current.** Do one step (or one phase) at a time, in its own branch and pull request. When a
 step is done, change its `[ ]` to `[x]` and add the pull request after it, for example `— done in #41`. When a step
@@ -31,7 +31,7 @@ text that is no longer true: this file says what is still to do, not the history
 | J | The board accepts only `Host: localhost` and `http`. | 2.4 |
 | K | The server fetches URLs that the user types (Jira, GitHub, Honeycomb, Teams): server-side request forgery (SSRF). | 4.1 |
 | L | Any cron is accepted, and Refresh has no limit. | 4.2 |
-| M | `db/schema.sql` runs in each n8n Store query (`__SCHEMA__`), so a migration would run hourly for each user. | 1.1 |
+| M | `db/schema.sql` ran in each n8n Store query (`__SCHEMA__`), so a migration would run hourly for each user. Fixed in 1.1. | 1.1 |
 | N | n8n uses SQLite, a generated encryption key and the image `latest`. | 4.4 |
 | O | The schedules use the time zone of the n8n container. | 3.6 |
 | P | `check-staged.mjs` reads `config.json`. `redeploy.mjs` copies it from the main checkout. | 1.4 |
@@ -122,26 +122,31 @@ Ask license@n8n.io before the allow list grows past a few people. If the answer 
 
 The app looks the same as today, but all data has an owner and the config is in Postgres.
 
-- [ ] **1.1 Migrations.** `db/migrations/NNN-name.sql` and a `schema_migrations` table. `db-init` runs each file once.
-  Remove `__SCHEMA__` from the Store and Load SQL (M).
-  **Check:** a test runs the migrations 2 times on an empty database and on a dump of today's demo database.
-- [ ] **1.2 Owners.** Table `app_user (id, issuer, subject, email, name)`, unique `(issuer, subject)`. `user_id` in
+- [x] **1.1 Migrations.** `db/migrations/NNN-name.sql` and a `schema_migrations` table. `db/migrate.sh` (shell, so the
+  `db-init` image and the tests run the same code) runs each file once in one transaction. `001-baseline.sql` is the old
+  `db/schema.sql`. `__SCHEMA__` is gone from the Store and Load SQL (M).
+  **Check:** a test runs the migrations 2 times on an empty database and on a database made by the baseline, with rows.
+- [x] **1.2 Owners.** Table `app_user (id, issuer, subject, email, name)`, unique `(issuer, subject)`. `user_id` in
   `panel_state` (key `(user_id, panel)`) and in both Play logs. The migration creates the user `local` and gives it all
-  rows. Change the 8 `store.sql` files and the Play log inserts in the same step: the user id is `$2` (the
-  `queryReplacement` is already an array), and the build fills it with `local`.
+  rows. The 8 `store.sql` files and the Play log inserts take the user id as `$2`; the `queryReplacement` in each
+  `integrations/<name>/workflow.json` fills it with `local` (not in `build.mjs`: the expression is in those files).
   **Check:** a sync after the deploy writes rows for `local`. On a copy of your live database, every widget shows the
-  same data as before.
-- [ ] **1.3 Config and layout in Postgres.** `user_config (user_id, config, version)`, `user_config_history` (replaces
-  `config.json.bak`), `user_layout (user_id, layout)`. A one-time import of `config.json` and `layout.json` for `local`.
+  same data as before (a live check, done with the deploy).
+- [x] **1.3 Config and layout in Postgres.** `user_config (user_id, config, version)`, `user_config_history` (replaces
+  `config.json.bak`, the last 20), `user_layout (user_id, layout)`, `engine_ref (user_id, workflow_id)`. A new role
+  `board_rw` (`BOARD_RW_PASSWORD`) can read and write only these tables and read `app_user`; the board and the setup
+  service use it, so neither gets the owner password. A one-time import of `config.json` (the setup service) and
+  `layout.json` (the board) for `local`.
   **Check:** an import test with `config.example.json`, and the live board shows the same widgets, tabs and places.
-- [ ] **1.4 Store module.** `scripts/store.mjs` (`getConfig`, `saveConfig`, `getLayout`, `saveLayout`) replaces the files
-  in the board server and the setup service. The workflow id moves from `.env` to the database. In local mode each save
-  also writes a git-ignored mirror `config.json`, so `check-staged.mjs` works as today. Remove `syncConfig` from
-  `redeploy.mjs` (P).
+- [x] **1.4 Store module.** `scripts/store.mjs` (`getConfig`, `saveConfig`, `getLayout`, `saveLayout`, the workflow id)
+  replaces the files in the board server and the setup service. The board reads the config again when
+  `getConfigVersion` changes (a 3 s poll). In local mode each save also writes a git-ignored mirror `config.json`, so
+  `npm run deploy` and `check-staged.mjs` work as today; the database is the truth and the file is not read back. The setup
+  service still writes `N8N_WORKFLOW_ID` to `.env` next to the database. `syncConfig` is gone from `redeploy.mjs` (P).
   **Check:** the setup and board tests pass with a fake store. The commit check still finds a personal value.
-- [ ] **1.5 Row security.** RLS on `panel_state` and the Play logs with `current_setting('app.user_id', true)`.
-  `board-end.sql` sets `security_invoker` on every `board_*` view. The board runs each widget query in a transaction
-  that sets the user id.
+- [x] **1.5 Row security.** RLS on `panel_state` and the Play logs with `current_setting('app.user_id', true)`.
+  `board-end.sql` sets `security_invoker` on every `board_*` view. The board runs each widget, preview and brief query in a
+  transaction that sets the user id (the constant `local` until 2.3). The owner (n8n) is not under row security until 3.4.
   **Check:** a test that every `board_*` view is `security_invoker`. A demo database test: user 2 sees no row of
   user 1, and no user id gives no rows.
 

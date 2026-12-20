@@ -101,7 +101,7 @@
         "operation": "executeQuery",
         "query": "@file:integrations/incidents/store.sql",
         "options": {
-          "queryReplacement": "={{ [JSON.stringify($json)] }}"
+          "queryReplacement": "={{ [JSON.stringify($json), 'local'] }}"
         }
       },
       "id": "f79765a4-6d66-4f08-a6fd-8fbee570df20",

@@ -26,7 +26,7 @@ that each integration uses only its own snapshot and views. The shared parts are
   port; only the board server calls it. `npm run setup:cli` asks everything in the terminal.
 - `npm run board`: the board server on this computer (`scripts/board-server.mjs`; the widgets are in `integrations/<name>/card.mjs`, collected
   by `scripts/cards.mjs`). It starts the setup service in the same process. In Docker it is the service `board` on http://localhost:3000 (`BOARD_PORT` in `.env`). The service
-  `db-init` runs `db/schema.sql`, `db/board.sql`, each `integrations/<name>/view.sql` and `db/board-end.sql` before it starts
+  `db-init` runs the migrations (`db/migrate.sh`), `db/board.sql`, each `integrations/<name>/view.sql` and `db/board-end.sql` before it starts
   (`scripts/db-views.mjs` has the same list for the tests).
 
 ## Rules

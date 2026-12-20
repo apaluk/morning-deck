@@ -6,7 +6,7 @@
 //   npm run redeploy -- --all      rebuild everything
 //   npm run redeploy -- --base X   the changes since the git ref X
 import { spawnSync } from 'node:child_process';
-import { readFileSync, readdirSync, existsSync, copyFileSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ROOT } from './n8n.mjs';
@@ -20,12 +20,12 @@ export const STEPS = {
 
 const IGNORED = [/^docs\//, /^test\//, /^\.claude\//, /\.md$/, /^\.gitignore$/, /^\.worktreeinclude$/, /^config\.example\.json$/, /^\.env\.example$/,
   /^scripts\/(redeploy|check-staged)\.mjs$/];
-const BOARD = [/^board\//, /^db\/board(-end)?\.sql$/, /^scripts\/board[^/]*\.mjs$/, /^scripts\/cards\.mjs$/, /^scripts\/card-kit\.mjs$/,
+const BOARD = [/^board\//, /^db\/board(-end)?\.sql$/, /^scripts\/board[^/]*\.mjs$/, /^scripts\/store\.mjs$/, /^scripts\/cards\.mjs$/, /^scripts\/card-kit\.mjs$/,
   /^integrations\/[^/]+\/(card|brief)\.mjs$/, /^integrations\/[^/]+\/[^/]+\.(hbs|css)$/, /^integrations\/[^/]+\/view\.sql$/];
-const SETUP = [/^scripts\/setup-ui\.mjs$/, /^scripts\/widgets\.mjs$/, /^scripts\/build\.mjs$/, /^integrations\/[^/]+\/setup\.mjs$/];
+const SETUP = [/^scripts\/setup-ui\.mjs$/, /^scripts\/store\.mjs$/, /^scripts\/widgets\.mjs$/, /^scripts\/build\.mjs$/, /^integrations\/[^/]+\/setup\.mjs$/];
 const N8N = [/^workflow\//, /^integrations\/[^/]+\/(workflow|panel)\.json$/, /^integrations\/[^/]+\/store\.sql$/];
 // The image and the shared files of all services: rebuild all of them.
-const ALL = [/^docker-compose\.yml$/, /Dockerfile$/, /^package(-lock)?\.json$/, /^db\/schema\.sql$/];
+const ALL = [/^docker-compose\.yml$/, /Dockerfile$/, /^package(-lock)?\.json$/, /^db\/migrat(ions\/|e\.sh$)/];
 
 /** The `@file:` paths of all integrations: these .js files are Code nodes, the other .js files are widget scripts. */
 export function codeNodeFiles(root = ROOT) {
@@ -67,18 +67,6 @@ function changedFiles(base) {
   return [...new Set([...git('diff', '--name-only', since), ...git('ls-files', '--others', '--exclude-standard')])];
 }
 
-// A worktree has its own copy of config.json, and the copy can be old: a deploy with it removes widgets from the live
-// stack. The main checkout keeps the working copy (CLAUDE.local.md), so take it from there. The content is not printed.
-function syncConfig(dry) {
-  const main = git('worktree', 'list', '--porcelain')?.[0]?.replace(/^worktree /, '');
-  if (!main || main === ROOT) return;
-  const [ours, theirs] = [join(ROOT, 'config.json'), join(main, 'config.json')];
-  if (!existsSync(theirs)) return;
-  if (existsSync(ours) && readFileSync(ours).equals(readFileSync(theirs))) return;
-  console.log(`${dry ? 'Would copy' : 'Copying'} config.json from the main checkout (${main}): the worktree copy is different.`);
-  if (!dry) copyFileSync(theirs, ours);
-}
-
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
   const dry = args.includes('--dry');
@@ -94,7 +82,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.log('Nothing to deploy: no changed file is part of the live stack.');
     process.exit(0);
   }
-  syncConfig(dry);
   for (const s of steps) {
     console.log(`${dry ? 'Would run' : 'Running'}: ${STEPS[s].join(' ')}`);
     if (dry) continue;

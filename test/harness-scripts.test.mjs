@@ -19,6 +19,9 @@ test('redeploy: each changed file needs its part of the live stack', () => {
   assert.deepEqual(plan(['integrations/incidents/store.sql'], code), ['board', 'n8n']);
   assert.deepEqual(plan(['docker-compose.yml'], code), ['board', 'setup', 'n8n']);
   assert.deepEqual(plan(['scripts/new-helper.mjs'], code), ['board', 'setup'], 'an unknown script');
+  assert.deepEqual(plan(['db/migrations/004-x.sql'], code), ['board', 'setup', 'n8n'], 'a migration: db-init first, then the Store queries');
+  assert.deepEqual(plan(['db/migrate.sh'], code), ['board', 'setup', 'n8n']);
+  assert.deepEqual(plan(['scripts/store.mjs'], code), ['board', 'setup'], 'the store is used by the board and the setup service');
 });
 
 test('redeploy: the Code node files are the @file: paths of the workflow.json files', async () => {

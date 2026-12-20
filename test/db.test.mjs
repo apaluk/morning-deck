@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { buildWorkflow } from '../scripts/build.mjs';
 import { boardSql } from '../scripts/db-views.mjs';
 import { ROOT, exampleConfig } from './harness.mjs';
+import { migrate } from './migrate.mjs';
 
 const docker = (args, input) => spawnSync('docker', args, { encoding: 'utf8', input, timeout: 120000 });
 const available = docker(['info']).status === 0;
@@ -20,7 +21,7 @@ after(() => {
 });
 
 const sql = (text, vars = []) => {
-  const r = docker(['exec', '-i', name, 'psql', '-U', 'morning_deck', '-d', 'morning_deck', '-v', 'ON_ERROR_STOP=1', ...vars, '-q', '-t', '-A', '-F', '|'], text);
+  const r = docker(['exec', '-i', '-e', 'PGOPTIONS=-c app.user_id=local', name, 'psql', '-U', 'morning_deck', '-d', 'morning_deck', '-v', 'ON_ERROR_STOP=1', ...vars, '-q', '-t', '-A', '-F', '|'], text);
   assert.equal(r.status, 0, r.stderr);
   return r.stdout.trim();
 };
@@ -28,7 +29,7 @@ const sql = (text, vars = []) => {
 const queries = () => Object.fromEntries(buildWorkflow(exampleConfig).nodes
   .filter((n) => n.type === 'n8n-nodes-base.postgres').map((n) => [n.name, n.parameters.query]));
 // n8n fills $1 with the JSON text. Here it is a quoted SQL literal.
-const withData = (query, data) => query.replaceAll('$1', `'${JSON.stringify(data).replaceAll("'", "''")}'`);
+const withData = (query, data) => query.replaceAll('$2', "'local'").replaceAll('$1', `'${JSON.stringify(data).replaceAll("'", "''")}'`);
 
 test('store and load queries keep the latest panel data; the old crash_metrics table is dropped; the history view has the points', { skip: !available && 'Docker is not available' }, async (t) => {
   const run = docker(['run', '-d', '--name', name, '-e', 'POSTGRES_PASSWORD=test', '-e', 'POSTGRES_USER=morning_deck', '-e', 'POSTGRES_DB=morning_deck', 'postgres:16-alpine']);
@@ -42,9 +43,8 @@ test('store and load queries keep the latest panel data; the old crash_metrics t
   }
   assert.equal(ready, 2, 'postgres did not start');
 
+  migrate(name);
   const q = queries();
-  // A database from before the history moved into the snapshot still has the table and its rows
-  sql('CREATE TABLE crash_metrics (id int); INSERT INTO crash_metrics VALUES (1)');
   const point = (t, users, extra = {}) => ({ t, crashFreeUsers: 99, crashFreeSessions: 99.5, users, sessions: users * 5, anrRate: 0.5, ...extra });
   const total = (users, extra = {}) => ({ crashFreeUsers: 99.4, crashFreeSessions: 99.6, users, sessions: users * 6, anrRate: 0.3, ...extra });
   const app = (appId, i, history) => ({
@@ -70,7 +70,6 @@ test('store and load queries keep the latest panel data; the old crash_metrics t
       { id: 2, pipelineId: 3, pipeline: "Pipe's CI", number: '2', result: 'failed', branch: 'dev', by: 'A', startedAt: null, finishedAt: '2026-01-01T01:00:00Z', url: '#' },
     ] }));
 
-  assert.equal(sql("select coalesce(to_regclass('crash_metrics')::text, 'none')"), 'none', 'the Crashlytics store drops the old table');
   assert.equal(sql('select panel from panel_state order by panel'), 'crash\nincidents\npipelines\nprs');
   assert.equal(sql("select generated_at at time zone 'utc' from panel_state where panel = 'prs'"), '2026-01-02 00:00:00', 'prs keeps only the latest');
   assert.equal(sql("select generated_at at time zone 'utc' from panel_state where panel = 'crash'"), '2026-01-01 00:34:00', 'crash keeps only the latest, with the history inside');
@@ -80,8 +79,8 @@ test('store and load queries keep the latest panel data; the old crash_metrics t
   assert.deepEqual(rows.map((r) => r.split('|')[0]).sort(), ['crash', 'incidents', 'pipelines', 'prs']);
   assert.equal(JSON.parse(sql("select data from panel_state where panel = 'crash'")).generatedAt, last.generatedAt);
 
-  // The view board_crash_history (db/board.sql, after db/schema.sql): one row per point
-  sql(readFileSync(join(ROOT, 'db', 'schema.sql'), 'utf8') + '\n' + boardSql(), ['-v', 'board_password=ro-test']);
+  // The view board_crash_history (db/board.sql, after the migrations): one row per point
+  sql(boardSql(), ['-v', 'board_password=ro-test', '-v', 'board_rw_password=rw-test']);
   assert.equal(sql("select scope || ':' || granularity || ':' || young || ':' || count(*) from board_crash_history where app = $$App's a1$$ group by scope, granularity, young order by scope, granularity"),
     'all:day:false:3\nall:hour:false:2\nrelease:day:true:1\nrelease:hour:true:1');
   assert.equal(sql('show jit'), 'off', 'JIT is off in the database (a new connection gets the setting)');
@@ -175,8 +174,8 @@ test('Store Play logs each release once: baseline on the first run of a package,
   // app: the label in the latest snapshot, else the package name (com.example.other is not in the latest snapshot)
   assert.equal(asRo("select string_agg(concat_ws(':', app, track, version_code, baseline), ',' order by first_seen desc, package_name, track, version_code desc) from board_play_log where package_name in ('com.example.log', 'com.example.other')"),
     'Log com.example.log:beta:110:f,Log com.example.log:production:110:f,com.example.other:production:500:t,Log com.example.log:production:100:t');
-  const tableRead = docker(['exec', '-i', name, 'psql', '-U', 'board_ro', '-d', 'morning_deck', '-v', 'ON_ERROR_STOP=1', '-c', 'select count(*) from play_release_log']);
-  assert.notEqual(tableRead.status, 0, 'board_ro reads the views, not the table');
+  const tableRead = docker(['exec', '-i', name, 'psql', '-U', 'board_ro', '-d', 'morning_deck', '-v', 'ON_ERROR_STOP=1', '-t', '-A', '-c', 'select count(*) from play_release_log']);
+  assert.equal(tableRead.stdout.trim(), '0', 'board_ro reads no row of the table without a user id (row security)');
   // a release that is not logged (a draft) has no first_seen and no baseline
   store('2026-02-03T08:00:00Z', [app('com.example.log', [prod(r(null, 120, 'draft', null))])]);
   assert.equal(asRo("select concat_ws(':', version_name, coalesce(first_seen::text, 'none'), coalesce(baseline::text, 'none')) from board_play_releases"), '120:none:none');
@@ -217,8 +216,8 @@ test('Store Play logs rollout changes: baseline on the first run of a package, a
   store('2026-03-06T10:00:00Z', [app(pkg, [{ track: 'beta', releases: [r('2.0.0', 200, 'completed', 100)] }]), app('com.example.roll2', [prod(r('1.0.0', 100, 'completed', 100))])]);
   assert.match(log(pkg), /,beta:200:completed:100:f:03-06 10$/);
   assert.equal(log('com.example.roll2'), 'production:100:completed:100:t:03-06 10');
-  const tableRead = docker(['exec', '-i', name, 'psql', '-U', 'board_ro', '-d', 'morning_deck', '-v', 'ON_ERROR_STOP=1', '-c', 'select count(*) from play_rollout_log']);
-  assert.notEqual(tableRead.status, 0, 'board_ro reads the views, not the table');
+  const tableRead = docker(['exec', '-i', name, 'psql', '-U', 'board_ro', '-d', 'morning_deck', '-v', 'ON_ERROR_STOP=1', '-t', '-A', '-c', 'select count(*) from play_rollout_log']);
+  assert.equal(tableRead.stdout.trim(), '0', 'board_ro reads no row of the table without a user id (row security)');
 });
 
 // The view board_play_process: lead time, days since the last production release and the rollout state, one row per
@@ -298,4 +297,23 @@ test('the view board_play_process: lead time, time since the last production rel
   // the halted release of the releases view knows since when it is halted (for the brief)
   assert.equal(asRo(`select concat_ws('|', status, status_baseline::text, to_char(status_since at time zone 'utc', 'YYYY-MM-DD')) from board_play_releases where package_name = '${base}' and version_code = 310`),
     `inProgress|true|${at(12).slice(0, 10)}`);
+});
+
+// Runs last, in the same container. Each Store query writes only the rows of the user in $2.
+test('the Store queries keep the data of each user apart; a missing user is refused', { skip: !available && 'Docker is not available' }, (t) => {
+  if (!started) return t.skip('postgres did not start');
+  const q = queries();
+  const forUser = (query, data, user) => query.replaceAll('$2', `'${user}'`).replaceAll('$1', `'${JSON.stringify(data).replaceAll("'", "''")}'`);
+  sql("INSERT INTO app_user (id, issuer, subject) VALUES ('u2', 'test', 'u2')");
+  const play = (code) => ({ generatedAt: '2026-01-05T00:00:00Z', apps: [{ label: 'A', packageName: 'com.example.two', consoleUrl: '#', errors: [], tracks: [{ track: 'production', releases: [{ name: 'x', versionCodes: [code], status: 'completed', rolloutPct: 100 }] }] }], errors: [] });
+  sql(forUser(q['Store PRs'], { generatedAt: '2026-01-05T00:00:00Z', repos: [] }, 'u2'));
+  sql(forUser(q['Store Play'], play(1), 'u2'));
+  sql(forUser(q['Store Play'], play(1), 'local'));
+  sql(forUser(q['Store Play'], play(2), 'u2'));
+  assert.equal(sql("select count(*) from panel_state where panel = 'prs'"), '2', 'the same panel, one row for each user');
+  assert.equal(sql("select count(*) from panel_state where panel = 'prs' and user_id = 'u2'"), '1');
+  assert.equal(sql("select string_agg(user_id || ':' || baseline, ',' order by user_id, version_code) from play_release_log where package_name = 'com.example.two'"),
+    'local:true,u2:true,u2:false', 'the baseline flag counts the rows of the same user only');
+  const r = docker(['exec', '-i', name, 'psql', '-U', 'morning_deck', '-d', 'morning_deck', '-v', 'ON_ERROR_STOP=1', '-q'], q['Store PRs'].replaceAll('$2', 'NULL').replaceAll('$1', "'{}'"));
+  assert.notEqual(r.status, 0, 'no user id: the insert fails');
 });

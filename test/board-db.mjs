@@ -7,6 +7,7 @@ import { randomBytes } from 'node:crypto';
 import { buildWorkflow } from '../scripts/build.mjs';
 import { boardSql } from '../scripts/db-views.mjs';
 import { ROOT, exampleConfig } from './harness.mjs';
+import { migrate } from './migrate.mjs';
 
 const HOUR = 3600000;
 const DAY = 86400000;
@@ -30,7 +31,7 @@ export async function startDemoDb() {
   const run = docker(['run', '-d', '--name', name, '-p', '127.0.0.1::5432', '-e', 'POSTGRES_PASSWORD=test', '-e', 'POSTGRES_USER=morning_deck', '-e', 'POSTGRES_DB=morning_deck', 'postgres:16-alpine']);
   if (run.status !== 0) return { why: `cannot start postgres:16-alpine: ${run.stderr.trim()}` };
   const stop = () => docker(['rm', '-f', '-v', name]);
-  const psql = (user, text, vars = []) => docker(['exec', '-i', '-e', `PGPASSWORD=${RO_PASSWORD}`, name, 'psql', '-h', '127.0.0.1', '-U', user, '-d', 'morning_deck', '-v', 'ON_ERROR_STOP=1', ...vars, '-q', '-t', '-A', '-F', '|'], text);
+  const psql = (user, text, vars = []) => docker(['exec', '-i', '-e', `PGPASSWORD=${RO_PASSWORD}`, '-e', 'PGOPTIONS=-c app.user_id=local', name, 'psql', '-h', '127.0.0.1', '-U', user, '-d', 'morning_deck', '-v', 'ON_ERROR_STOP=1', ...vars, '-q', '-t', '-A', '-F', '|'], text);
   const sql = (text, user = 'morning_deck', vars) => {
     const r = psql(user, text, vars);
     if (r.status !== 0) throw new Error(r.stderr);
@@ -42,12 +43,12 @@ export async function startDemoDb() {
     if (ready < 2) await new Promise((r) => setTimeout(r, 1000));
   }
   if (ready < 2) { stop(); return { why: 'postgres did not start' }; }
-  const init = readFileSync(join(ROOT, 'db', 'schema.sql'), 'utf8') + '\n' + boardSql();
-  sql(init, 'morning_deck', ['-v', `board_password=${RO_PASSWORD}`]);
+  migrate(name);
+  sql(boardSql(), 'morning_deck', ['-v', `board_password=${RO_PASSWORD}`, '-v', 'board_rw_password=rw-test']);
 
   const demo = JSON.parse(readFileSync(join(ROOT, 'test', 'fixtures', 'demo-data.json'), 'utf8'));
   const store = Object.fromEntries(buildWorkflow(exampleConfig).nodes.filter((n) => n.type === 'n8n-nodes-base.postgres').map((n) => [n.name, n.parameters.query]));
-  const withData = (query, data) => query.replaceAll('$1', `'${JSON.stringify(data).replaceAll("'", "''")}'`);
+  const withData = (query, data) => query.replaceAll('$2', "'local'").replaceAll('$1', `'${JSON.stringify(data).replaceAll("'", "''")}'`);
   const now = new Date().toISOString();
   const { crash, incidents, honeycomb, sprint, play, pipelines, github, ...prs } = demo;
   sql(withData(store['Store PRs'], { ...prs, generatedAt: now }));

@@ -111,7 +111,7 @@
         "operation": "executeQuery",
         "query": "@file:integrations/crashlytics/store.sql",
         "options": {
-          "queryReplacement": "={{ [JSON.stringify($json)] }}"
+          "queryReplacement": "={{ [JSON.stringify($json), 'local'] }}"
         }
       },
       "id": "3d1d54db-e7bf-4e6b-a2df-f665d0119a61",

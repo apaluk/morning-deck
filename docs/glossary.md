@@ -83,19 +83,24 @@ _In code_: the variable `range`
 **Layout**:
 The place and the size of each widget on the board. You can change it, and the board keeps your choice.
 _Avoid_: arrangement, grid
-_In code_: `layout.json` in the volume `board_data`
+_In code_: the table `user_layout` (the `layout.json` of before is imported once)
 
 ## The data
+
+**User**:
+The owner of a board and of its data. Today there is one user, on your computer, and nothing asks you to sign in.
+_Avoid_: account, profile
+_In code_: the table `app_user` (the one user is `local`), the column `user_id`
 
 **Integration**:
 One source of data, for example Azure DevOps or Crashlytics. It is on when at least one widget uses it. It fetches its data and gives it to its widgets and notifications.
 _Avoid_: panel, module, plugin
-_In code_: `integrations/<name>/` (one folder with all its parts), `page.panels` in `config.json` (made from the widgets)
+_In code_: `integrations/<name>/` (one folder with all its parts), `page.panels` in the config (made from the widgets)
 
 **Connection**:
 The access of an integration to its tool: an n8n credential that holds the token. You set it in the Setup panel. Widgets of the same integration share it. An integration can have one connection for each owner (GitHub).
 _Avoid_: login, account, secret
-_In code_: `credentials` in `config.json` (a list when the credential has `multiple`)
+_In code_: `credentials` in the config (a list when the credential has `multiple`)
 
 **Snapshot**:
 The latest data of one integration, as the last sync saved it. A new sync replaces it.

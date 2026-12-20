@@ -1,7 +1,5 @@
-__SCHEMA__
-
-INSERT INTO panel_state (panel, data, generated_at)
-VALUES ('crash', $1::jsonb, COALESCE(($1::jsonb->>'generatedAt')::timestamptz, now()))
-ON CONFLICT (panel) DO UPDATE SET data = EXCLUDED.data, generated_at = EXCLUDED.generated_at;
+INSERT INTO panel_state (user_id, panel, data, generated_at)
+VALUES ($2::text, 'crash', $1::jsonb, COALESCE(($1::jsonb->>'generatedAt')::timestamptz, now()))
+ON CONFLICT (user_id, panel) DO UPDATE SET data = EXCLUDED.data, generated_at = EXCLUDED.generated_at;
 
 SELECT 1 AS ok;

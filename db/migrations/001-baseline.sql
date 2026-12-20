@@ -1,5 +1,5 @@
--- Morning Deck tables. Every statement is idempotent. scripts/build.mjs puts this file at the start of
--- each Postgres query, so the tables exist after the first run.
+-- Baseline: the tables of Morning Deck before migrations. Every statement is idempotent, so a database that already
+-- has the tables accepts it. db/migrate.sh runs the files of this folder in order, each one once.
 CREATE TABLE IF NOT EXISTS panel_state (
   panel        text PRIMARY KEY,
   data         jsonb NOT NULL,

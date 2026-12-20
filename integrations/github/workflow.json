@@ -75,7 +75,7 @@
         "operation": "executeQuery",
         "query": "@file:integrations/github/store.sql",
         "options": {
-          "queryReplacement": "={{ [JSON.stringify($json)] }}"
+          "queryReplacement": "={{ [JSON.stringify($json), 'local'] }}"
         }
       },
       "id": "d4f71523-9e46-4aa1-8d8b-6f3c0e4a5b04",
