@@ -685,6 +685,20 @@ test('every dashboard query runs as board_ro, and board_ro cannot write', { skip
   assert.deepEqual([ghCard.mine, ghCard.problems.map((x) => x.n), ghCard.tile.n, ghCard.tile.statusTone], [3, [1, 1, 2], 1, 'bad'], 'my PRs, failed checks, waiting for author, open comments, one late review');
   assert.deepEqual(cardHelpers().ghGroups(ghPrs).map((g) => [g.key, g.rows.length, g.open]), [['mine', 3, true], ['review', 1, true], ['other', 1, true], ['bots', 1, false]], 'the groups; the bots are folded');
   assert.deepEqual(cardHelpers().ghGroups(ghPrs.filter((p) => p.grp === 'mine')).map((g) => g.key), ['mine'], 'an empty group is not there');
+  // the GitHub link of the title bar: one repository opens its pull requests, more open a search of all of them
+  const ghSel = ghWidgets.find((w) => w.kind === 'gh-prs').settings.repos;
+  const ghLinks = cardHelpers().ghLinks(ghPrs);
+  assert.equal(ghLinks.length, 1);
+  assert.equal(ghLinks[0].text, 'GitHub');
+  if (ghSel.length > 1) assert.equal(ghLinks[0].url, 'https://github.com/pulls?q=' + encodeURIComponent(['is:open', 'is:pr', ...ghSel.map((r) => `repo:${r.owner}/${r.repo}`)].join(' ')));
+  assert.deepEqual(cardHelpers().ghLinks([{ owner: 'octo-org', repo_name: 'demo-repo' }]).map((l) => l.url), ['https://github.com/octo-org/demo-repo/pulls']);
+  // a selected repository without an open PR is one row without a number: it has the link, and it is not a PR
+  const ghEmptySettings = { repos: [{ owner: 'octo-org', repo: 'no-prs-here', label: 'Quiet' }], limits: {} };
+  const ghEmpty = JSON.parse(sql(`select json_agg(row_to_json(q)) from (${widgetCard({ id: 'x', kind: 'gh-prs', settings: ghEmptySettings }).sql}) q`.replace(/\$1/g, `'${JSON.stringify(ghEmptySettings)}'::jsonb`), 'board_ro'));
+  assert.deepEqual(ghEmpty.map((r) => [r.repo, r.owner, r.repo_name, r.number]), [['Quiet', 'octo-org', 'no-prs-here', null]]);
+  assert.ok(Number(ghEmpty[0].synced_ms) > 0, 'the time of the sync without a PR');
+  assert.deepEqual([cardHelpers().ghCard(ghEmpty).mine, cardHelpers().ghGroups(ghEmpty).length], [0, 0]);
+  assert.equal(cardHelpers().ghLinks(ghEmpty)[0].url, 'https://github.com/octo-org/no-prs-here/pulls');
   // the Incidents card on the demo data: 2 mine (1 in progress and due soon, 1 waiting), 2 unassigned (1 breached), 7 in all teams
   const incRows = JSON.parse(sql(`select json_agg(row_to_json(q)) from (${incPanel().sql}) q`, 'board_ro'));
   const ic = cardHelpers().incCard(incRows);

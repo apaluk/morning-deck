@@ -13,14 +13,18 @@ export const kinds = {
     order: 8,
     detail: true,
     card: () => ({
+      // One row for each selected repository without an open PR too (number is NULL): the GitHub link of the title bar and
+      // the count of the repositories need the selection, also when no PR is open.
       sql: `
-SELECT repo, owner, repo_name, grp, number, title, url, author, is_draft, mergeable = 'CONFLICTING' AS has_conflicts, review_decision, waits_for_me,
-       unresolved_comments, build_state, failed_check, failed_check_url, reviewer_votes, ${lim('reviewWaitHours', 24)} AS review_wait_hours,
-       round(extract(epoch FROM created_at) * 1000) AS created_ms, round(extract(epoch FROM updated_at) * 1000) AS updated_ms,
-       round(extract(epoch FROM COALESCE(requested_at, created_at)) * 1000) AS requested_ms, round(extract(epoch FROM generated_at) * 1000) AS synced_ms
-FROM board_gh_prs
-WHERE ${pick(SETTINGS, 'repos', [['owner', 'board_gh_prs.owner'], ['repo', 'board_gh_prs.repo_name']])}
-ORDER BY repo_pos, CASE grp WHEN 'mine' THEN 1 WHEN 'review' THEN 2 WHEN 'other' THEN 3 ELSE 4 END, updated_at DESC`,
+SELECT COALESCE(p.repo, NULLIF(sel.label, ''), sel.repo) AS repo, sel.owner, sel.repo AS repo_name, p.grp, p.number, p.title, p.url, p.author,
+       p.is_draft, p.mergeable = 'CONFLICTING' AS has_conflicts, p.review_decision, p.waits_for_me, p.unresolved_comments, p.build_state,
+       p.failed_check, p.failed_check_url, p.reviewer_votes, ${lim('reviewWaitHours', 24)} AS review_wait_hours,
+       round(extract(epoch FROM p.created_at) * 1000) AS created_ms, round(extract(epoch FROM p.updated_at) * 1000) AS updated_ms,
+       round(extract(epoch FROM COALESCE(p.requested_at, p.created_at)) * 1000) AS requested_ms,
+       (SELECT round(extract(epoch FROM max(generated_at)) * 1000) FROM board_gh_sync) AS synced_ms
+FROM ROWS FROM (jsonb_to_recordset(COALESCE(${SETTINGS}->'repos', '[]'::jsonb)) AS (owner text, repo text, label text)) WITH ORDINALITY AS sel(owner, repo, label, pos)
+LEFT JOIN board_gh_prs p ON lower(p.owner) = lower(sel.owner) AND p.repo_name = sel.repo
+ORDER BY sel.pos, CASE p.grp WHEN 'mine' THEN 1 WHEN 'review' THEN 2 WHEN 'other' THEN 3 ELSE 4 END, p.updated_at DESC`,
       file: 'gh-prs.hbs', opts: { title: 'GitHub · pull requests', empty: 'No open pull requests.' },
     }),
   },

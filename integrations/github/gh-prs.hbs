@@ -1,7 +1,7 @@
 <div class="mdk ghp {{mode}} ui-widget ui-opens{{#if (expanded __PANEL__)}} open{{/if}}">
 {{#if (expanded __PANEL__)}}
 {{backLink __PANEL__}}
-<div class="ui-title-bar"><span class="ui-title one">__TITLE__</span></div>
+<div class="ui-title-bar"><span class="ui-title one">__TITLE__</span>{{#each (ghLinks data)}}{{toolLink url text tip}}{{/each}}</div>
 <div class="ui-view-bar"><span></span><span class="ui-updated">updated {{agoText (ghUpdated data)}}</span></div>
 {{#each (ghGroups data)}}
 <details class="ghg ghg-{{key}}"{{#if open}} open{{/if}}>
@@ -15,7 +15,7 @@
 <div class="ui-row-empty">No open pull requests.</div>
 {{/each}}
 {{else}}
-<div class="ui-title-bar"><span class="ui-title one">__TITLE__</span></div>
+<div class="ui-title-bar"><span class="ui-title one">__TITLE__</span>{{#each (ghLinks data)}}{{toolLink url text tip}}{{/each}}</div>
 {{#with (ghCard data)}}
 <div class="pr-b">
 <div class="pb-l">

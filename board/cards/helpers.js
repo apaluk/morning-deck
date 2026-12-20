@@ -107,15 +107,25 @@ hb.registerHelper('agoText', (ms) => (ago(ms) === 'now' ? 'just now' : ago(ms) =
 // GitHub pull requests: the board card (ghCard, in the layout of prCard), the groups of the detail view (ghGroups, an empty
 // group is not there, the bots are folded) and the time of the last sync. A row has the group in `grp`: mine, review, other, bots.
 const GH_GROUPS = [['mine', 'Mine', true], ['review', 'Waiting for my review', true], ['other', 'Other open', true], ['bots', 'Bots', false]];
+// A row without a number is a selected repository without an open PR: it counts as a repository, not as a PR.
 const ghRepoCount = (rows) => new Set((rows || []).map((p) => p.repo)).size;
+const ghPrs = (rows) => (rows || []).filter((p) => p.number !== null && p.number !== undefined);
+// The GitHub link of the title bar: the pull requests of the one repository, or a search of the open PRs of all of them
+hb.registerHelper('ghLinks', (rows) => {
+  const repos = [...new Set((rows || []).filter((r) => r.owner && r.repo_name).map((r) => r.owner + '/' + r.repo_name))];
+  if (!repos.length) return [];
+  const url = repos.length === 1 ? 'https://github.com/' + repos[0] + '/pulls'
+    : 'https://github.com/pulls?q=' + encodeURIComponent(['is:open', 'is:pr', ...repos.map((r) => 'repo:' + r)].join(' '));
+  return [{ url, text: 'GitHub', tip: repos.length === 1 ? 'Open the pull requests of ' + repos[0] + ' in GitHub' : 'Open the pull requests of the ' + repos.length + ' repositories in GitHub' }];
+});
 hb.registerHelper('ghGroups', (rows) => {
-  const all = (rows || []).map((p) => ({ ...p, is_draft: yes(p.is_draft), has_conflicts: yes(p.has_conflicts) }));
-  const many = ghRepoCount(all) > 1;
+  const all = ghPrs(rows).map((p) => ({ ...p, is_draft: yes(p.is_draft), has_conflicts: yes(p.has_conflicts) }));
+  const many = ghRepoCount(rows) > 1;
   return GH_GROUPS.map(([key, label, open]) => ({ key, label, open, many, rows: all.filter((p) => p.grp === key) })).filter((g) => g.rows.length);
 });
 hb.registerHelper('ghUpdated', (rows) => (rows && rows.length ? rows[0].synced_ms : null));
 hb.registerHelper('ghCard', (rows) => {
-  const all = rows || [];
+  const all = ghPrs(rows);
   const mine = all.filter((p) => p.grp === 'mine');
   const live = mine.filter((p) => !yes(p.is_draft));
   const failed = live.filter((p) => p.build_state === 'failed').length;
@@ -134,7 +144,7 @@ hb.registerHelper('ghCard', (rows) => {
     ? { n: reviews.length, label: 'need my review', tone: 'warn', tip: 'Open the PRs that need my review', detail: first.title + ' · ' + first.author,
       detailTip: 'The oldest review request: ' + first.title, status: 'waits ' + (wait === 'now' ? 'just now' : wait), statusTone: late ? 'bad' : '' }
     : { n: 0, label: 'need my review', tone: 'calm', tip: 'Open all PRs', detail: 'Nobody waits for you' };
-  const repos = ghRepoCount(all);
+  const repos = ghRepoCount(rows);
   return { mine: mine.length, repos: repos > 1 ? 'in ' + repos + ' repos' : '', problems, tile };
 });
 

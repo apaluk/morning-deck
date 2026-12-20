@@ -77,6 +77,10 @@ CROSS JOIN LATERAL jsonb_array_elements(board_array(s.data->'runs')) r
 WHERE s.panel = 'github';
 
 -- The errors of the last sync, for board_errors (db/board-end.sql). panel is the name of the integration (card.mjs).
+-- The time of the last sync, for a widget that has no PR or run to read it from.
+CREATE VIEW board_gh_sync AS
+SELECT s.generated_at FROM panel_state s WHERE s.panel = 'github';
+
 CREATE VIEW board_errors_github AS
 SELECT 'GitHub' AS panel, 'GitHub' AS source, e AS message, s.generated_at
 FROM panel_state s CROSS JOIN LATERAL jsonb_array_elements_text(board_array(s.data->'errors')) e
