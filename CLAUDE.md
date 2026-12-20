@@ -4,6 +4,8 @@ A personal board: PRs (Azure DevOps), Crashlytics and incidents (Jira Service Ma
 the data into Postgres.
 Read `README.md` and `docs/architecture.md` first. `docs/adding-an-integration.md` explains the files of an integration.
 The names are in `docs/glossary.md`.
+The plan for many users, a host and mobile apps is `plans/multi-user-web-and-mobile.md`. When a change does a step of
+it, tick the step and update the plan in the same change (the rule is at the top of the plan).
 
 Each integration is in one folder, `integrations/<name>/`: `panel.json`, `setup.mjs`, the Code node `*.js` files, `store.sql`,
 `workflow.json` (its n8n nodes), `view.sql` (its `board_*` views), `card.mjs` and `*.hbs` (its widgets) and `brief.mjs`
