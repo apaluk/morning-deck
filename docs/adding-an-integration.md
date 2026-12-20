@@ -41,6 +41,7 @@ parts of all folders. To remove an integration, delete its folder. The frame sta
 | `order` | Default order in the workflow and in the lists. |
 | `credentials` | Config key and n8n credential type, for each credential. |
 | `entry`, `exit` | First and last node of the chain. The `exit` node is the Store node. The build connects the integrations one after the other. |
+| `perConnection` | Optional. Nodes that the build copies for each connection (see below). |
 | `nodes` | All nodes of the integration, also webhooks. The same nodes are in `workflow.json`. The build removes them when no widget uses the integration (`page.panels` is made from `page.widgets`). |
 
 ## 2. Fetch the data (n8n)
@@ -177,6 +178,14 @@ export const normalize = (config) => config;
 ```
 
 The token inputs exist only in the request. Never save them, log them or return them.
+
+### More than one connection
+
+Some tokens read only a part of the data (a GitHub fine-grained token reads one owner). Set `"multiple": true` and
+`"by": "owner"` in `setup.credential`: `config.credentials.<key>` is then a list `[{ "owner", "name", "id" }]`, and `by` names
+the column of the rows that selects the connection. List the API nodes in `perConnection`. The Code node before them puts the
+index of the connection in `connection` (the owners are in `__CONFIG__` → `connections.<key>`). `lookup()` gets `owner`, and it
+runs once for each connection. The setup service adds and removes connections (`/api/connections/<integration>`).
 
 ### The questions of the setup wizard
 

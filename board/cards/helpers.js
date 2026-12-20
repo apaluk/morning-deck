@@ -87,7 +87,8 @@ hb.registerHelper('votes', (v) => {
   if (!Array.isArray(list)) { try { list = JSON.parse(v || '[]'); } catch { list = []; } }
   return list.map((r) => {
     const [cls, mark, label] = VOTE[r.vote] || ['none', '', ''];
-    return { name: r.name, cls, mark, label, short: (r.name || '').split(/\s+/).map((w) => w[0]).join('') };
+    const words = (r.name || '').split(/\s+/);
+    return { name: r.name, cls, mark, label, short: words.length > 1 ? words.map((w) => w[0]).join('') : words[0].slice(0, 2) };
   });
 });
 const BUILD = { succeeded: 'OK', failed: 'Failed', running: 'Running', expired: 'Expired', canceled: 'Canceled', partial: 'Partial', none: 'No build' };
@@ -103,6 +104,50 @@ const ago = (ms) => {
 };
 hb.registerHelper('ago', ago);
 hb.registerHelper('agoText', (ms) => (ago(ms) === 'now' ? 'just now' : ago(ms) === '–' ? '–' : ago(ms) + ' ago'));
+// GitHub pull requests: the board card (ghCard, in the layout of prCard), the groups of the detail view (ghGroups, an empty
+// group is not there, the bots are folded) and the time of the last sync. A row has the group in `grp`: mine, review, other, bots.
+const GH_GROUPS = [['mine', 'Mine', true], ['review', 'Waiting for my review', true], ['other', 'Other open', true], ['bots', 'Bots', false]];
+// A row without a number is a selected repository without an open PR: it counts as a repository, not as a PR.
+const ghRepoCount = (rows) => new Set((rows || []).map((p) => p.repo)).size;
+const ghPrs = (rows) => (rows || []).filter((p) => p.number !== null && p.number !== undefined);
+// The GitHub link of the title bar: the pull requests of the one repository, or a search of the open PRs of all of them
+hb.registerHelper('ghLinks', (rows) => {
+  const repos = [...new Set((rows || []).filter((r) => r.owner && r.repo_name).map((r) => r.owner + '/' + r.repo_name))];
+  if (!repos.length) return [];
+  const url = repos.length === 1 ? 'https://github.com/' + repos[0] + '/pulls'
+    : 'https://github.com/pulls?q=' + encodeURIComponent(['is:open', 'is:pr', ...repos.map((r) => 'repo:' + r)].join(' '));
+  return [{ url, text: 'GitHub', tip: repos.length === 1 ? 'Open the pull requests of ' + repos[0] + ' in GitHub' : 'Open the pull requests of the ' + repos.length + ' repositories in GitHub' }];
+});
+hb.registerHelper('ghGroups', (rows) => {
+  const all = ghPrs(rows).map((p) => ({ ...p, is_draft: yes(p.is_draft), has_conflicts: yes(p.has_conflicts) }));
+  const many = ghRepoCount(rows) > 1;
+  return GH_GROUPS.map(([key, label, open]) => ({ key, label, open, many, rows: all.filter((p) => p.grp === key) })).filter((g) => g.rows.length);
+});
+hb.registerHelper('ghUpdated', (rows) => (rows && rows.length ? rows[0].synced_ms : null));
+hb.registerHelper('ghCard', (rows) => {
+  const all = ghPrs(rows);
+  const mine = all.filter((p) => p.grp === 'mine');
+  const live = mine.filter((p) => !yes(p.is_draft));
+  const failed = live.filter((p) => p.build_state === 'failed').length;
+  const changes = live.filter((p) => p.review_decision === 'CHANGES_REQUESTED').length;
+  const open = live.reduce((a, p) => a + Number(p.unresolved_comments || 0), 0);
+  const problems = [
+    ['build', failed, 'checks failed', 'no failed checks', 'bad'],
+    ['author', changes, 'waiting for author', 'no PR waits for you', 'warn'],
+    ['comments', open, 'open comments', 'no open comments', 'warn'],
+  ].map(([key, c, label, calm, tone]) => ({ key, n: c, label: c ? label : calm, tone: c ? tone : 'calm' }));
+  const reviews = all.filter((p) => p.grp === 'review').sort((x, y) => (Number(x.requested_ms) || Infinity) - (Number(y.requested_ms) || Infinity));
+  const first = reviews[0];
+  const wait = first ? ago(first.requested_ms) : '';
+  const late = first ? Date.now() - Number(first.requested_ms) >= Number(first.review_wait_hours || 24) * 3600000 : false;
+  const tile = first
+    ? { n: reviews.length, label: 'need my review', tone: 'warn', tip: 'Open the PRs that need my review', detail: first.title + ' · ' + first.author,
+      detailTip: 'The oldest review request: ' + first.title, status: 'waits ' + (wait === 'now' ? 'just now' : wait), statusTone: late ? 'bad' : '' }
+    : { n: 0, label: 'need my review', tone: 'calm', tip: 'Open all PRs', detail: 'Nobody waits for you' };
+  const repos = ghRepoCount(rows);
+  return { mine: mine.length, repos: repos > 1 ? 'in ' + repos + ' repos' : '', problems, tile };
+});
+
 // Pipelines: the counts of the runs in the range (one row per run, or one row without a run for a pipeline with none),
 // the rate with its tone, the pipeline links and the run rows for the list. Canceled runs are listed, not counted.
 const shortReason = (r) => {
@@ -127,12 +172,12 @@ hb.registerHelper('pipeStats', (rows) => {
   const links = [];
   for (const r of all) {
     const url = r.url || r.project_url;
-    if (url && !links.some((l) => l.name === r.pipeline)) links.push({ url, name: r.pipeline });
+    if (url && !links.some((l) => l.name === r.pipeline)) links.push({ url, name: r.pipeline, tool: r.tool });
   }
   // the text and the tooltip of each link in the title bar (helper toolLink): "DevOps · Android CI", with the name when there are several
   for (const l of links) {
-    l.text = links.length > 1 ? 'DevOps · ' + l.name : 'DevOps';
-    l.tip = 'Azure DevOps · ' + l.name;
+    l.text = links.length > 1 ? (l.tool || 'DevOps') + ' · ' + l.name : l.tool || 'DevOps';
+    l.tip = (l.tool || 'Azure DevOps') + ' · ' + l.name;
   }
   return {
     total: runs.length, succeeded, failed, runs, links, manyLinks: links.length > 1,
@@ -153,7 +198,7 @@ hb.registerHelper('pipeStats', (rows) => {
       [r.branch, new Set(all.map((x) => x.pipeline)).size > 1 ? r.pipeline : null, ago(r.finished_ms) === 'now' ? 'just now' : ago(r.finished_ms) + ' ago'].filter(Boolean).join(' · '),
       r.result === 'failed' && (r.failed_step || r.failed_message) ? '✕ ' + (r.failed_step || r.failed_message) : null,
       r.commit_message ? (r.commit_short ? r.commit_short + ' ' : '') + String(r.commit_message).slice(0, 80) : null,
-      r.run_url ? 'Click to open the run in Azure DevOps' : null,
+      r.run_url ? 'Click to open the run in ' + (r.tool || 'Azure DevOps') : null,
     ].filter(Boolean).join('\n'))),
     // The newest failed run, with a short reason: the failed task (the part after the job name), else the error
     lastFail: lastFail ? { ...lastFail, reason: shortReason(lastFail) } : null,

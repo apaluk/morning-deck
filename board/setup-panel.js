@@ -29,6 +29,7 @@ export async function openSetupPanel({ get, send, preview, params, tab, onSaved,
     shared: Object.fromEntries(detail.shared.map((f) => [f.key, f.value ?? ''])),
     input: {},
     credMode: conn.set ? 'keep' : 'new', // keep | new | existing
+    newConn: { owner: '', input: {} }, // the connection that the user adds (an integration with more than one connection)
     existingId: conn.existing[0]?.id ?? '',
     candidates: [], // the items of the checklist: the selected ones, the ones of other widgets of this kind, the loaded ones
     hand: {}, // the row that the user types by hand
@@ -84,7 +85,47 @@ export async function openSetupPanel({ get, send, preview, params, tab, onSaved,
   // Connection
   const connBody = el('div', { class: 'ui-sec-body' });
   const sharedFields = () => detail.shared.map((f) => field(f, () => st.shared[f.key], (v) => { st.shared[f.key] = v; }));
+  // More than one connection (one for each owner): the list, Remove, and "Add a connection". A token goes straight to n8n.
+  async function addConnection() {
+    setError('');
+    try {
+      const res = await send('POST', `/api/setup/connections/${encodeURIComponent(detail.integration)}`, { owner: st.newConn.owner, mode: 'new', input: st.newConn.input });
+      st.newConn = { owner: '', input: {} };
+      applyConnections(res);
+      renderConnection();
+    } catch (e) { setError(e.message); }
+  }
+  async function removeConnection(owner) {
+    setError('');
+    try {
+      const res = await send('DELETE', `/api/setup/connections/${encodeURIComponent(detail.integration)}/${encodeURIComponent(owner)}`);
+      applyConnections(res);
+      setInfo(res.note ?? '');
+      renderConnection();
+    } catch (e) { setError(e.message); }
+  }
+  function applyConnections(res) {
+    conn.connections = res.connections;
+    conn.set = res.connections.some((c) => c.inN8n);
+    if (res.deploy && res.deploy.ok === false && !res.deploy.skipped) setInfo(`The connection is saved. The sync did not run: ${res.deploy.error}`);
+  }
+  function renderConnections() {
+    const parts = conn.connections.map((c) => el('div', { class: 'ui-ok' },
+      el('span', { class: 'ui-ok-mark' }, icon('check')),
+      el('div', { class: 'ui-ok-text' }, el('b', { text: c.owner || '(no owner)' }), el('span', { class: 'ui-cap', text: c.inN8n ? `n8n credential "${c.name}"` : `n8n credential "${c.name}" is missing in n8n` })),
+      btn({ text: 'Remove', kind: 'ghost', onClick: () => removeConnection(c.owner) })));
+    parts.push(el('details', { class: 'ui-fold', open: !conn.connections.length },
+      el('summary', {}, icon('chevron'), 'Add a connection'),
+      el('div', { class: 'ui-fold-inner' },
+        field({ key: 'owner', label: conn.by === 'owner' ? 'Owner' : 'Name', help: 'The user or organization of the repositories (the token reads this owner only), for example octo-org.' }, () => st.newConn.owner, (v) => { st.newConn.owner = v; }),
+        conn.fields.map((f) => field(f, () => st.newConn.input[f.key] ?? '', (v) => { st.newConn.input[f.key] = v; }, { help: f.help })),
+        el('div', { class: 'ui-help', text: conn.help }),
+        btn({ text: 'Add the connection', icon: 'plus', onClick: addConnection }))));
+    parts.push(...sharedFields());
+    connBody.replaceChildren(...parts);
+  }
   function renderConnection() {
+    if (conn.multiple) { renderConnections(); return; }
     const parts = [];
     if (conn.set && st.credMode === 'keep') {
       parts.push(el('div', { class: 'ui-ok' },
@@ -184,7 +225,7 @@ export async function openSetupPanel({ get, send, preview, params, tab, onSaved,
     try {
       const res = await send('POST', '/api/setup/lookup', {
         kind, values: { ...Object.fromEntries(Object.entries(st.shared).filter(([, v]) => !isEmpty(v))), [listKey]: rows }, input: typed,
-        saved: conn.set && st.credMode === 'keep',
+        saved: conn.set && (conn.multiple || st.credMode === 'keep'),
       });
       (res.items ?? []).forEach(addCandidate);
       for (const [k, v] of Object.entries(res.values ?? {})) if (k in st.shared && isEmpty(st.shared[k])) st.shared[k] = v;
@@ -307,7 +348,7 @@ export async function openSetupPanel({ get, send, preview, params, tab, onSaved,
   async function save() {
     setError('');
     setInfo('');
-    const credential = st.credMode === 'keep' ? { mode: 'keep' } : st.credMode === 'existing' ? { mode: 'existing', id: st.existingId } : { mode: 'new', name: '', input: st.input };
+    const credential = conn.multiple || st.credMode === 'keep' ? { mode: 'keep' } : st.credMode === 'existing' ? { mode: 'existing', id: st.existingId } : { mode: 'new', name: '', input: st.input };
     const shared = Object.fromEntries(Object.entries(st.shared).filter(([, v]) => !isEmpty(v)));
     submit.disabled = true;
     busyLine.hidden = false;

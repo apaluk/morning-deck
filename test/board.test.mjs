@@ -420,7 +420,7 @@ test('the Setup panel has the three sections, the connection line, the folded li
 test('a tablet and a phone: the Pipelines widget keeps a definite height (issue #18)', () => {
   // the compact widget is a size container (cards.css) and the ring uses cqh units: every parent between the grid item
   // and .mdk.pipes needs a definite height, or the widget collapses to 0 px in the narrow layout
-  assert.match(read('board/cards/cards.css'), /\.mdk\.pipes:not\(\.open\) \{ container-type: size;/);
+  assert.match(read('board/ui/ui.css'), /\.mdk\.pipes:not\(\.open\) \{ container-type: size;/);
   const css = read('board/board.css');
   const narrow = css.slice(css.indexOf('@media (max-width: 1099.98px)'));
   assert.ok(narrow.length < css.length, 'the narrow-layout block exists');

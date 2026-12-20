@@ -1,0 +1,194 @@
+{
+  "title": "GitHub (pull requests and Actions)",
+  "order": 7,
+  "credentials": {
+    "github": "githubApi"
+  },
+  "entry": "GitHub config",
+  "exit": "Store GitHub",
+  "perConnection": [
+    "Call GitHub"
+  ],
+  "nodes": [
+    "GitHub config",
+    "Call GitHub",
+    "GitHub snapshot",
+    "Store GitHub"
+  ],
+  "setup": {
+    "intro": "A fine-grained token reads the repositories of one owner (a user or an organization), so add one connection for each owner.",
+    "credential": {
+      "key": "github",
+      "multiple": true,
+      "by": "owner",
+      "defaultName": "GitHub",
+      "help": "GitHub → Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token. Resource owner: the user or organization of the repositories. Repository access: Only select repositories. Permissions (read-only): Metadata, Pull requests, Actions and Commit statuses (Checks too, if your PRs show their check results). An organization can ask an owner to approve the token first.",
+      "fields": [
+        {
+          "key": "token",
+          "label": "Fine-grained token",
+          "secret": true,
+          "help": "GitHub shows the token only one time, when you create it."
+        }
+      ]
+    },
+    "lookup": "Load the repositories of the connections",
+    "lookupHelp": "Add a connection first. The list shows the repositories that each token can read, and tells you when a permission is missing.",
+    "fields": [
+      {
+        "key": "apiUrl",
+        "label": "GitHub API address",
+        "required": false,
+        "default": "https://api.github.com",
+        "help": "github.com: leave https://api.github.com. (GitHub Enterprise Server: https://<host>/api/v3.)"
+      },
+      {
+        "key": "repos",
+        "label": "Repositories",
+        "type": "rows",
+        "columns": [
+          {
+            "key": "owner",
+            "label": "Owner",
+            "repeat": true,
+            "help": "github.com/<owner>/<repository>. It selects the connection."
+          },
+          {
+            "key": "repo",
+            "label": "Repository",
+            "help": "github.com/<owner>/<repository>"
+          },
+          {
+            "key": "label",
+            "label": "Label on the board",
+            "required": false,
+            "help": "A short name, for example android. Empty: the repository name."
+          }
+        ],
+        "help": "One row for each repository on the board."
+      },
+      {
+        "key": "workflows",
+        "label": "Workflows",
+        "type": "rows",
+        "columns": [
+          {
+            "key": "owner",
+            "label": "Owner",
+            "repeat": true,
+            "help": "github.com/<owner>/<repository>. It selects the connection."
+          },
+          {
+            "key": "repo",
+            "label": "Repository",
+            "repeat": true,
+            "help": "github.com/<owner>/<repository>"
+          },
+          {
+            "key": "workflow",
+            "label": "Workflow file",
+            "help": "The file in .github/workflows, for example ci.yml."
+          },
+          {
+            "key": "branch",
+            "label": "Branch",
+            "required": false,
+            "help": "Only the runs of this branch, for example main. Empty: all branches."
+          },
+          {
+            "key": "label",
+            "label": "Label on the board",
+            "required": false,
+            "help": "A short name, for example Android CI. Empty: the workflow file."
+          }
+        ],
+        "help": "One row for each workflow on the board."
+      }
+    ],
+    "link": {
+      "label": "Paste a link to a repository or a workflow",
+      "placeholder": "https://github.com/octo-org/demo-repo/actions/workflows/ci.yml",
+      "help": "Open the repository (or one of its workflows under Actions) and copy the address. It adds the repository, or the workflow."
+    },
+    "widgets": {
+      "gh-prs": {
+        "name": "GitHub pull requests",
+        "description": "Your PRs and the PRs that wait for your review",
+        "tool": "GitHub",
+        "badge": {
+          "text": "GH",
+          "color": "#24292f"
+        },
+        "title": "GitHub · pull requests",
+        "list": "repos",
+        "identity": [
+          "owner",
+          "repo"
+        ],
+        "noun": "repositories",
+        "shared": [
+          "apiUrl"
+        ],
+        "limits": [
+          {
+            "key": "reviewWaitHours",
+            "label": "Review waits longer than",
+            "type": "number",
+            "default": 24,
+            "unit": "hours",
+            "min": 1,
+            "max": 720,
+            "help": "A review request that waits for you longer than this is an amber notification."
+          }
+        ],
+        "emptyText": "No repositories selected yet."
+      },
+      "gh-actions": {
+        "name": "GitHub Actions",
+        "description": "How many runs of the workflows you select failed",
+        "tool": "GitHub",
+        "badge": {
+          "text": "GA",
+          "color": "#2da44e"
+        },
+        "title": "GitHub · Actions",
+        "list": "workflows",
+        "identity": [
+          "owner",
+          "repo",
+          "workflow",
+          "branch"
+        ],
+        "noun": "workflows",
+        "shared": [
+          "apiUrl"
+        ],
+        "limits": [
+          {
+            "key": "failWarn",
+            "label": "Failure rate: warning from",
+            "type": "number",
+            "default": 0.1,
+            "scale": 100,
+            "unit": "%",
+            "min": 0,
+            "max": 1,
+            "help": "For example 10."
+          },
+          {
+            "key": "failBad",
+            "label": "Failure rate: alert from",
+            "type": "number",
+            "default": 0.25,
+            "scale": 100,
+            "unit": "%",
+            "min": 0,
+            "max": 1,
+            "help": "For example 25."
+          }
+        ],
+        "emptyText": "No workflows selected yet."
+      }
+    }
+  }
+}

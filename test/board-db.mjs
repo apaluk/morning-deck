@@ -49,7 +49,7 @@ export async function startDemoDb() {
   const store = Object.fromEntries(buildWorkflow(exampleConfig).nodes.filter((n) => n.type === 'n8n-nodes-base.postgres').map((n) => [n.name, n.parameters.query]));
   const withData = (query, data) => query.replaceAll('$1', `'${JSON.stringify(data).replaceAll("'", "''")}'`);
   const now = new Date().toISOString();
-  const { crash, incidents, honeycomb, sprint, play, pipelines, ...prs } = demo;
+  const { crash, incidents, honeycomb, sprint, play, pipelines, github, ...prs } = demo;
   sql(withData(store['Store PRs'], { ...prs, generatedAt: now }));
   sql(withData(store['Store incidents'], { ...incidents, generatedAt: now }));
   sql(withData(store['Store honeycomb'], { ...honeycomb, generatedAt: now }));
@@ -61,6 +61,9 @@ export async function startDemoDb() {
   const shift = Date.now() - Date.parse('2026-11-22T10:00:00Z');
   const move = (t) => (t ? iso(Date.parse(t) + shift) : t);
   sql(withData(store['Store pipelines'], { ...pipelines, generatedAt: now, runs: pipelines.runs.map((r) => ({ ...r, startedAt: move(r.startedAt), finishedAt: move(r.finishedAt) })) }));
+  // the demo GitHub data is from the same past: the same move
+  const moveAll = (v) => (Array.isArray(v) ? v.map(moveAll) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, ['createdAt', 'updatedAt', 'requestedAt', 'startedAt', 'finishedAt'].includes(k) ? move(x) : moveAll(x)])) : v);
+  sql(withData(store['Store GitHub'], { ...moveAll(github), generatedAt: now }));
   sql(withData(store['Store Crashlytics'], { ...crash, generatedAt: now, apps: crash.apps.map((a) => retime(a, Date.now())) }));
   sql(withData(store['Store Play'], { ...play, generatedAt: now }));
 
@@ -86,6 +89,8 @@ export function demoWidgets(packages = []) {
     { id: 'play', kind: 'play', settings: { apps: [...demo.play.apps.map((a) => a.packageName), ...packages].map((packageName) => ({ packageName })), limits: { stalledDays: 3 } } },
     { id: 'sprint', kind: 'sprint', settings: { boards: [{ jql: demo.sprint.boards[0].jql }] } },
     { id: 'hc-slos', kind: 'hc-slos', settings: {} },
+    { id: 'gh-prs', kind: 'gh-prs', settings: { repos: demo.github.repos.map((r) => ({ owner: r.owner, repo: r.repo })), limits: { reviewWaitHours: 24 } } },
+    { id: 'gh-actions', kind: 'gh-actions', settings: { workflows: demo.github.workflows.map((w) => ({ owner: w.owner, repo: w.repo, workflow: w.workflow, branch: w.branch })), limits: { failWarn: 0.1, failBad: 0.25 } } },
     { id: 'hc-queries', kind: 'hc-queries', settings: { queries: demo.honeycomb.queries.map((q) => ({ label: q.label })) } },
   ];
 }

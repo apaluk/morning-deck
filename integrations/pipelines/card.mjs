@@ -1,9 +1,7 @@
 // The widget of the pipelines: the query, the template and the script (scripts/cards.mjs builds the cards from it). The
 // query reads only the views of view.sql and gets the settings of its widget as $1. See integrations/incidents/card.mjs for
 // the parts.
-import { SETTINGS, count, fileReader, lim, pick, rangeName } from '../../scripts/card-kit.mjs';
-
-const read = fileReader(import.meta.url);
+import { SETTINGS, count, lim, pick, rangeName, uiScript } from '../../scripts/card-kit.mjs';
 
 /** The name of the integration in board_errors and board_updates (view.sql). */
 export const name = 'Pipelines';
@@ -28,7 +26,7 @@ FROM board_pipelines p
 LEFT JOIN board_pipeline_runs r ON r.pipeline_id = p.pipeline_id AND r.pipeline = p.pipeline AND r.finished_at > now() - interval '\${range}'
 WHERE ${pick(SETTINGS, 'definitions', [['org', 'p.org'], ['project', 'p.project'], ['definitionId', 'p.pipeline_id']])}
 ORDER BY r.finished_at DESC NULLS LAST, p.pipeline`,
-      file: 'pipelines.hbs', opts: { title: PIPELINES_TITLE, emptyTitle: 'Pipelines', empty: 'No pipelines selected yet.', afterRender: read('pipeline-filter.js') },
+      file: 'pipelines.hbs', opts: { title: PIPELINES_TITLE, emptyTitle: 'Pipelines', empty: 'No pipelines selected yet.', afterRender: uiScript('runs.js') },
     }),
   },
 };

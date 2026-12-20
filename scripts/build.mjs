@@ -10,6 +10,8 @@
 // - Code sources use `__CONFIG__`, replaced with the config (without credentials). SQL files use `__SCHEMA__`,
 //   replaced with db/schema.sql.
 // - Credentials are written as "@credential:<key>" and resolved from config.credentials (a name, or { name, id }).
+//   A credential with setup.credential.multiple is a list (one connection for each owner): "@credential:<key>#<i>" is
+//   the i-th. The nodes of panel.json → perConnection are copied once for each connection (fanOut).
 // - The config is read through prepare() (scripts/widgets.mjs): a config from before the widgets is migrated, and the
 //   sections of the integrations and page.panels come from page.widgets. Only the panels of page.panels are kept.
 //   The board shows the data that they save in Postgres.
@@ -19,6 +21,7 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
 import { messageSql } from './cards.mjs';
 import { prepare } from './widgets.mjs';
 
@@ -89,7 +92,9 @@ export function buildWorkflow(raw) {
   // The message query gets the widgets as its own parameter (@param:widgets).
   const { credentials, ...withPage } = config;
   const { widgets: _widgets, tabs: _tabs, ...page } = withPage.page ?? {};
-  const publicConfig = { ...withPage, page };
+  // The Code nodes get the owners of the connections (never the credentials): the index in the list picks the copy of the node
+  const connections = Object.fromEntries(Object.values(PANELS).filter((p) => multipleKey(p)).map((p) => [multipleKey(p), connectionsOf(credentials, multipleKey(p)).map((c) => c.owner ?? null)]));
+  const publicConfig = { ...withPage, page, ...(Object.keys(connections).length ? { connections } : {}) };
   const configJson = JSON.stringify(publicConfig, null, 2);
   const lookup = (path) => {
     const value = path.split('.').reduce((o, k) => (o == null ? undefined : o[k]), config);
@@ -113,8 +118,10 @@ export function buildWorkflow(raw) {
       }
       if (value.startsWith('@credential:')) {
         // credentials.<key> is a name, or { name, id } to bind to an existing n8n credential
-        const cred = config.credentials?.[value.slice('@credential:'.length)];
-        if (!cred) throw new Error(`config value missing: credentials.${value.slice('@credential:'.length)}`);
+        const [key, at] = value.slice('@credential:'.length).split('#');
+        let cred = config.credentials?.[key];
+        if (Array.isArray(cred)) cred = cred[Number(at ?? NaN)];
+        if (!cred) throw new Error(`config value missing: credentials.${key}`);
         return typeof cred === 'string' ? { name: cred } : { id: cred.id, name: cred.name };
       }
       return value.replace(/%%([\w.]+)%%/g, (_, path) => lookup(path));
@@ -123,7 +130,74 @@ export function buildWorkflow(raw) {
     if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, fill(v)]));
     return value;
   };
-  return fill(selectPanels(workflowTemplate(), enabledPanels(config), { message: !!config.message?.enabled, sync: !!config.message?.syncFirst, manual: config.n8n?.schedule === MANUAL }));
+  const panels = enabledPanels(config);
+  const selected = selectPanels(workflowTemplate(), panels, { message: !!config.message?.enabled, sync: !!config.message?.syncFirst, manual: config.n8n?.schedule === MANUAL });
+  return fill(fanOut(selected, panels, config));
+}
+
+/** The key of the credential of a panel that holds a list of connections, or null. */
+const multipleKey = (panel) => (panel.setup?.credential?.multiple ? panel.setup.credential.key : null);
+/** The connections of a credential key as a list: [{ owner, name, id }]. A value from before the list is one connection. */
+export const connectionsOf = (credentials, key) => [].concat(credentials?.[key] ?? []).map((c) => (typeof c === 'string' ? { name: c } : c));
+
+// A fixed id for a node that the build adds: the same config gives the same workflow (the setup service compares the builds).
+const derivedId = (id, tag) => {
+  const h = createHash('sha1').update(`${id}:${tag}`).digest('hex');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+};
+const MAX_CONNECTIONS = 10; // the inputs of a Merge node
+
+/**
+ * An n8n node has one fixed credential, so a node cannot call an API with many tokens. For each node of
+ * panel.json → perConnection the build makes one copy for each connection, each with its own credential:
+ *   incoming → "<node> · connection" (Switch, the output is $json.connection) → "<node> · <owner>" (a copy, one for each
+ *   connection) → "<node> · all" (Merge, append) → what followed the node.
+ * With one connection the node stays as it is (no Switch, no Merge). With none, it is an error.
+ */
+function fanOut(wf, panels, config) {
+  let out = wf;
+  for (const name of panels) {
+    const panel = PANELS[name];
+    const key = multipleKey(panel);
+    if (!key || !panel.perConnection?.length) continue;
+    const list = connectionsOf(config.credentials, key);
+    if (!list.length) throw new Error(`config value missing: credentials.${key}`);
+    if (list.length > MAX_CONNECTIONS) throw new Error(`credentials.${key}: at most ${MAX_CONNECTIONS} connections`);
+    for (const nodeName of panel.perConnection) out = fanOutNode(out, nodeName, key, list);
+  }
+  return out;
+}
+
+function fanOutNode(wf, nodeName, key, list) {
+  const node = wf.nodes.find((n) => n.name === nodeName);
+  if (!node) return wf;
+  const withCredential = (n, i) => ({ ...n, credentials: Object.fromEntries(Object.entries(n.credentials ?? {}).map(([t, v]) => [t, v === `@credential:${key}` ? `@credential:${key}#${i}` : v])) });
+  if (list.length === 1) return { ...wf, nodes: wf.nodes.map((n) => (n === node ? withCredential(node, 0) : n)) };
+
+  const [x, y] = node.position ?? [0, 0];
+  const link = (target, index = 0) => ({ node: target, type: 'main', index });
+  const switchName = `${nodeName} · connection`;
+  const mergeName = `${nodeName} · all`;
+  const names = list.map((c, i) => `${nodeName} · ${c.owner || i + 1}`);
+  const copies = list.map((_, i) => ({ ...withCredential(structuredClone(node), i), id: derivedId(node.id, `copy${i}`), name: names[i], position: [x, y + i * 120] }));
+  const nodes = [
+    { id: derivedId(node.id, 'switch'), name: switchName, type: 'n8n-nodes-base.switch', typeVersion: 3.2, position: [x - 220, y],
+      parameters: { mode: 'expression', numberOutputs: list.length, output: '={{ $json.connection }}' } },
+    ...copies,
+    { id: derivedId(node.id, 'merge'), name: mergeName, type: 'n8n-nodes-base.merge', typeVersion: 3.2, position: [x + 240, y],
+      parameters: { numberInputs: list.length } },
+  ];
+  const connections = {};
+  for (const [src, outs] of Object.entries(wf.connections)) {
+    if (src === nodeName) continue;
+    connections[src] = { ...outs, main: outs.main.map((l) => l.map((c) => (c.node === nodeName ? { ...c, node: switchName } : c))) };
+  }
+  connections[switchName] = { main: names.map((n) => [link(n)]) };
+  names.forEach((n, i) => { connections[n] = { main: [[link(mergeName, i)]] }; });
+  if (wf.connections[nodeName]) connections[mergeName] = wf.connections[nodeName];
+  const groups = (wf.nodeGroups ?? []).map((g) => (g.nodeNames.includes(nodeName)
+    ? { ...g, nodeNames: g.nodeNames.flatMap((n) => (n === nodeName ? [switchName, ...names, mergeName] : [n])) } : g));
+  return { ...wf, nodes: [...wf.nodes.filter((n) => n !== node), ...nodes], connections, ...(wf.nodeGroups ? { nodeGroups: groups } : {}) };
 }
 
 // Keeps the nodes of the enabled panels and chains them: triggers → panel 1 → panel 2 → … → Load snapshots (→ Collect snapshots).

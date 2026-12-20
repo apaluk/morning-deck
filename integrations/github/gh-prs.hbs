@@ -1,0 +1,29 @@
+<div class="mdk ghp {{mode}} ui-widget ui-opens{{#if (expanded __PANEL__)}} open{{/if}}">
+{{#if (expanded __PANEL__)}}
+{{backLink __PANEL__}}
+<div class="ui-title-bar"><span class="ui-title one">__TITLE__</span>{{#each (ghLinks data)}}{{toolLink url text tip}}{{/each}}</div>
+<div class="ui-view-bar"><span></span><span class="ui-updated">updated {{agoText (ghUpdated data)}}</span></div>
+{{#each (ghGroups data)}}
+<details class="ghg ghg-{{key}}"{{#if open}} open{{/if}}>
+<summary class="ghg-h">{{label}} (<span class="hn">{{rows.length}}</span>)</summary>
+<div class="ghr ui-row ui-row-head"><span>Pull request</span><span>Author</span><span>Reviewers</span><span>Checks</span><span class="r">Comments</span><span class="r">Updated</span></div>
+{{#each rows}}
+<div class="ghr ui-row{{#if is_draft}} draft{{/if}}"><div class="one">{{#extLink url}}{{title}}{{/extLink}}{{#if is_draft}} <span class="ui-chip none">Draft</span>{{/if}}{{#if has_conflicts}} <span class="ui-error" title="Merge conflicts">⚠ conflicts</span>{{/if}}{{#if ../many}} <span class="ui-chip none">{{repo}}</span>{{/if}}</div><div class="one" title="Opened {{ago created_ms}} ago">{{author}}</div><div class="rvs">{{#each (votes reviewer_votes)}}<span class="ui-chip {{cls}}" title="{{name}}: {{label}}">{{mark}} {{short}}</span>{{else}}<span class="muted">–</span>{{/each}}</div><div class="bld {{build_state}}"><span class="ui-dot {{build_state}}"></span>{{#extLink failed_check_url}}{{buildText build_state failed_check}}{{/extLink}}</div><div class="r{{#if unresolved_comments}} bad{{/if}}">{{#if unresolved_comments}}{{unresolved_comments}} open{{else}}–{{/if}}</div><div class="r muted">{{ago updated_ms}}</div></div>
+{{/each}}
+</details>
+{{else}}
+<div class="ui-row-empty">No open pull requests.</div>
+{{/each}}
+{{else}}
+<div class="ui-title-bar"><span class="ui-title one">__TITLE__</span>{{#each (ghLinks data)}}{{toolLink url text tip}}{{/each}}</div>
+{{#with (ghCard data)}}
+<div class="pr-b">
+<div class="pb-l">
+<a class="pt ui-headline" href="{{viewUrl __PANEL__ true}}" title="Open all PRs"><b class="ui-num-l">{{mine}}</b><span class="ui-headline-label">my PRs</span>{{#if repos}}<i class="ui-headline-note">{{repos}}</i>{{/if}}</a>
+{{#each problems}}<a class="pt ui-count-row {{tone}}" href="{{viewUrl __PANEL__ true}}" title="Open the PRs"><span class="ui-count">{{#if n}}{{n}}{{else}}✓{{/if}}</span><span class="one">{{label}}</span></a>{{/each}}
+</div>
+{{tile tile (viewUrl __PANEL__ true) class="pt pt-review"}}
+</div>
+{{/with}}
+{{/if}}
+</div>

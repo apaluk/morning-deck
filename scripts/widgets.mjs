@@ -83,7 +83,7 @@ export function defaultSettings(kind) {
 /** The limits of a widget: the values it has, and the defaults for the rest. The alert is never below the warning. */
 export function limitsOf(kind, settings) {
   const limits = { ...Object.fromEntries((KINDS[kind]?.limits ?? []).map((l) => [l.key, l.default])), ...(settings?.limits ?? {}) };
-  if (kind === 'pipelines') limits.failBad = Math.max(Number(limits.failWarn), Number(limits.failBad));
+  if (kind === 'pipelines' || kind === 'gh-actions') limits.failBad = Math.max(Number(limits.failWarn), Number(limits.failBad));
   return limits;
 }
 /** A widget with its defaults filled in. */

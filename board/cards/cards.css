@@ -79,9 +79,6 @@
 .mdk .repo { margin-top: 14px; } .mdk .repo-h { font-size: var(--fs-l); font-weight: 600; }
 .mdk .prt.mine { grid-template-columns: minmax(0, 1fr) 160px 300px 90px 90px; } .mdk .prt.review { grid-template-columns: minmax(0, 1fr) 130px 160px 300px 90px 90px; }
 .mdk .prt .r.bad { color: var(--bad-ink); font-weight: 600; } .mdk .prt.draft { opacity: 0.7; }
-.mdk .rvs { display: flex; gap: 4px; flex-wrap: wrap; }
-.mdk .bld { display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mdk .bld.failed, .mdk .bld.failed a { color: var(--bad-ink); font-weight: 600; }
 .mdk .repo[hidden], .mdk .flt-clear[hidden] { display: none; }
 
 /* Incidents. The widget: my count with a bar by status and the time limit rows on the left, the unassigned tile on
@@ -176,38 +173,6 @@
 .mdk .spr-st .ui-dot { margin: 0 5px 1px 0; }
 .mdk .spr-st.progress, .mdk .spr-st.review { --c: var(--info); } .mdk .spr-st.test { --c: var(--warn); } .mdk .spr-st.done { --c: var(--good); }
 .mdk .spr-foot { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: var(--fs-s); }
-/* Pipelines: the ring widget; in the detail view the filter chips and one line per run */
-.mdk .pipe-ring a { color: inherit; text-decoration: none; }
-/* The compact widget fills the box and scales with it: the card row gets the box height (ui-opens), the widget is a
-   size container, and the ring and the text use container units (cqh, cqw). */
-.mdk.pipes:not(.open) { container-type: size; overflow: hidden; padding: 0 2px 2px; }
-.mdk .pipe-ring { display: flex; align-items: center; gap: max(10px, 4cqw); flex: 1; min-height: 0; }
-.mdk.pipes:not(.open) .pipe-ring { container-type: size; }
-.mdk .ring { position: relative; flex: none; width: min(100cqh - 4px, 52cqw); aspect-ratio: 1; cursor: pointer; }
-.mdk .ring path:hover { stroke-width: 15; } .mdk .ring [data-url] { cursor: pointer; }
-.mdk .ring-c b { font-size: max(15px, min(19cqh, 10cqw)); font-weight: 600; line-height: 1.1; }
-.mdk .ring-c span { font-size: max(11px, min(9cqh, 5cqw)); color: var(--muted); line-height: 1.2; }
-.mdk .ring-side { display: flex; flex-direction: column; justify-content: center; gap: max(4px, 4cqh); min-width: 0; flex: 1; font-size: max(10px, min(9.5cqh, 3.8cqw)); }
-.mdk .ring-side .big { font-size: max(19px, min(25cqh, 11cqw)); font-weight: 600; line-height: 1; }
-.mdk .ring-side .cap { font-size: 1.1em; color: var(--muted); }
-.mdk .ring-fail { display: flex; flex-direction: column; gap: 2px; min-width: 0; line-height: 1.3; }
-.mdk .ring-fail .when { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mdk .ring-fail .why { color: var(--bad-ink); font-weight: 500; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-.mdk .ring svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-.mdk .ring .s { stroke: var(--good); } .mdk .ring .f { stroke: var(--bad); } .mdk .ring .c, .mdk .ring .e { stroke: var(--none); }
-.mdk .ring-c { position: absolute; inset: 0; pointer-events: none; display: flex; flex-direction: column; align-items: center; justify-content: center; }
-.mdk .ring-stats { display: block; cursor: pointer; }
-.mdk.pipes.open { gap: 6px; }
-.mdk .prun { grid-template-columns: minmax(140px, 240px) 140px minmax(0, 1fr) 90px 110px; }
-.mdk .prun .bld { min-width: 0; }
-.mdk .prun .commit { min-width: 0; line-height: 1.35; }
-.mdk .prun .sha { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: var(--fs-s); font-weight: 500; }
-.mdk .prun .fail { grid-column: 1 / -1; display: flex; gap: 8px; min-width: 0; padding: 6px 10px; border-radius: 6px; background: var(--bad-bg); color: var(--bad-ink); font-size: var(--fs-s); }
-.mdk .prun .fail b { flex: none; font-weight: 600; }
-.mdk .prun .fail .one { opacity: 0.85; }
-.mdk .prun .bld.failed .one { color: var(--bad-ink); font-weight: 600; }
-.mdk.pipes.f-succeeded .prun[data-result]:not([data-result="succeeded"]) { display: none; }
-.mdk.pipes.f-failed .prun[data-result]:not([data-result="failed"]) { display: none; }
 
 /* Phone, tablet and narrow widgets. The board layout (stacked on a phone, two columns on a tablet) is in board/board.css;
    here each widget adapts to its own width (container queries) and to touch screens. */
@@ -286,7 +251,7 @@
 /* the detail views (tables) on a narrow screen: the shared rules are in ui.css; here the columns that differ */
 @container (max-width: 760px) {
   .mdk .prun .fail { grid-column: 1 / -1; }
-  .mdk .prt.ui-row-head, .mdk .prun.ui-row-head { display: none; }
+  .mdk .prt.ui-row-head, .mdk .prun.ui-row-head, .mdk .ghr.ui-row-head { display: none; }
   .mdk .inc-t.ui-row-head { grid-template-columns: minmax(0, 1fr) !important; } .mdk .inc-t.ui-row-head > :not(:first-child) { display: none; }
   .mdk .prt .one, .mdk .inc-t .one { white-space: normal; }
   .mdk.cc.open .cc-grid { gap: 8px 24px; } .mdk.cc.open .ui-num-l { font-size: var(--fs-num-l); } .mdk.cc.open .ui-num-m { font-size: var(--fs-num-m); }
@@ -299,3 +264,8 @@
 }
 /* an empty widget has the class of its widget only for the layout: none of its styles */
 .mdk.empty { display: block !important; height: auto; cursor: auto !important; container-type: normal !important; padding: 8px; }
+/* GitHub pull requests: the rows of the groups of the detail view (the chips, the build cell and the headline are Board UI) */
+.mdk .ghg { margin-top: 14px; } .mdk .ghg-h { font-size: var(--fs-l); font-weight: 600; cursor: pointer; }
+.mdk .ghr { grid-template-columns: minmax(0, 1fr) 130px 160px 240px 90px 90px; }
+.mdk .ghr .r.bad { color: var(--bad-ink); font-weight: 600; } .mdk .ghr.draft { opacity: 0.7; }
+
