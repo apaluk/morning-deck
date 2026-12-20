@@ -262,7 +262,7 @@ async function startN8n(url) {
 }
 
 /**
- * The passwords of Postgres and of the read-only database role of the board are in .env (git-ignored).
+ * The passwords of Postgres and of the database roles of the board (board_ro, board_rw) are in .env (git-ignored).
  * docker-compose.yml needs them. Generates the missing ones. Returns the Postgres password.
  * An .env from before the rename has GRAFANA_DB_PASSWORD: it counts as BOARD_DB_PASSWORD (docker-compose.yml reads both).
  */
@@ -279,6 +279,7 @@ function ensurePasswords() {
   const missing = {
     POSTGRES_PASSWORD: randomBytes(24).toString('hex'),
     BOARD_DB_PASSWORD: randomBytes(24).toString('hex'),
+    BOARD_RW_PASSWORD: randomBytes(24).toString('hex'),
   };
   for (const key of Object.keys(missing)) if (env[key]) delete missing[key];
   if (env.GRAFANA_DB_PASSWORD) delete missing.BOARD_DB_PASSWORD;

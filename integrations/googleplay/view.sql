@@ -1,4 +1,4 @@
--- The views of Google Play (the snapshot panel_state 'play', and the release and rollout logs of db/schema.sql).
+-- The views of Google Play (the snapshot panel_state 'play', and the release and rollout logs of db/migrations/).
 -- db-init runs this file after db/board.sql (scripts/db-views.mjs). The widget and the notifications of this
 -- integration read only these views.
 

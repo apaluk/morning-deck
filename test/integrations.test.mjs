@@ -19,7 +19,7 @@ const read = (name, file) => readFileSync(join(ROOT, 'integrations', name, file)
 const code = (sql) => sql.replace(/--.*$/gm, '');
 const panelJson = (name) => JSON.parse(read(name, 'panel.json'));
 /** The key of the snapshot in panel_state that the Store node of the integration writes. */
-const snapshotKey = (name) => /INSERT INTO panel_state \(panel, data, generated_at\)\s*VALUES \('(\w+)'/.exec(read(name, 'store.sql'))?.[1];
+const snapshotKey = (name) => /INSERT INTO panel_state \(user_id, panel, data, generated_at\)\s*VALUES \(\$2::text, '(\w+)'/.exec(read(name, 'store.sql'))?.[1];
 /** The views that view.sql creates. */
 const viewsOf = (name) => [...read(name, 'view.sql').matchAll(/^CREATE VIEW (\w+) AS/gm)].map((m) => m[1]);
 /** The board objects that a SQL text names (board_array is the function of db/board.sql). */
@@ -148,10 +148,13 @@ test('in Postgres: the views use only their snapshot, and the widgets and the br
   }
   const { RO_PASSWORD } = await import('./board-db.mjs');
   const postgres = (await import('postgres')).default;
-  const ro = postgres({ host: '127.0.0.1', port: db.port, user: 'board_ro', password: RO_PASSWORD, database: 'morning_deck', onnotice: () => {} });
+  const ro = postgres({ host: '127.0.0.1', port: db.port, user: 'board_ro', password: RO_PASSWORD, database: 'morning_deck', onnotice: () => {}, connection: { 'app.user_id': 'local' } });
   after(() => ro.end());
-  await assert.rejects(ro.unsafe('SELECT * FROM panel_state'), /permission denied/, 'board_ro cannot read the snapshots');
-  await assert.rejects(ro.unsafe("INSERT INTO panel_state VALUES ('x', '{}', now())"), /read-only|permission denied/, 'board_ro cannot write');
+  const bare = postgres({ host: '127.0.0.1', port: db.port, user: 'board_ro', password: RO_PASSWORD, database: 'morning_deck', onnotice: () => {} });
+  after(() => bare.end());
+  assert.equal((await bare.unsafe('SELECT * FROM panel_state')).length, 0, 'board_ro reads no snapshot without a user id (row security)');
+  assert.ok((await ro.unsafe('SELECT * FROM panel_state')).length > 0, 'and the snapshots of its user with one');
+  await assert.rejects(ro.unsafe("INSERT INTO panel_state (user_id, panel, data, generated_at) VALUES ('local', 'x', '{}', now())"), /read-only|permission denied/, 'board_ro cannot write');
   for (const p of PARTS) {
     // the widgets of the demo board of this kind (they select the demo data) and a widget with the default settings
     const widgets = [...demoWidgets().filter((w) => p.kinds[w.kind]), ...sampleWidgets(p.name)];

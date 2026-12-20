@@ -31,7 +31,7 @@ flowchart TB
   end
 
   subgraph brd["Board"]
-    init["db-init<br/><i>schema, views, board_ro</i>"]
+    init["db-init<br/><i>migrations, views, board_ro</i>"]
     board["board service<br/><i>notification panel, widgets, layout</i>"]
     setup["setup service<br/><i>API: widgets, connections, settings</i>"]
   end
@@ -44,7 +44,7 @@ flowchart TB
   views -- "SELECT as board_ro" --> board
   board -- ":3000" --> you
   board -. "/api/setup/* + token" .-> setup
-  setup -. "config.json, credentials, deploy" .-> panels
+  setup -. "config (Postgres), credentials, deploy" .-> panels
   you -. "Rerun / Rebuild / Run build" .-> action
   action -. "retry or queue a build" .-> ado
 
@@ -80,16 +80,23 @@ on errors. A wrong credential then breaks only that integration. The notificatio
 The build, the server and `db-init` collect the parts of all folders. Delete the folder, and the integration is gone
 from the workflow, the database views, the board and the notifications. The frame stays shared: the notification panel
 (the health lines, the sort, the limit of 8), the range chooser, `board/cards/cards.css` and `helpers.js`, the layout,
-`db/schema.sql` and Board UI. `test/integrations.test.mjs` checks the contract: the views read only the snapshot of their
+the migrations (`db/migrations/`) and Board UI. `test/integrations.test.mjs` checks the contract: the views read only the snapshot of their
 integration, a widget reads only the views of its integration, and the notifications run as `board_ro`.
 
-**The board reads through views.** The role `board_ro` can read only the `board_*` views. The views turn the
+**All data has an owner.** The rows of the snapshots and the Play logs have a `user_id` (today the one user is `local`), and the
+config, its history, the layout and the workflow id are rows of that user (`scripts/store.mjs`). The database is the truth:
+it makes one user's data safe from another's before there is a second user. `config.json` is only a git-ignored copy that
+each save writes, so `npm run deploy` and the commit check keep working. The board and the setup service use the role
+`board_rw`, which can read and write only these settings, so neither service gets the password of the owner.
+
+**The board reads through views.** The role `board_ro` can read only the `board_*` views, and row security shows each user only the rows of `app.user_id`, which the board sets in every transaction. With no user id a query gets no rows. The views turn the
 snapshots into columns. When a snapshot changes its shape, change the view, not the widget. `db-init` runs at each
-start (`db/schema.sql`, `db/board.sql`, the `view.sql` of each integration, then `db/board-end.sql`), so the schema and
-the views are always current. `board_errors` and `board_updates` are made of the views `board_errors_<name>` and
+start (the migrations, `db/board.sql`, the `view.sql` of each integration, then `db/board-end.sql`), so the schema and
+the views are always current. The migrations (`db/migrations/`) run once each, not in each Store query, so a change of a table
+costs nothing at each sync. `board_errors` and `board_updates` are made of the views `board_errors_<name>` and
 `board_updates_<name>` of each integration.
 
-**Only `$1` in SQL.** The Store nodes send the snapshot as one parameter. The SQL text never contains data, so
+**Only `$1` and `$2` in SQL.** The Store nodes send the snapshot as `$1` and the owner of the rows (the user id) as `$2`. The SQL text never contains data, so
 data cannot change the query. The board does the same: it replaces `${range}` and `${platform}` only with values
 from a fixed list.
 
@@ -108,8 +115,8 @@ need: `ui.css` has the styles, `ui.js` has the Handlebars helpers. A widget temp
 `ui-` and keeps only its own rules in `board/cards/cards.css`. The page loads `ui.js` before the helpers of the widgets.
 The catalogue is [docs/ui.md](ui.md).
 
-**The server saves the layout.** The layout is a file in the volume `board_data`, not in `config.json` and not in the
-browser. It survives an update and works from each browser. The server accepts a write only from the page of the board.
+**The server saves the layout.** The layout is a row in Postgres, not in the browser. It survives an update and works
+from each browser. The server accepts a write only from the page of the board.
 The rules of the merge: a widget that you removed stays away, a new widget goes to the bottom, and a layout that you
 never changed follows the new default places. Each widget has a key that never changes, because the layout uses it.
 
@@ -121,7 +128,7 @@ look at the data, not about what is fetched, so the workflow does not know them 
 first. A test checks that.
 
 **An integration turns off cleanly.** An integration that is not in `page.panels` has no nodes in the workflow and no
-widgets. The server reads `config.json` again when it changes.
+widgets. The board reads the config again when its version in Postgres changes.
 
 **One threshold for one fact.** The Crashlytics limits (`crashFreeMin`, `anrMax`) color the numbers, draw the red line
 of the graphs and make the notifications. The values of the Google Play limits for bad behavior are 98.91 and 0.47.
@@ -131,7 +138,7 @@ agree. It sends nothing on the dates of `message.skipDates` or when no notificat
 as a second small chain in the same workflow. With `message.syncFirst` it starts a sync first, unless the data is
 fresh.
 
-**A widget is a view on a shared sync.** A widget is `{ id, kind, title, settings }` in `config.json` → `page.widgets`.
+**A widget is a view on a shared sync.** A widget is `{ id, kind, title, settings }` in the config → `page.widgets`.
 Its settings hold the selection (the repos, queues or apps that it shows), the settings of the kind (for example the
 Crashlytics scope: all versions or the latest release) and its own alert limits. You can add many widgets of one kind.
 The integration section of `config.json` (for example `pipelines`) holds the shared fields (the site, your login) and the
@@ -149,7 +156,7 @@ query parameter.
 Board settings). The service `setup` has no published port. Only the board server calls it, through `/api/setup/*`, and adds
 the token `SETUP_TOKEN` of `.env`. The service also checks the `Host` and the `Origin`. The board server accepts a change only
 from its own page (the `Origin` and a JSON body). Without Docker, `npm run board` starts the service in the same process. A
-save writes `config.json` and deploys the workflow only when the build changes: a change of limits or titles needs no deploy.
+save writes the config and deploys the workflow only when the build changes: a change of limits or titles needs no deploy.
 An n8n node has one fixed credential and a Code node cannot call an API with one, so for an integration with one connection for each owner the build copies the API node for each connection (Switch, copies, Merge).
 
 Tokens go from the Setup panel into n8n credentials. They are never saved in a file and never sent back.
@@ -260,6 +267,6 @@ Notification: the sprint ends in 2 days or less and tickets are not done (blue).
 ## Setup and deploy
 
 `npm run setup` runs the first steps in the terminal, only when they are necessary (n8n, its API key, the database). Then it
-opens the board. You add the widgets there: the setup service creates the n8n credentials, writes `config.json` and deploys. `npm run deploy` builds the workflow and
+opens the board. You add the widgets there: the setup service creates the n8n credentials, saves the config and deploys. `npm run deploy` builds the workflow and
 replaces the nodes of the workflow in `N8N_WORKFLOW_ID`. Changes made in the n8n editor are lost, so copy them into
 the repo first.

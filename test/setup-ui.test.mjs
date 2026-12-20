@@ -1,13 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createSetupApp, startSetupApi, fieldProblems } from '../scripts/setup-ui.mjs';
 import { PANELS } from '../scripts/build.mjs';
 import { ROOT, exampleConfig } from './harness.mjs';
+import { createFakeStore } from './fake-store.mjs';
 
 // A fake n8n: the public API calls that the setup service uses, and the health and webhook URLs.
 function fakeN8n({ credentials = [], workflows = {} } = {}) {
@@ -41,16 +42,17 @@ function setup({ config = null, n8n = fakeN8n(), key = 'good-key', extraEnv = ''
   const configFile = join(dir, 'config.json');
   const envFile = join(dir, '.env');
   writeFileSync(envFile, `N8N_URL=http://n8n.test\nN8N_API_KEY=${key}\n${extraEnv}`);
-  if (config) writeFileSync(configFile, JSON.stringify(config));
-  const app = createSetupApp({ configFile, envFile, env: { SETUP_TOKEN: 'test-token', ...env }, makeApi: n8n.makeApi, fetchImpl, wait: 0, httpGet: async () => { throw new Error('no network in tests'); } });
-  const read = () => JSON.parse(readFileSync(configFile, 'utf8'));
+  // The mirror file: the store writes it after each save, like the local mode of the real store
+  const store = createFakeStore({ config, mirrorFile: configFile });
+  const app = createSetupApp({ store, envFile, env: { SETUP_TOKEN: 'test-token', ...env }, makeApi: n8n.makeApi, fetchImpl, wait: 0, httpGet: async () => { throw new Error('no network in tests'); } });
+  const read = () => store.state.config;
   const call = (route, body) => {
     const [method, path] = route.split(' ');
     const fn = app.findRoute(method, path);
     if (!fn) throw new Error(`no route ${route}`);
     return fn(body ?? {});
   };
-  return { app, n8n, configFile, envFile, read, call };
+  return { app, n8n, store, configFile, envFile, read, call };
 }
 const base = { n8n: exampleConfig.n8n, credentials: { postgres: { name: 'DB', id: 'db1' } }, page: { ...exampleConfig.page, widgets: [] } };
 const HC_SECRET = { mode: 'new', name: '', input: { keyId: 'hcxmk_id', keySecret: 'top-secret' } };
@@ -102,7 +104,7 @@ test('the picker: every kind with the number of widgets on the board; no secret 
 });
 
 test('add a widget with a new connection: the token goes only to n8n, and the workflow is deployed', async () => {
-  const { call, n8n, read, configFile, envFile } = setup({ config: base });
+  const { call, n8n, read, store, configFile, envFile } = setup({ config: base });
   const res = await call('POST /api/widgets', { kind: 'hc-slos', title: ' Prod SLOs ', settings: {}, shared: HC_SHARED, credential: HC_SECRET });
   assert.equal(res.ok, true);
   assert.equal(res.widget.title, 'Prod SLOs');
@@ -114,9 +116,12 @@ test('add a widget with a new connection: the token goes only to n8n, and the wo
   assert.equal(config.honeycomb.environment, 'prod');
   assert.deepEqual(config.page.panels, ['honeycomb'], 'the integration is on because a widget uses it');
   assert.equal(config.page.widgets[0].id, res.widget.id);
-  assert.ok(!readFileSync(configFile, 'utf8').includes('top-secret'));
-  assert.ok(existsSync(configFile + '.bak'), 'the config from before this run is kept');
-  assert.match(readFileSync(envFile, 'utf8'), /^N8N_WORKFLOW_ID=w1$/m);
+  assert.ok(!JSON.stringify(store.state).includes('top-secret'), 'no token in the store');
+  assert.ok(!readFileSync(configFile, 'utf8').includes('top-secret'), 'no token in the mirror file');
+  assert.deepEqual(JSON.parse(readFileSync(configFile, 'utf8')), config, 'the mirror file is the saved config');
+  assert.equal(store.state.history.length, 1, 'each save is in the history');
+  assert.equal(store.state.workflowId, 'w1', 'the workflow id is in the store');
+  assert.match(readFileSync(envFile, 'utf8'), /^N8N_WORKFLOW_ID=w1$/m, '.env keeps it for npm run deploy');
   assert.ok(n8n.workflows.w1.nodes.some((n) => n.name === 'Call Honeycomb'));
   for (const out of [await call('GET /api/widgets'), await call('GET /api/kinds'), await call('GET /api/kinds/hc-slos'), res]) assert.ok(!JSON.stringify(out).includes('top-secret'));
   assert.equal((await call('GET /api/kinds/hc-slos')).connection.set, true);
@@ -187,8 +192,9 @@ test('lookup: runs the integration hook with the typed token, saves nothing, and
   const dir = mkdtempSync(join(tmpdir(), 'md-setup-'));
   writeFileSync(join(dir, '.env'), 'N8N_API_KEY=good-key\n');
   const seen = [];
+  const store = createFakeStore();
   const app = createSetupApp({
-    configFile: join(dir, 'config.json'), envFile: join(dir, '.env'), env: { SETUP_TOKEN: 't' }, makeApi: n8n.makeApi, fetchImpl: n8n.fetchImpl,
+    store, envFile: join(dir, '.env'), env: { SETUP_TOKEN: 't' }, makeApi: n8n.makeApi, fetchImpl: n8n.fetchImpl,
     httpGet: async (url, auth) => { seen.push([url, auth.password]); return url.includes('connectionData') ? { authenticatedUser: { properties: { Account: { $value: 'me@demo.example' } } } } : { value: [{ name: 'web' }, { name: 'app' }] }; },
   });
   const run = (body) => app.findRoute('POST', '/api/lookup')(body);
@@ -199,7 +205,7 @@ test('lookup: runs the integration hook with the typed token, saves nothing, and
   assert.deepEqual(seen[0], ['https://dev.azure.com/demo-org/Demo/_apis/git/repositories?api-version=7.1', 'tok']);
   await assert.rejects(run({ kind: 'prs', values: { repos: [{ org: 'a', project: 'b' }] }, input: {} }), /Type the Personal Access Token first/);
   await assert.rejects(run({ kind: 'prs', values: { repos: [{ org: 'a', project: 'b' }] }, input: {}, saved: true }), /connection is not saved yet/);
-  assert.ok(!existsSync(join(dir, 'config.json')), 'a lookup saves nothing');
+  assert.equal(store.state.config, null, 'a lookup saves nothing');
 });
 
 test('the service answers only the board: the token, this computer and its own origin', async () => {
@@ -224,14 +230,14 @@ test('the service answers only the board: the token, this computer and its own o
     assert.equal((await get('/api/widgets/w1', { method: 'DELETE', headers: { 'x-setup-token': 'test-token' } })).status, 404);
   } finally { server.close(); }
   // an empty SETUP_TOKEN: the token is random, so every request fails
-  const closed = createSetupApp({ env: { SETUP_TOKEN: '' }, configFile: join(tmpdir(), 'none.json') });
+  const closed = createSetupApp({ env: { SETUP_TOKEN: '' }, store: createFakeStore() });
   assert.notEqual(closed.token, '');
 });
 
 test('startSetupApi starts the service in this process on a free port', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'md-setup-'));
   writeFileSync(join(dir, '.env'), 'N8N_API_KEY=good-key\n');
-  const { server, url, token } = await startSetupApi({ env: { SETUP_TOKEN: 'abc' }, configFile: join(dir, 'config.json'), envFile: join(dir, '.env') });
+  const { server, url, token } = await startSetupApi({ env: { SETUP_TOKEN: 'abc' }, store: createFakeStore(), envFile: join(dir, '.env') });
   try {
     assert.equal(token, 'abc');
     const res = await fetch(`${url}/api/ping`, { headers: { 'X-Setup-Token': token } });
@@ -257,7 +263,7 @@ test('the morning message: the signature of the webhook address goes only to n8n
   assert.deepEqual(n8n.created, [{ name: 'Teams webhook', type: 'httpQueryAuth', data: { name: 'sig', value: 'S3cr3t-Sig_Value' } }]);
   assert.equal(read().message.webhookUrl, 'https://prod-01.example.com/workflows/abc/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0');
   assert.deepEqual(read().credentials.teams, { id: 'c1', name: 'Teams webhook' });
-  assert.ok(!readFileSync(configFile, 'utf8').includes('S3cr3t'), 'the signature is not in config.json');
+  assert.ok(!readFileSync(configFile, 'utf8').includes('S3cr3t'), 'the signature is not in the mirror file');
   const shown = JSON.stringify(await call('GET /api/settings'));
   assert.ok(!shown.includes('S3cr3t') && !shown.includes('prod-01'), 'the board does not get the address');
   // a later save without an address keeps the webhook
@@ -395,7 +401,7 @@ test('connections: add one for each owner; the token goes only into a new n8n cr
   assert.deepEqual(n8n.created.map((c) => [c.type, c.name, c.data.accessToken, c.data.server]), [
     ['githubApi', 'GitHub · octo-org', 'github_pat_SECRET1', 'https://api.github.com'], ['githubApi', 'Acme token', 'github_pat_SECRET2', 'https://api.github.com']]);
   assert.deepEqual(read().credentials.github, [{ owner: 'octo-org', name: 'GitHub · octo-org', id: 'c1' }, { owner: 'acme', name: 'Acme token', id: 'c2' }]);
-  assert.ok(!readFileSync(configFile, 'utf8').includes('SECRET'), 'no token in config.json');
+  assert.ok(!readFileSync(configFile, 'utf8').includes('SECRET'), 'no token in the mirror file');
   assert.ok(!JSON.stringify(await call('GET /api/connections/github')).includes('SECRET'));
   // the same owner again replaces its connection
   await call('POST /api/connections/github', { owner: 'acme', input: { token: 'github_pat_SECRET3' } });
@@ -405,7 +411,7 @@ test('connections: add one for each owner; the token goes only into a new n8n cr
   await assert.rejects(call('POST /api/connections/prs', { owner: 'x' }), /one connection only/);
 });
 
-test('connections: remove one only from config.json; the n8n credential stays, and the answer says so', async () => {
+test('connections: remove one only from the config; the n8n credential stays, and the answer says so', async () => {
   const n8n = fakeN8n({ credentials: [{ id: 'g1', name: 'GitHub · octo-org', type: 'githubApi' }, { id: 'g2', name: 'GitHub · acme', type: 'githubApi' }] });
   const { call, read } = setup({ config: { ...base, credentials: { ...base.credentials, github: [{ owner: 'octo-org', name: 'GitHub · octo-org', id: 'g1' }, { owner: 'acme', name: 'GitHub · acme', id: 'g2' }] } }, n8n });
   const res = await call('DELETE /api/connections/github/acme');
@@ -444,4 +450,14 @@ test('connections: a connection whose n8n credential is gone does not count; the
   assert.equal(deploy.ok, false);
   assert.match(deploy.error, /GitHub \(pull requests and Actions\): no n8n credential yet/);
   assert.match(deploy.error, /the n8n credential "GitHub · octo-org" of octo-org does not exist any more/);
+});
+
+test('the mirror file: each save writes it, and the commit check finds a personal value in it', async () => {
+  const { personalValues } = await import('../scripts/check-staged.mjs');
+  const { call, configFile } = setup({ config: base });
+  await call('POST /api/tabs', { name: 'Work' });
+  const mirror = JSON.parse(readFileSync(configFile, 'utf8'));
+  assert.ok(mirror.page.tabs.some((t) => t.name === 'Work'), 'the mirror is the saved config');
+  const withValue = { ...mirror, azure: { org: 'contoso-private' } };
+  assert.ok(personalValues(withValue, exampleConfig).some(([, v]) => v === 'contoso-private'));
 });

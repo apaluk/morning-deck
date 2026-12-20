@@ -1,29 +1,35 @@
 // The board server (scripts/board-server.mjs) with a fake database: the variables, the rows and the errors of the cards,
-// the files that it sends, the same-origin check and the layout file.
+// the files that it sends, the same-origin check and the layout in the store.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtempSync, existsSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { createBoardApp } from '../scripts/board-server.mjs';
 import { buildBoard } from '../scripts/board.mjs';
-
-const dirs = [];
-const tmp = () => { const d = mkdtempSync(join(tmpdir(), 'md-board-')); dirs.push(d); return d; };
-after(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
+import { createFakeStore } from './fake-store.mjs';
 
 // A fake database: remembers the queries. `answer(text)` gives the rows (or throws).
+// begin(fn) is a transaction: set_config of the user id is recorded in `users` (one entry for each data query), not in `queries`.
 function fakeSql(answer = () => [{ n: 1 }]) {
   const queries = [];
   const this_params = [];
-  return { queries, params: this_params, unsafe: async (text, params = []) => { queries.push(text); this_params.push(params); return answer(text); } };
+  const users = [];
+  const unsafe = async (text, params = []) => { queries.push(text); this_params.push(params); return answer(text); };
+  const begin = async (fn) => {
+    let user;
+    const tx = { unsafe: async (text, params = []) => {
+      if (text.includes('set_config')) { user = params[0]; return []; }
+      users.push(user);
+      return unsafe(text, params);
+    } };
+    return fn(tx);
+  };
+  return { queries, params: this_params, users, unsafe, begin };
 }
 
 // Starts the app on a free port. request() sends a request with the given headers (a Host and an Origin of this server by default).
 // tabs and boards: the tabs, and the board of each tab (a tab without an entry has `board`)
-async function start({ sql = fakeSql(), env = {}, dataDir = tmp(), board = buildBoard(), tabs, boards = {} } = {}) {
-  const app = createBoardApp({ sql, getBoard: (id) => boards[id] ?? board, getTabs: tabs ? () => tabs : undefined, dataDir, env });
+async function start({ sql = fakeSql(), env = {}, store = createFakeStore(), board = buildBoard(), tabs, boards = {} } = {}) {
+  const app = createBoardApp({ sql, getBoard: (id) => boards[id] ?? board, getTabs: tabs ? () => tabs : undefined, store, env });
   const server = http.createServer(app.handler());
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const { port } = server.address();
@@ -38,7 +44,7 @@ async function start({ sql = fakeSql(), env = {}, dataDir = tmp(), board = build
     req.on('error', reject);
     req.end(body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body));
   });
-  return { app, port, request, sql, dataDir };
+  return { app, port, request, sql, store };
 }
 
 test('/api/cards: the variables come only from the lists; anything else is HTTP 400 and no query runs', async () => {
@@ -54,6 +60,7 @@ test('/api/cards: the variables come only from the lists; anything else is HTTP 
   assert.match(sprint, /s\.platform = 'ios'/);
   assert.ok(sql.queries.some((q) => q.includes("interval '30d'")));
   assert.ok(sql.queries.every((q) => !q.includes('${')), 'no variable is left in a query');
+  assert.ok(sql.users.length > 0 && sql.users.every((u) => u === 'local'), 'every card query runs in a transaction with the user id');
   // no range and no platform: the defaults of the dashboard (7 days, all)
   sql.queries.length = 0;
   await request('GET', '/api/cards');
@@ -120,7 +127,7 @@ test('files: only the fixed list; no path can leave it; only this computer', asy
 });
 
 test('the layout: default first; a saved layout is read back; a write needs the Origin of the page', async () => {
-  const { request, dataDir } = await start();
+  const { request, store } = await start();
   const first = (await request('GET', '/api/layout')).json();
   const defaults = buildBoard().cards.filter((c) => !c.header);
   assert.deepEqual(Object.keys(first.places), defaults.map((c) => c.key), 'the range chooser is not in the grid');
@@ -139,10 +146,10 @@ test('the layout: default first; a saved layout is read back; a write needs the 
   assert.equal((await request('PUT', '/api/layout', { body: '{nope' })).status, 400);
   assert.equal((await request('PUT', '/api/layout', { body: { places: { nope: { x: 0, y: 0, w: 1, h: 1 } } } })).status, 400);
   assert.equal((await request('PUT', '/api/layout', { body: { places: { prs: { x: 30, y: 0, w: 1, h: 1 } } } })).status, 400);
-  assert.equal(existsSync(join(dataDir, 'layout.json')), false, 'nothing was saved by a refused request');
+  assert.equal(store.state.layout, null, 'nothing was saved by a refused request');
 
   assert.equal((await request('PUT', '/api/layout', { body: { places } })).status, 200);
-  const saved = JSON.parse(readFileSync(join(dataDir, 'layout.json'), 'utf8'));
+  const saved = store.state.layout;
   assert.deepEqual(Object.keys(saved), ['tabs'], 'a layout for each tab');
   assert.deepEqual(Object.keys(saved.tabs), ['main']);
   assert.deepEqual(Object.keys(saved.tabs.main), ['places', 'defaults']);
@@ -154,7 +161,7 @@ test('the layout: default first; a saved layout is read back; a write needs the 
 
   // the layout stays until the next Save; a Save with the first places puts the board back
   assert.equal((await request('DELETE', '/api/layout')).status, 404);
-  assert.ok(existsSync(join(dataDir, 'layout.json')), 'no request removes the saved layout');
+  assert.ok(store.state.layout, 'no request removes the saved layout');
   assert.equal((await request('PUT', '/api/layout', { body: { places: first.places } })).status, 200);
   assert.deepEqual((await request('GET', '/api/layout')).json().places, first.places);
 });
@@ -186,18 +193,18 @@ test('?tab=: /api/board, /api/cards and /api/layout use the widgets of the tab; 
   assert.deepEqual(sql.params[0][0].map((w) => w.id), ['p2', 'p3']);
 });
 
-test('the layout is saved for each tab; an old file is the layout of the first tab', async () => {
-  const dataDir = tmp();
-  const { request } = await start({ tabs: TABS, boards: tabBoards(), dataDir });
-  // a file from before the tabs
+test('the layout is saved for each tab; an old layout is the layout of the first tab', async () => {
+  const store = createFakeStore();
+  const { request } = await start({ tabs: TABS, boards: tabBoards(), store });
+  // a layout from before the tabs
   const defaults = (await request('GET', '/api/layout?tab=one')).json().places;
   const old = { places: { ...defaults, p1: { x: 6, y: 4, w: 8, h: 4 } }, defaults };
-  writeFileSync(join(dataDir, 'layout.json'), JSON.stringify(old));
+  await store.saveLayout(old);
   assert.deepEqual((await request('GET', '/api/layout?tab=one')).json().places.p1, { x: 6, y: 4, w: 8, h: 4 });
   assert.notDeepEqual((await request('GET', '/api/layout?tab=two')).json().places.p2, { x: 6, y: 4, w: 8, h: 4 }, 'another tab: its default places');
   const two = (await request('GET', '/api/layout?tab=two')).json();
   assert.equal((await request('PUT', '/api/layout?tab=two', { body: { places: { ...two.places, p2: { x: 0, y: 20, w: 5, h: 5 } } } })).status, 200);
-  const file = JSON.parse(readFileSync(join(dataDir, 'layout.json'), 'utf8'));
+  const file = store.state.layout;
   assert.deepEqual(Object.keys(file.tabs).sort(), ['one', 'two'], 'the old layout moved to the first tab');
   assert.deepEqual(file.tabs.one.places.p1, { x: 6, y: 4, w: 8, h: 4 });
   assert.deepEqual((await request('GET', '/api/layout?tab=two')).json().places.p2, { x: 0, y: 20, w: 5, h: 5 });
@@ -299,7 +306,7 @@ test('/api/setup/*: goes to the setup service with the token; the same checks as
   const calls = [];
   const setupRequest = async (call) => { calls.push(call); return { status: call.path === 'bad' ? 400 : 200, body: { widgets: [], echo: call.path } }; };
   let reloads = 0;
-  const app = createBoardApp({ sql: fakeSql(), getBoard: () => buildBoard(), dataDir: tmp(), env: { SETUP_TOKEN: 'secret-token-1' }, setupRequest, onSetupWrite: () => { reloads += 1; } });
+  const app = createBoardApp({ sql: fakeSql(), getBoard: () => buildBoard(), store: createFakeStore(), env: { SETUP_TOKEN: 'secret-token-1' }, setupRequest, onSetupWrite: () => { reloads += 1; } });
   const server = http.createServer(app.handler());
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   after(() => { server.close(); server.closeAllConnections?.(); });
@@ -321,7 +328,7 @@ test('/api/setup/*: goes to the setup service with the token; the same checks as
   assert.deepEqual(calls[1].body, { kind: 'prs' });
   assert.equal((await send('PUT', '/api/setup/widgets/w1', { body: '{}' })).status, 200);
   assert.equal((await send('DELETE', '/api/setup/widgets/w1')).status, 200);
-  // a write that the setup service accepted makes the board read config.json again, so the next /api/board has the new widget
+  // a write that the setup service accepted makes the board read the config again, so the next /api/board has the new widget
   assert.equal(reloads, 3, 'POST, PUT and DELETE; a GET does not');
   await send('POST', '/api/setup/bad', { body: '{}' });
   assert.equal(reloads, 3, 'a refused write changes nothing');

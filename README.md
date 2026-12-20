@@ -43,7 +43,7 @@ A live preview of the widget shows on the board. Tokens go straight into n8n cre
 The board has a slim header with the age of the data, **Refresh** (it starts a sync in n8n) and the **Board menu** (**Board settings**, **Edit board** and **Edit tabs**). The time range in the header starts in line with the widgets.
 A **tab** is one project with its own widgets and notification panel. With 2 or more tabs, the title opens the tab switcher (keys 1 to 9).
 An empty tab shows the **Add widget** tile without edit mode. Edit board shows a toolbar on each widget (drag, edit, remove) and the **Add widget** tile at the end. You can add many
-widgets of one kind, each with its own selection and alert limits. The layout is saved in the Docker volume `board_data`.
+widgets of one kind, each with its own selection and alert limits. The layout is saved in Postgres.
 Moves and resizes are a draft: **Save** keeps them, **Discard** puts the board back to how it was before you selected
 Edit board. Add, Edit and Remove of a widget save at once. Your layout stays when Morning Deck gets an update.
 **Board settings** sets the morning message and the schedule of the sync.
@@ -101,7 +101,7 @@ workflow/              template.json (the shared n8n nodes: triggers, morning me
 integrations/<name>/         one folder per integration, with all its layers: panel.json (setup fields), setup.mjs, workflow.json (n8n
                        nodes) and the Code node sources, store.sql (saves the snapshot), view.sql (its board_* views), card.mjs
                        and the templates and scripts (its widgets), brief.mjs (its notifications). Delete the folder to remove it.
-db/                    schema.sql (tables), board.sql and board-end.sql (read-only role, the frame of the views)
+db/                    migrations/ (tables, run once each by migrate.sh), board.sql and board-end.sql (roles, row security, the frame of the views)
 board/                 the board: index.html, board.js, setup-panel.js, board-settings.js, next-sync.js, board.css, layout-merge.js, the Dockerfile, ui/ (Board UI:
                        the shared styles and helpers) and cards/ (the notification panel, the range chooser, and the styles and helpers of all widgets)
 scripts/               setup service (an API) and wizard, widgets model, build, deploy, board (board-server.mjs: the server; board.mjs and cards.mjs: the
@@ -111,7 +111,7 @@ test/                  node:test tests and fixtures (made-up data only)
 
 ## Security
 
-- API tokens stay in n8n credentials. `config.json` (logins, project names) and `.env` (API key, passwords) are
+- API tokens stay in n8n credentials. `config.json` (a copy of your config: logins, project names) and `.env` (API key, passwords) are
   git-ignored.
 - n8n and the board listen only on `127.0.0.1`. The setup service has no published port. Postgres has no published port.
 - The board has no login. It reads the database as the read-only role `board_ro` and accepts a change of its layout

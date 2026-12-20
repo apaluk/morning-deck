@@ -76,7 +76,7 @@ only shows a warning; the setup continues.
 Do not use the Google credential of the Crashlytics integration. Create a new one. The Crashlytics credential has another
 scope (`cloud-platform`), and Google Play answers it with HTTP 403.
 
-After the deploy, run `docker compose run --rm db-init` once. Do it again after each update that changes `db/schema.sql`, `db/board.sql`, `db/board-end.sql` or a `integrations/<name>/view.sql`.
+After the deploy, run `docker compose run --rm db-init` once. Do it again after each update that changes `db/migrations/`, `db/board.sql`, `db/board-end.sql` or a `integrations/<name>/view.sql`.
 
 The release history starts at the deploy, because the Play API gives no release date. The releases of the first run show
 "Tracked since <date>". A release that comes out later shows "Released 2h ago". The board says "at least N days" until
@@ -170,7 +170,7 @@ key does not work, or the database has no credential. If all is ready, the board
    **Settings → n8n API** with **No expiration**, and paste it. The key is saved in `.env`.
 3. **Database.** The setup wizard starts Postgres, generates `POSTGRES_PASSWORD` if needed and creates the n8n credential.
    If your n8n does not run from `docker-compose.yml`, it asks for a Postgres that n8n can reach.
-   Then it generates `BOARD_DB_PASSWORD` in `.env` (the password of the read-only database role) and, when the
+   Then it generates `BOARD_DB_PASSWORD` and `BOARD_RW_PASSWORD` in `.env` (the passwords of the two database roles) and, when the
    settings exist, starts the **board**.
 4. **The board** opens in your browser at `http://localhost:3000`. An empty board starts in edit mode with the list of widget
    kinds open. The setup service (the Docker service `setup`) runs next to it. It has no published port.
@@ -181,7 +181,7 @@ key does not work, or the database has no credential. If all is ready, the board
      service (a repo, a queue, a Crashlytics page, a Honeycomb query) into **Fill**, or **Add by hand**. **On the board**: the
      title, and the alert limits of this widget under **Alert limits**. The widget on the board shows a live preview
      (PREVIEW for a new widget, EDITING for an existing one).
-   - **Add to board** saves `config.json` (the version from before stays as `config.json.bak`), creates the n8n credential,
+   - **Add to board** saves the config (the versions from before stay in its history in the database), creates the n8n credential,
      deploys the workflow when it must change, and syncs the data once. The panel says "Syncing the first data…" until
      this is done. A change of the alert limits or the title needs no deploy.
    - **Edit** (the pencil on a widget) opens the Setup panel for it. **Remove** (the bin) asks inside the widget. The data
@@ -196,7 +196,7 @@ Morning Deck gets an update.
 
 Without Docker (an n8n of your own), run `npm run board`. It starts the board and the setup service in the same process.
 
-To change something later, use the board, or edit `config.json` and run `npm run deploy`.
+To change something later, use the board. The config is in Postgres; `config.json` is a copy that each save writes, so edit the config on the board, not the file (a change of the file is not read back).
 
 `npm run setup:cli` asks all questions in the terminal, also the integrations. Use it on a computer without a browser.
 
@@ -246,15 +246,16 @@ integration with `npm run setup`, or set `page.panels` to the integrations that 
 | `POSTGRES_PASSWORD` | The password of the Postgres container. The setup generates it. `docker compose` needs it to start. |
 | `TZ`, `N8N_PORT`, `N8N_VERSION` | For `docker-compose.yml`: time zone, port and n8n image version. |
 | `BOARD_DB_PASSWORD` | The password of the read-only database role `board_ro`. The setup generates it. An older `.env` has it as `GRAFANA_DB_PASSWORD`: that name still works. |
+| `BOARD_RW_PASSWORD` | The password of the database role `board_rw`, which the board and the setup service use to save the config, the layout and the workflow id. The setup generates it. |
 | `SETUP_TOKEN` | The token between the board server and the setup service. `npm run setup` generates it. `SETUP_UID` and `SETUP_GID`: the owner of the files that the setup service writes; the setup sets them on Linux. |
 | `BOARD_PORT` | The port of the board (default 3000). |
 
 ## Setup without the setup wizard
 
-1. Put passwords in `.env` as `POSTGRES_PASSWORD` and `BOARD_DB_PASSWORD`. Start n8n and Postgres:
+1. Put passwords in `.env` as `POSTGRES_PASSWORD`, `BOARD_DB_PASSWORD` and `BOARD_RW_PASSWORD`. Start n8n and Postgres:
    `docker compose up -d postgres n8n`. Create the n8n owner account in the browser.
-2. Copy `config.example.json` to `config.json` and fill it in. Then start the board, which needs that file:
-   `docker compose up -d --build board`.
+2. Copy `config.example.json` to `config.json` and fill it in. Then start the board and the setup service, which import that
+   file once into Postgres: `docker compose up -d --build board setup`.
 3. In n8n, create the credentials (**Overview → Credentials → Create credential**) with the names from
    `config.json → credentials`:
    - Azure DevOps: type **Basic Auth**. User: anything. Password: the Personal Access Token (the Pipelines integration uses the same one).

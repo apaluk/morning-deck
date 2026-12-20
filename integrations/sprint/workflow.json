@@ -89,7 +89,7 @@
         "operation": "executeQuery",
         "query": "@file:integrations/sprint/store.sql",
         "options": {
-          "queryReplacement": "={{ [JSON.stringify($json)] }}"
+          "queryReplacement": "={{ [JSON.stringify($json), 'local'] }}"
         }
       },
       "credentials": {

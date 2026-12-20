@@ -128,7 +128,7 @@ test('the Play nodes use the googlePlay credential and the androidpublisher API'
   assert.equal(byName['Close Play edit'].alwaysOutputData, true, 'Close Play edit returns an empty body');
   assert.equal(byName['Play config'].parameters.jsCode.includes('const CONFIG ='), true);
   assert.ok(byName['Play snapshot'].parameters.jsCode.includes("$('Get Play tracks').all()"));
-  assert.ok(byName['Store Play'].parameters.query.includes("VALUES ('play',"));
+  assert.ok(byName['Store Play'].parameters.query.includes("VALUES ($2::text, 'play',"));
   assert.ok(wf.nodeGroups.some((g) => g.name === 'Google Play' && JSON.stringify(g.nodeNames) === JSON.stringify(PLAY_NODES)));
   // the Crashlytics nodes keep their own credential
   for (const n of wf.nodes.filter((n) => n.credentials?.googleApi && !PLAY_NODES.includes(n.name))) {
@@ -219,22 +219,22 @@ test('collect: a failed load (error item without panel) gives empty data', () =>
   assert.deepEqual({ ...output[0], generatedAt: undefined }, { generatedAt: undefined, repos: [], crash: null, incidents: null, honeycomb: null, sprint: null, pipelines: null });
 });
 
-test('Postgres queries: schema first, one parameter, no data in SQL text', () => {
+test('Postgres queries: no DDL, no parameter for Load, the data and the user for Store, no data in SQL text', () => {
   const wf = buildWorkflow(exampleConfig);
-  const schema = readFileSync(new URL('../db/schema.sql', import.meta.url), 'utf8').trim();
   assert.ok(!JSON.stringify(wf).includes('__SCHEMA__'));
   const pg = wf.nodes.filter((n) => n.type === 'n8n-nodes-base.postgres');
   assert.deepEqual(pg.map((n) => n.name).sort(), ['Load snapshots', 'Store Crashlytics', 'Store GitHub', 'Store PRs', 'Store Play', 'Store honeycomb', 'Store incidents', 'Store pipelines', 'Store sprint']);
   for (const n of pg) {
     const q = n.parameters.query;
-    assert.ok(q.startsWith(schema), `${n.name} starts with the schema`);
+    assert.ok(!/\b(CREATE|ALTER|DROP)\s+(TABLE|INDEX|VIEW|ROLE)\b/i.test(q), `${n.name} has no DDL: db/migrations/ makes the tables`);
     assert.ok(!q.includes('{{'), `${n.name} has no expression in the SQL`);
     assert.equal(n.onError, 'continueRegularOutput');
     assert.equal(n.alwaysOutputData, true);
     if (n.name.startsWith('Store')) {
-      assert.ok(/\$1/.test(q.slice(schema.length)), `${n.name} uses $1`);
-      assert.ok(!/\$[2-9]/.test(q), `${n.name} uses only $1`);
-      assert.equal(n.parameters.options.queryReplacement, '={{ [JSON.stringify($json)] }}');
+      assert.ok(/\$1/.test(q), `${n.name} uses $1`);
+      assert.ok(/\$2/.test(q), `${n.name} uses $2 (the user id)`);
+      assert.ok(!/\$[3-9]/.test(q), `${n.name} uses only $1 and $2`);
+      assert.equal(n.parameters.options.queryReplacement, "={{ [JSON.stringify($json), 'local'] }}");
     }
   }
 });

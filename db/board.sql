@@ -1,6 +1,6 @@
--- Read-only access for the board. The db-init service of docker-compose.yml runs this file after db/schema.sql,
+-- Read-only access for the board. The db-init service of docker-compose.yml runs this file after the migrations (db/migrate.sh),
 -- each time the stack starts. Every statement is idempotent.
--- psql variable: board_password (from BOARD_DB_PASSWORD in .env).
+-- psql variables: board_password (from BOARD_DB_PASSWORD in .env) and board_rw_password (from BOARD_RW_PASSWORD).
 
 -- Clean-up of a database from before the rename: the views grafana_*, the function grafana_array and the role grafana_ro
 -- (the names of the old Grafana dashboard). Nothing happens when they are not there.
@@ -19,6 +19,17 @@ $$;
 SELECT 'CREATE ROLE board_ro LOGIN' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'board_ro') \gexec
 ALTER ROLE board_ro WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD :'board_password';
 ALTER ROLE board_ro SET default_transaction_read_only = on;
+
+-- The role of the settings: the board and the setup service read and write the config, the layout and the workflow id of
+-- the user with it (the tables of db/migrations/003-user-config.sql). It reads app_user and nothing else: the data of
+-- the panels is not its business, and neither service gets the password of the owner.
+SELECT 'CREATE ROLE board_rw LOGIN' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'board_rw') \gexec
+ALTER ROLE board_rw WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD :'board_rw_password';
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM board_rw;
+GRANT CONNECT ON DATABASE morning_deck TO board_rw;
+GRANT USAGE ON SCHEMA public TO board_rw;
+GRANT SELECT ON app_user TO board_rw;
+GRANT SELECT, INSERT, UPDATE, DELETE ON user_config, user_config_history, user_layout, engine_ref TO board_rw;
 
 -- No JIT in this database. The queries of the cards are large but the data is small: the JIT compile took about 3.8 s
 -- for a query that runs in 2 ms. The setting is for new connections of every role.

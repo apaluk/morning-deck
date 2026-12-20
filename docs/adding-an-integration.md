@@ -19,7 +19,7 @@ integrations/<name>/
 The build (`scripts/build.mjs`), the board (`scripts/cards.mjs`) and `db-init` (`scripts/db-views.mjs`) collect the
 parts of all folders. To remove an integration, delete its folder. The frame stays shared: the notification panel
 (`board/cards/brief.hbs`, the health lines, the sort and the limit of 8 notifications), the range chooser,
-`board/cards/cards.css` and `helpers.js`, the layout, `db/schema.sql` and Board UI (`board/ui/`).
+`board/cards/cards.css` and `helpers.js`, the layout, `db/migrations/` and Board UI (`board/ui/`).
 `test/integrations.test.mjs` checks the contract of each folder.
 
 ## 1. Describe it: panel.json
@@ -56,9 +56,9 @@ parts of all folders. To remove an integration, delete its folder. The frame sta
    connection goes to the nodes of another integration: the build chains the integrations. Use `@file:` for code (a
    file of the folder), `%%path.in.config%%` for config values and `@credential:<key>` for credentials. The shared nodes
    (the triggers, Load snapshots and the morning message) are in `workflow/template.json`.
-6. Save the snapshot. Copy `integrations/incidents/store.sql` and its Store node, and change the key in `panel_state`.
-   Use only `$1` in the SQL. If the source has no history, keep the history in the snapshot (as Crashlytics does) or
-   add a table to `db/schema.sql`.
+6. Save the snapshot. Copy `integrations/incidents/store.sql` and its Store node, and change the key in `panel_state` (the owner is `$2`).
+   Use only `$1` (the snapshot) and `$2` (the user id) in the SQL. If the source has no history, keep the history in the
+   snapshot (as Crashlytics does) or add a table in a new migration (`db/migrations/`) with a `user_id` column.
 7. Add the data to `workflow/collect.js`.
 
 Tip: build the nodes in the n8n editor first, then copy them into `workflow.json`.

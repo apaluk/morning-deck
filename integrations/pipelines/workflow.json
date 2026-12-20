@@ -56,7 +56,7 @@
         "operation": "executeQuery",
         "query": "@file:integrations/pipelines/store.sql",
         "options": {
-          "queryReplacement": "={{ [JSON.stringify($json)] }}"
+          "queryReplacement": "={{ [JSON.stringify($json), 'local'] }}"
         }
       },
       "id": "8a3d7e5a-1c9b-4f2a-9b76-3d9e4c1f7a87",
