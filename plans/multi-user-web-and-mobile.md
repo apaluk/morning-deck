@@ -80,17 +80,42 @@ Ask license@n8n.io before the allow list grows past a few people. If the answer 
 
 ### Phase 0 — Spikes (throwaway, in a scratch folder)
 
-- [ ] **0.1 Row security on the real views.** In the demo database of the tests: add `user_id`, row-level security (RLS)
+- [x] **0.1 Row security on the real views.** In the demo database of the tests: add `user_id`, row-level security (RLS)
   on `panel_state`, `security_invoker` on all `board_*` views, demo data for 2 users. Run every widget query and the
   brief as `board_ro` after `set_config('app.user_id', …, true)` in a transaction.
   **Check:** user 1 gets the same rows as today, user 2 gets none of them. Query times stay about the same.
-- [ ] **0.2 Two n8n workflows from one template,** with other webhook paths, webhook ids made from the user id, and
+  **Result: yes** (spike, no pull request). All 13 cards of user 1 equal today's rows; user 2 sees only the constant
+  cards; the total query time is about the same. Notes for step 1.5: `board_ro` needs `SELECT` on `panel_state` and the
+  Play logs again (`board-end.sql` revokes it today), because a `security_invoker` view checks the rights of the caller.
+  With no user id, the card `brief` shows its "No data yet" row and `gh-prs` shows an empty row made from the settings:
+  no data of another user.
+- [x] **0.2 Two n8n workflows from one template,** with other webhook paths, webhook ids made from the user id, and
   `settings.timezone`. **Check:** both publish, both refresh webhooks answer, each schedule uses its own time zone.
+  **Result: yes** (spike, no pull request). `buildWorkflow` with another `webhookPath`, `workflowName` and `schedule`,
+  plus a new `webhookId` on each webhook node and `settings.timezone`, gave 2 workflows that both publish with
+  `deployWorkflow`. Both refresh webhooks are registered (they ran and failed only on the missing integration tokens).
+  A cron at the same moment in 2 zones (Auckland and Los Angeles) started both workflows in the same second: each
+  schedule uses the zone of its own workflow, not the zone of the n8n container. Step 3.1 must replace the fixed
+  `webhookId` of the template (3 nodes) in the build.
 - [ ] **0.3 Mobile sign-in.** An empty Capacitor app opens Google sign-in in the system browser and comes back through an
   app link with a session. Google blocks sign-in in an embedded web view, so step 2.5 depends on this.
   **Check:** works on the iOS simulator and an Android emulator.
-- [ ] **0.4 Arm.** Build and start the full stack with `--platform linux/arm64` on your Mac.
+  **Result, Android half (spike, no pull request):** works with a fake identity provider and a custom URL scheme
+  (`morningdeck://auth?code=…`) on an Android 17 emulator: the Browser plugin opens the system browser (a Custom Tab),
+  the redirect starts the app, the app opens `/auth/exchange?code=…` in its web view, and the `HttpOnly` cookie is set.
+  A code works once, and an expired code is refused. Notes for step 2.5 and 6.2:
+  - The app needs `ACCESS_LOCAL_NETWORK` in the manifest to reach a local development server. Without it the web view
+    times out on `10.0.2.2` while the system browser works. A real host on the internet does not need it.
+  - The web view saves a new cookie to disk only after a delay (the cookie was lost when the app was killed within
+    10 seconds, and was kept after 50 seconds). The shell must call `CookieManager.flush()` after the exchange.
+  - Still open: real Google sign-in, real app links on a public domain (`assetlinks.json`), and the whole iOS half
+    (needs full Xcode).
+- [x] **0.4 Arm.** Build and start the full stack with `--platform linux/arm64` on your Mac.
   **Check:** board, n8n, a sync and the live check work.
+  **Result: yes** (spike, no pull request). All 4 images are `arm64`, the build and start work, and the board, n8n and
+  the deploy of the workflow work. A Postgres write from n8n works. A full sync needs real integration tokens, so it
+  stopped at the first HTTP call (no credential), as expected. Idle memory: n8n 420–730 MB, the other 3 services under
+  100 MB together. The Mac is natively `arm64`, so this does not test emulation. The limit of the VM is not tested.
 - [ ] **0.5 License question** to license@n8n.io.
 
 ### Phase 1 — Per-user storage, still one user
