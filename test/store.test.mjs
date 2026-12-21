@@ -1,11 +1,11 @@
 // scripts/store.mjs against a real Postgres (a throwaway container, the role board_rw). Skipped without Docker.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import postgres from 'postgres';
-import { createStore } from '../scripts/store.mjs';
+import { createStore, connectStore } from '../scripts/store.mjs';
 import { ROOT } from './harness.mjs';
 import { available, startDemoDb } from './board-db.mjs';
 
@@ -64,8 +64,30 @@ test('store: import of the files once, versions, history of 20, mirror file, wor
   await other.saveConfig({ x: 1 });
   assert.equal((await store.getConfig()).saved, 25);
 
-  // the role board_rw: the settings and the user list only
+  // connectStore: one client, one store object for each user; only `local` in local mode has the mirror file
+  const env = { PGHOST: '127.0.0.1', PGPORT: String(db.port), PGUSER_RW: 'board_rw', PGPASSWORD_RW: 'rw-test', PGDATABASE: 'morning_deck' };
+  const mirror = join(dir, 'mirror.json');
+  const local = await connectStore(env, { mirrorFile: mirror });
+  after(() => local.sql.end());
+  assert.equal(local.storeFor('u2'), local.storeFor('u2'));
+  assert.equal(local.storeFor('u2').userId, 'u2');
+  await local.storeFor('u2').saveConfig({ y: 1 });
+  assert.equal((await local.storeFor('local').getConfig()).saved, 25, 'the stores of two users do not mix');
+  assert.equal(existsSync(mirror), false, 'a user other than local has no mirror file');
+  await local.storeFor('local').saveConfig({ z: 1 });
+  assert.equal(JSON.parse(readFileSync(mirror, 'utf8')).z, 1);
+  rmSync(mirror);
+  const signed = await connectStore({ ...env, AUTH_MODE: 'oidc' }, { mirrorFile: mirror });
+  after(() => signed.sql.end());
+  await signed.storeFor('local').saveConfig({ z: 2 });
+  assert.equal(existsSync(mirror), false, 'with sign-in there is no mirror file');
+
+  // the role board_rw: the settings, the users and the sessions only
   await assert.rejects(sql`SELECT * FROM panel_state`, /permission denied/);
   await assert.rejects(sql`SELECT * FROM play_release_log`, /permission denied/);
-  await assert.rejects(sql`INSERT INTO app_user (id, issuer, subject) VALUES ('u3', 'x', 'x')`, /permission denied/);
+  await sql`INSERT INTO app_user (id, issuer, subject) VALUES ('u3', 'x', 'x')`;
+  await sql`UPDATE app_user SET name = 'Three' WHERE id = 'u3'`;
+  await sql`INSERT INTO user_session (id_hash, user_id, expires_at) VALUES ('h', 'u3', now())`;
+  await sql`DELETE FROM user_session WHERE id_hash = 'h'`;
+  await assert.rejects(sql`DELETE FROM app_user WHERE id = 'u3'`, /permission denied/);
 });

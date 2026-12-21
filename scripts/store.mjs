@@ -94,8 +94,9 @@ export function createStore({ sql, userId = LOCAL_USER, mirrorFile, keep = HISTO
 }
 
 /**
- * The store of this process: the database client with the role board_rw (PGUSER_RW, PGPASSWORD_RW; PGHOST, PGPORT,
- * PGDATABASE like the read-only client of the board). Local mode (AUTH_MODE not set) also keeps the mirror file.
+ * The database of this process: one client with the role board_rw (PGUSER_RW, PGPASSWORD_RW; PGHOST, PGPORT, PGDATABASE like
+ * the read-only client of the board). Returns { sql, storeFor(userId) }: one store object for each user, all on the one client.
+ * Only the user `local` in local mode (AUTH_MODE not set, or `local`) keeps the mirror file: it is the file of the host tools.
  */
 export async function connectStore(env = process.env, { mirrorFile } = {}) {
   const { default: postgres } = await import('postgres');
@@ -103,5 +104,11 @@ export async function connectStore(env = process.env, { mirrorFile } = {}) {
     host: env.PGHOST, port: env.PGPORT ? Number(env.PGPORT) : undefined, user: env.PGUSER_RW, password: env.PGPASSWORD_RW, database: env.PGDATABASE,
     max: 3, idle_timeout: 30, connect_timeout: 10, onnotice: () => {},
   });
-  return createStore({ sql, userId: LOCAL_USER, mirrorFile: env.AUTH_MODE ? undefined : mirrorFile });
+  const localMode = !env.AUTH_MODE || env.AUTH_MODE === 'local';
+  const stores = new Map();
+  const storeFor = (userId) => {
+    if (!stores.has(userId)) stores.set(userId, createStore({ sql, userId, mirrorFile: localMode && userId === LOCAL_USER ? mirrorFile : undefined }));
+    return stores.get(userId);
+  };
+  return { sql, storeFor };
 }

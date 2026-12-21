@@ -20,6 +20,7 @@
   "dependencies": {
     "gridstack": "^14.1.1",
     "handlebars": "^4.7.10",
+    "openid-client": "^6.9.1",
     "postgres": "^4.3.0"
   }
 }

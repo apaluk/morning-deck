@@ -55,6 +55,8 @@ services:
       - SETUP_HOST=0.0.0.0
       - SETUP_PORT=5680
       - SETUP_TOKEN=${SETUP_TOKEN:-}
+      # Only the user `local` in local mode has the mirror file config.json (scripts/store.mjs)
+      - AUTH_MODE=${AUTH_MODE:-local}
       # n8n as this container reaches it. The address for the browser comes from .env.
       - N8N_INTERNAL_URL=${N8N_INTERNAL_URL:-http://n8n:5678}
       - PGHOST=postgres
@@ -125,6 +127,16 @@ services:
       # The setup service (see the service `setup`): the board server passes the requests of the Setup panel to it
       - SETUP_INTERNAL_URL=http://setup:5680
       - SETUP_TOKEN=${SETUP_TOKEN:-}
+      # Sign-in (scripts/auth.mjs, docs/setup.md). local: no sign-in, only this computer. oidc: Microsoft and/or Google; the
+      # board is then open to the addresses of ALLOWED_EMAILS and ALLOWED_DOMAINS. PUBLIC_URL is the address that the users type.
+      - AUTH_MODE=${AUTH_MODE:-local}
+      - PUBLIC_URL=${PUBLIC_URL:-http://localhost:${BOARD_PORT:-3000}}
+      - OIDC_MICROSOFT_CLIENT_ID=${OIDC_MICROSOFT_CLIENT_ID:-}
+      - OIDC_MICROSOFT_CLIENT_SECRET=${OIDC_MICROSOFT_CLIENT_SECRET:-}
+      - OIDC_GOOGLE_CLIENT_ID=${OIDC_GOOGLE_CLIENT_ID:-}
+      - OIDC_GOOGLE_CLIENT_SECRET=${OIDC_GOOGLE_CLIENT_SECRET:-}
+      - ALLOWED_EMAILS=${ALLOWED_EMAILS:-}
+      - ALLOWED_DOMAINS=${ALLOWED_DOMAINS:-}
     volumes:
       - board_data:/data
     healthcheck:

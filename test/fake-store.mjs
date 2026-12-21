@@ -25,3 +25,16 @@ export function createFakeStore({ config = null, layout = null, workflowId = '',
     async importLocal() { return { config: false, layout: false }; },
   };
 }
+
+/**
+ * One fake store for each user, like storeFor(userId) of scripts/store.mjs. configs: userId → the start config.
+ * Returns { storeFor, stores } (stores: the Map of the stores made so far).
+ */
+export function createFakeStores({ configs = {} } = {}) {
+  const stores = new Map();
+  const storeFor = (userId) => {
+    if (!stores.has(userId)) stores.set(userId, Object.assign(createFakeStore({ config: configs[userId] ?? null }), { userId }));
+    return stores.get(userId);
+  };
+  return { storeFor, stores };
+}

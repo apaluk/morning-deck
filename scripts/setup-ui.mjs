@@ -13,27 +13,36 @@
 //   file, not logged and never sent back.
 // - Every request needs the header X-Setup-Token (the token of SETUP_TOKEN), and the Host must be this server. A
 //   request with an Origin header must come from this server too.
+// - Every request names its user in the header X-User-Id (the board server sets it from the session). Only the user `local`
+//   has the n8n workflow until the sync of each user exists (plan phase 3): for another user, the settings are saved, but
+//   nothing is done in n8n (no deploy, no credential, no lookup with a saved connection, no test message).
 import http from 'node:http';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { buildWorkflow, messageCron, connectionsOf, MANUAL, PANELS } from './build.mjs';
 import { ROOT, ENV_FILE, n8nApi, readDotEnv, writeDotEnv, listCredentials, createCredential, deployWorkflow, callWithCredential } from './n8n.mjs';
 import { basicGet } from './http.mjs';
-import { connectStore } from './store.mjs';
+import { LOCAL_USER, connectStore } from './store.mjs';
 import { boardUrl } from './board.mjs';
 import { fieldProblems, getPath, setPath, isEmpty } from './fields.mjs';
 import { KINDS, catalog, defaultSettings, limitsOf, migrate, newTabId, newWidgetId, prepare, tabNameProblem, widgetProblems, widgetsOf, withDefaults } from './widgets.mjs';
 
 export { fieldProblems };
 
+// The answer for a user other than `local`, where the work would be in n8n
+const NOT_YET = 'The sync for your account comes in a later version.';
+export const USER_ID = /^[a-z0-9_-]{1,64}$/;
+
 /**
- * store: the settings of the user (scripts/store.mjs; test/fake-store.mjs in the tests). The setup service of Docker
- * and `npm run board` give it the one with the database.
+ * store: the settings of the user `local` (scripts/store.mjs; test/fake-store.mjs in the tests). storeFor: (userId) => the
+ * store of that user. The setup service of Docker and `npm run board` give them the ones with the database.
  */
 export function createSetupApp({
-  store,
+  store: localStore,
+  storeFor = () => localStore,
   envFile = ENV_FILE,
   exampleFile = join(ROOT, 'config.example.json'),
   env = process.env,
@@ -45,7 +54,12 @@ export function createSetupApp({
   loadHooks = (name) => import(pathToFileURL(join(ROOT, 'integrations', name, 'setup.mjs')).href),
 } = {}) {
   // An empty SETUP_TOKEN gives a random token that nobody knows: the service refuses every request (fail closed).
-  if (!store) throw new Error('createSetupApp needs a store.');
+  if (!localStore) throw new Error('createSetupApp needs a store.');
+  // The user of the request that runs now (the header X-User-Id) and its store. Outside a request: `local`.
+  const scope = new AsyncLocalStorage();
+  const userId = () => scope.getStore()?.userId ?? LOCAL_USER;
+  const isLocal = () => userId() === LOCAL_USER;
+  const store = new Proxy({}, { get: (_, key) => (...args) => (scope.getStore()?.store ?? localStore)[key](...args) });
   const token = env.SETUP_TOKEN || randomBytes(24).toString('hex');
   const example = JSON.parse(readFileSync(exampleFile, 'utf8'));
 
@@ -83,7 +97,9 @@ export function createSetupApp({
     return { key, type, ref, existing, current, set: all ? !!current : !!ref };
   }
   /** The n8n credentials, or null when n8n does not answer. */
-  const credentialsOrNull = () => listCredentials(api()).catch(() => null);
+  const credentialsOrNull = () => (isLocal() ? listCredentials(api()).catch(() => null) : Promise.resolve(null));
+  /** n8n work for another user than `local` is not done yet: HTTP 409 with the reason. */
+  const needLocal = () => { if (!isLocal()) throw fail(409, NOT_YET); };
 
   /**
    * Other workflows in n8n that have a webhook under the same address (<path>/refresh, <path>/action). n8n activates only one workflow for an address,
@@ -171,6 +187,7 @@ export function createSetupApp({
 
   /** Deploys when the saved change changes the workflow. The limits of a widget are only in the board, so no deploy. */
   async function deployIfChanged(before, after) {
+    if (!isLocal()) return { ok: false, skipped: true, note: NOT_YET, error: NOT_YET };
     if (!after.credentials?.postgres) return { ok: false, skipped: true, error: 'The database is not set up. Run `npm run setup` in the terminal.' };
     const next = buildText(after);
     if (next !== null && before && buildText(before) === next) return null;
@@ -210,7 +227,10 @@ export function createSetupApp({
     const key = setup.credential.key;
     const type = panel.credentials[key];
     config.credentials ??= {};
-    if (setup.credential.multiple) {
+    if (!isLocal()) {
+      // No connection and no n8n for this user yet: the widget is saved, and it shows data when the sync exists
+      if (credential.mode === 'new' || credential.mode === 'existing') needLocal();
+    } else if (setup.credential.multiple) {
       // A list of connections (setConnection / removeConnection): the widget only needs one for each owner of its rows
       const owners = connectionsOf(config.credentials, key).map((c) => String(c.owner ?? '').toLowerCase());
       if (!owners.length) throw fail(400, `Connect ${def.tool} first.`);
@@ -230,7 +250,7 @@ export function createSetupApp({
       const cname = String(credential.name ?? '').trim() || setup.credential.defaultName;
       config.credentials[key] = await createCredential(api(), { name: cname, type, data });
     }
-    if (!config.credentials[key] || (Array.isArray(config.credentials[key]) && !config.credentials[key].length)) throw fail(400, `Connect ${def.tool} first.`);
+    if (isLocal() && (!config.credentials[key] || (Array.isArray(config.credentials[key]) && !config.credentials[key].length))) throw fail(400, `Connect ${def.tool} first.`);
 
     if (old) config.page.widgets = config.page.widgets.map((w) => (w.id === old.id ? widget : w));
     else config.page.widgets.push(widget);
@@ -334,6 +354,7 @@ export function createSetupApp({
       if (answer && typeof answer.data === 'string' && Object.keys(answer).length === 1) throw new Error('the service answered with a web page, not with data. Check the connection in n8n');
       return opts.all ? answers : answer;
     };
+    if (saved) needLocal();
     const run = (extra) => hooks.lookup({ kind, values, input, saved: !!saved, ...extra });
     try {
       if (saved && panel.setup.credential.multiple) {
@@ -444,6 +465,7 @@ export function createSetupApp({
    * is an n8n credential made from `input` (the token goes only to n8n). The same owner again replaces the connection.
    */
   async function setConnection(name, body = {}) {
+    needLocal();
     const panel = multiplePanel(name);
     const { setup } = panel;
     const owner = String(body.owner ?? '').trim();
@@ -515,6 +537,7 @@ export function createSetupApp({
     const next = { ...config.message, enabled: !!enabled, time, skipDates: dates, dashboardUrl: settings().dashboard, syncFirst: !!syncFirst, skipSyncMinutes: minutes };
     const typed = String(webhook ?? '').trim();
     if (typed) {
+      needLocal();
       let url;
       try { url = new URL(typed); } catch { throw fail(400, 'Webhook address: this is not a web address. Copy the address that the Teams workflow shows after you save it.'); }
       const sig = url.searchParams.get('sig');
@@ -546,6 +569,7 @@ export function createSetupApp({
   }
   /** "Send a test message": runs the message part of the deployed workflow one time (the webhook <path>/message). */
   async function sendMessage() {
+    needLocal();
     const s = settings();
     const config = await readConfig();
     if (!config?.message?.enabled) throw fail(400, 'Turn the morning message on and save it first.');
@@ -629,13 +653,16 @@ export function createSetupApp({
         // The token is a secret of the board server and this service. A browser cannot send it to this server.
         if (req.headers['x-setup-token'] !== token) return send(403, { error: 'Wrong token.' });
         if (req.headers.origin && !hosts.map((x) => `http://${x}`).includes(req.headers.origin)) return send(403, { error: 'Wrong origin.' });
+        // The user: only the board server sends the header, and only after the token check above. Without it, the request is refused.
+        const user = req.headers['x-user-id'];
+        if (typeof user !== 'string' || !USER_ID.test(user)) return send(400, { error: 'The header X-User-Id is missing or wrong.' });
         const route = findRoute(req.method, url.pathname);
         if (!route) return send(404, { error: 'Not found.' });
         let body = '';
         for await (const chunk of req) { body += chunk; if (body.length > 2e6) throw fail(413, 'The request is too large.'); }
         let parsed = {};
         try { parsed = body ? JSON.parse(body) : {}; } catch { throw fail(400, 'The request is not JSON.'); }
-        send(200, await route(parsed));
+        send(200, await scope.run({ userId: user, store: storeFor(user) }, () => route(parsed)));
       } catch (e) {
         // e.message can hold an n8n answer, never a token: tokens are only in request bodies
         send(e.status >= 400 && e.status < 600 ? e.status : 500, { error: e.message });
@@ -665,10 +692,10 @@ export function startSetupApi({ env = process.env, port = 0, host = '127.0.0.1',
  */
 export async function serveSetupUi({ port = Number(process.env.SETUP_PORT || 5680), host = process.env.SETUP_HOST || '127.0.0.1', log = console.log } = {}) {
   const configFile = join(ROOT, 'config.json');
-  const store = await connectStore(process.env, { mirrorFile: configFile });
-  // The one-time import of the config.json of before (only when the user has no config in the database yet)
-  await store.importLocal({ configFile }).then((done) => { if (done.config) log('config.json was imported into the database.'); }, (e) => log(`config.json was not imported: ${e.message}`));
-  const app = createSetupApp({ store });
+  const stores = await connectStore(process.env, { mirrorFile: configFile });
+  // The one-time import of the config.json of before (only when the user `local` has no config in the database yet)
+  await stores.storeFor(LOCAL_USER).importLocal({ configFile }).then((done) => { if (done.config) log('config.json was imported into the database.'); }, (e) => log(`config.json was not imported: ${e.message}`));
+  const app = createSetupApp({ store: stores.storeFor(LOCAL_USER), storeFor: stores.storeFor });
   if (!process.env.SETUP_TOKEN) log('SETUP_TOKEN is not set in .env: the setup service refuses every request. Run `npm run setup`.');
   const server = http.createServer(app.handler());
   server.listen(port, host, () => log(`The setup service (an API for the board): port ${port}`));

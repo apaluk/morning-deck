@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Not invited · Morning Deck</title>
+<link rel="stylesheet" href="/ui/ui.css">
+<style>
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--page); color: var(--text); font: var(--fs-m)/1.4 var(--font); }
+  main { width: min(420px, calc(100vw - 32px)); display: flex; flex-direction: column; gap: 12px; }
+  h1 { margin: 0; font-size: var(--fs-l); }
+  .ui-btn { justify-content: center; text-decoration: none; padding: 10px 12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>You are not invited</h1>
+  <p><!--reason--></p>
+  <p class="muted">Ask the owner of this board to add your email address, then sign in again.</p>
+  <a class="ui-btn" href="/auth/login">Back to the sign-in</a>
+</main>
+</body>
+</html>

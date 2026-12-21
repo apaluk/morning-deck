@@ -206,6 +206,8 @@ body.editing .ui-toolbar { display: flex; }
 .ui-popover.ui-menu { left: auto; right: 0; width: auto; min-width: 250px; padding: 6px; }
 .ui-menu-item { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: 6px; background: none; font: inherit; color: var(--text); text-align: left; cursor: pointer; }
 .ui-menu-item:hover, .ui-menu-item:focus-visible { background: var(--track); outline: 0; }
+.ui-menu-item:disabled { cursor: default; color: var(--muted); }
+.ui-menu-item:disabled:hover { background: none; }
 .ui-menu-item .ui-icon { width: 18px; height: 18px; margin-top: 1px; color: var(--muted); }
 .ui-menu-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
 .ui-menu-label { font-size: var(--fs-m); font-weight: 500; }

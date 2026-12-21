@@ -86,6 +86,7 @@ export function popover({ anchor, content, parent = anchor, onClose = () => {}, 
 /**
  * A dropdown menu under `trigger` (a button in `parent`, which is `position: relative`). `items` is a list or a function that
  * gives the list when the menu opens: { icon, label, help, onSelect } (a falsy entry is left out). More options of an item:
+ * `disabled` (a muted line that cannot be selected, for example the name of the user),
  * `checked` (true or false: a check mark, or the same room without it, in place of the icon; the item is a radio item),
  * `chips` (a list of DOM nodes on the right, for example `ui-chip`) and `key` (a muted key hint on the far right). `{ sep: true }`
  * is a divider. `footer` is a muted line under a divider, { icon, text } (or null), also a value or a function. `align: 'left'`
@@ -102,13 +103,13 @@ export function menu({ trigger, parent = trigger.parentElement, items, footer = 
     const nodes = list.map((item) => {
       if (item.sep) return el('div', { class: 'ui-menu-sep', role: 'separator' });
       const radio = item.checked !== undefined;
-      return el('button', { type: 'button', class: 'ui-menu-item', role: radio ? 'menuitemradio' : 'menuitem', 'aria-checked': radio ? String(!!item.checked) : false, tabindex: '-1', on: { click: () => { close(); item.onSelect(); } } },
+      return el('button', { type: 'button', class: 'ui-menu-item', role: radio ? 'menuitemradio' : 'menuitem', 'aria-checked': radio ? String(!!item.checked) : false, disabled: item.disabled, tabindex: '-1', on: { click: () => { close(); item.onSelect(); } } },
         lead(item),
         el('span', { class: 'ui-menu-text' }, el('span', { class: 'ui-menu-label', text: item.label }), item.help ? el('span', { class: 'ui-menu-help', text: item.help }) : null),
         item.chips?.length ? el('span', { class: 'ui-menu-chips' }, item.chips) : null,
         item.key ? el('kbd', { class: 'ui-menu-key', text: item.key }) : null);
     });
-    const buttons = nodes.filter((n) => n.tagName === 'BUTTON');
+    const buttons = nodes.filter((n) => n.tagName === 'BUTTON' && !n.disabled);
     pop = popover({
       anchor: trigger,
       parent,

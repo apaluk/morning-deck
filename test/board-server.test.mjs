@@ -3,9 +3,11 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { createBoardApp } from '../scripts/board-server.mjs';
+import { createBoardApp, createBoardCache } from '../scripts/board-server.mjs';
+import { createAuth } from '../scripts/auth.mjs';
 import { buildBoard } from '../scripts/board.mjs';
-import { createFakeStore } from './fake-store.mjs';
+import { createFakeStore, createFakeStores } from './fake-store.mjs';
+import { cookieValue, fakeAuthDb, fakeProvider, googleClaims } from './fake-auth.mjs';
 
 // A fake database: remembers the queries. `answer(text)` gives the rows (or throws).
 // begin(fn) is a transaction: set_config of the user id is recorded in `users` (one entry for each data query), not in `queries`.
@@ -28,8 +30,8 @@ function fakeSql(answer = () => [{ n: 1 }]) {
 
 // Starts the app on a free port. request() sends a request with the given headers (a Host and an Origin of this server by default).
 // tabs and boards: the tabs, and the board of each tab (a tab without an entry has `board`)
-async function start({ sql = fakeSql(), env = {}, store = createFakeStore(), board = buildBoard(), tabs, boards = {} } = {}) {
-  const app = createBoardApp({ sql, getBoard: (id) => boards[id] ?? board, getTabs: tabs ? () => tabs : undefined, store, env });
+async function start({ sql = fakeSql(), env = {}, store = createFakeStore(), board = buildBoard(), tabs, boards = {}, auth, ...more } = {}) {
+  const app = createBoardApp({ sql, getBoard: (id) => boards[id] ?? board, getTabs: tabs ? () => tabs : undefined, store, env, auth, ...more });
   const server = http.createServer(app.handler());
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const { port } = server.address();
@@ -39,7 +41,7 @@ async function start({ sql = fakeSql(), env = {}, store = createFakeStore(), boa
     const req = http.request({ host: '127.0.0.1', port, method, path, headers: h }, (res) => {
       let text = '';
       res.on('data', (c) => { text += c; });
-      res.on('end', () => resolve({ status: res.statusCode, type: res.headers['content-type'], location: res.headers.location, text, json: () => JSON.parse(text) }));
+      res.on('end', () => resolve({ status: res.statusCode, type: res.headers['content-type'], location: res.headers.location, setCookie: res.headers['set-cookie']?.[0], text, json: () => JSON.parse(text) }));
     });
     req.on('error', reject);
     req.end(body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body));
@@ -323,7 +325,7 @@ test('/api/setup/*: goes to the setup service with the token; the same checks as
   });
   // a read goes through; a write needs the Origin of the page and JSON
   assert.equal((await send('GET', '/api/setup/widgets?x=1')).status, 200);
-  assert.deepEqual([calls[0].method, calls[0].path, calls[0].search, calls[0].body], ['GET', 'widgets', '?x=1', undefined]);
+  assert.deepEqual([calls[0].method, calls[0].path, calls[0].search, calls[0].body, calls[0].userId], ['GET', 'widgets', '?x=1', undefined, 'local']);
   assert.equal((await send('POST', '/api/setup/widgets', { body: '{"kind":"prs"}' })).status, 200);
   assert.deepEqual(calls[1].body, { kind: 'prs' });
   assert.equal((await send('PUT', '/api/setup/widgets/w1', { body: '{}' })).status, 200);
@@ -350,7 +352,7 @@ test('the proxy to the setup service: the token header, the host, the path; an u
     let text = '';
     req.on('data', (c) => { text += c; });
     req.on('end', () => {
-      seen.push({ method: req.method, url: req.url, token: req.headers['x-setup-token'], host: req.headers.host, text });
+      seen.push({ method: req.method, url: req.url, token: req.headers['x-setup-token'], host: req.headers.host, text, user: req.headers['x-user-id'] });
       res.writeHead(201, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ ok: true }));
     });
@@ -361,8 +363,219 @@ test('the proxy to the setup service: the token header, the host, the path; an u
   const env = { SETUP_INTERNAL_URL: `http://127.0.0.1:${port}`, SETUP_TOKEN: 't-1' };
   const answer = await proxySetup({ method: 'POST', path: 'widgets', search: '?a=b', body: { kind: 'prs' }, env });
   assert.deepEqual([answer.status, answer.body], [201, { ok: true }]);
-  assert.deepEqual(seen[0], { method: 'POST', url: '/api/widgets?a=b', token: 't-1', host: `localhost:${port}`, text: '{"kind":"prs"}' });
+  assert.deepEqual(seen[0], { method: 'POST', url: '/api/widgets?a=b', token: 't-1', host: `localhost:${port}`, text: '{"kind":"prs"}', user: 'local' });
+  await proxySetup({ method: 'GET', path: 'widgets', env, userId: 'u_2' });
+  assert.equal(seen[1].user, 'u_2', 'the user id goes to the setup service');
   const down = await proxySetup({ method: 'GET', path: 'kinds', env: { SETUP_INTERNAL_URL: 'http://127.0.0.1:1', SETUP_TOKEN: 't' } });
   assert.equal(down.status, 502);
   assert.match(down.body.error, /does not answer/);
+});
+
+
+// ---- The sign-in: the guard, the user of a request, Host and Origin against PUBLIC_URL, the test user ----------------------
+const PUBLIC = 'https://board.example';
+const OIDC_ENV = { AUTH_MODE: 'oidc', PUBLIC_URL: PUBLIC, ALLOWED_EMAILS: 'ann@demo.example' };
+
+/** The board in OIDC mode with a fake provider. as(cookie) gives the options of a request that the browser would send to PUBLIC_URL. */
+async function startOidc({ env = OIDC_ENV, ...options } = {}) {
+  const provider = fakeProvider('google');
+  const db = fakeAuthDb();
+  let n = 0;
+  const auth = createAuth({ env, providers: [provider], db, newId: () => `u_${++n}` });
+  const app = await start({ env, auth, ...options });
+  const as = (cookie, extra = {}) => ({ origin: false, headers: { Host: 'board.example', Origin: PUBLIC, ...(cookie ? { Cookie: cookie } : {}), ...extra } });
+  /** Signs in through the routes, as the browser does. Returns the cookie. */
+  const signIn = async (claims = googleClaims()) => {
+    provider.claims = claims;
+    const start = await app.request('GET', '/auth/start?provider=google', as());
+    const state = new URL(start.location).searchParams.get('state');
+    const back = await app.request('GET', `/auth/callback?code=c&state=${state}`, as());
+    return { back, cookie: back.setCookie?.split(';')[0] };
+  };
+  return { ...app, auth, provider, db, as, signIn };
+}
+
+test('the guard: every /api/* route needs a user but /api/health; no user is 401, and / goes to the sign-in', async () => {
+  const { request, as, signIn, sql } = await startOidc();
+  for (const [method, path, body] of [['GET', '/api/board'], ['GET', '/api/cards'], ['GET', '/api/layout'], ['PUT', '/api/layout', { places: {} }], ['GET', '/api/tabs'], ['POST', '/api/preview', { kind: 'prs' }], ['GET', '/api/setup/widgets'], ['POST', '/api/setup/widgets', {}]]) {
+    const res = await request(method, path, { ...as(), body });
+    assert.equal(res.status, 401, `${method} ${path}`);
+  }
+  assert.equal(sql.queries.length, 0, 'no query ran for a request without a user');
+  // the health check needs no user, and Docker asks it with a local name
+  assert.equal((await request('GET', '/api/health', as())).status, 200);
+  assert.equal((await request('GET', '/api/health')).status, 200, 'the health check of Docker: a local host name');
+  assert.equal((await request('GET', '/api/board')).status, 403, 'any other route: only the host of PUBLIC_URL');
+  // the page: a redirect to the sign-in; the sign-in pages and the files that they need are open
+  const page = await request('GET', '/', as());
+  assert.deepEqual([page.status, page.location], [302, '/auth/login']);
+  assert.equal((await request('GET', '/ui/ui.css', as())).status, 200);
+  const login = await request('GET', '/auth/login', as());
+  assert.equal(login.status, 200);
+  assert.match(login.text, /href="\/auth\/start\?provider=google"[^>]*>Sign in with Google/);
+  // after the sign-in: the same routes answer
+  const { cookie, back } = await signIn();
+  assert.deepEqual([back.status, back.location], [302, '/']);
+  assert.match(back.setCookie, /^md_session=[\w-]+; HttpOnly; SameSite=Lax; Path=\/; Max-Age=2592000; Secure$/);
+  assert.equal((await request('GET', '/', as(cookie))).status, 200);
+  assert.equal((await request('GET', '/api/board', as(cookie))).status, 200);
+  assert.equal((await request('GET', '/auth/login', as(cookie))).location, '/', 'signed in: the sign-in page goes to the board');
+});
+
+test('the user id of the session is the user of every query, and /api/board says who it is', async () => {
+  const { request, as, signIn, sql } = await startOidc();
+  const { cookie } = await signIn();
+  const board = (await request('GET', '/api/board', as(cookie))).json();
+  assert.deepEqual([board.user, board.authMode], [{ id: 'u_1', name: 'Ann Demo', email: 'ann@demo.example' }, 'oidc']);
+  await request('GET', '/api/cards', as(cookie));
+  await request('GET', '/api/tabs', as(cookie));
+  await request('POST', '/api/preview', { ...as(cookie), body: { kind: 'prs', settings: {} } });
+  assert.ok(sql.users.length > 3 && sql.users.every((u) => u === 'u_1'), 'every query runs in a transaction with the user id of the session');
+  // a second person has their own user id
+  const second = await signIn(googleClaims({ sub: 'g-2', email: 'ann@demo.example' }));
+  sql.users.length = 0;
+  await request('GET', '/api/cards', as(second.cookie));
+  assert.ok(sql.users.length > 0 && sql.users.every((u) => u === 'u_2'));
+});
+
+test('a signed-in user sees only their own widgets and layout; a save of the setup service clears only their entry', async () => {
+  const { storeFor, stores } = createFakeStores();
+  const config = (id) => ({ page: { tabs: [{ id: 'main', name: 'Main' }], widgets: [{ id, kind: 'prs', tab: 'main', settings: {} }] } });
+  const configs = { u_1: config('mine'), u_2: { page: { tabs: [{ id: 'main', name: 'Main' }], widgets: [] } } };
+  for (const [id, c] of Object.entries(configs)) await storeFor(id).saveConfig(c);
+  const cache = createBoardCache(storeFor);
+  const writes = [];
+  const { request, as, signIn } = await startOidc({
+    getBoard: cache.getBoard, getTabs: cache.getTabs, refresh: cache.refresh, storeFor,
+    setupRequest: async (call) => { writes.push(call); return { status: 200, body: {} }; }, onSetupWrite: cache.clear,
+  });
+  const one = await signIn();
+  const two = await signIn(googleClaims({ sub: 'g-2', email: 'ann@demo.example' }));
+  const keys = async (cookie) => (await request('GET', '/api/board', as(cookie))).json().cards.map((c) => c.key);
+  assert.deepEqual(await keys(one.cookie), ['brief', 'mine']);
+  assert.deepEqual(await keys(two.cookie), ['brief'], 'user 2 does not see the widgets of user 1');
+  // the layout is saved for the user of the session
+  const places = (await request('GET', '/api/layout', as(one.cookie))).json().places;
+  assert.equal((await request('PUT', '/api/layout', { ...as(one.cookie), body: { places: { ...places, mine: { x: 0, y: 9, w: 5, h: 5 } } } })).status, 200);
+  assert.ok(stores.get('u_1').state.layout && !stores.get('u_2').state.layout, 'the layout is in the store of user 1 only');
+  assert.equal((await request('GET', '/api/layout', as(two.cookie))).json().places.mine, undefined);
+  // a write to the setup service has the user id; the entry of that user is read again, the other one is not
+  await request('POST', '/api/setup/widgets', { ...as(two.cookie), body: {} });
+  assert.equal(writes[0].userId, 'u_2');
+  await storeFor('u_2').saveConfig(config('new'));
+  assert.deepEqual(await keys(two.cookie), ['brief', 'new']);
+});
+
+test('the board cache: one entry for each user; the config is read again only when its version changes', async () => {
+  const { storeFor, stores } = createFakeStores();
+  const cfg = (id) => ({ page: { tabs: [{ id: 'main', name: 'Main' }], widgets: id ? [{ id, kind: 'prs', tab: 'main', settings: {} }] : [] } });
+  await storeFor('a').saveConfig(cfg('x'));
+  await storeFor('b').saveConfig(cfg(null));
+  let reads = 0;
+  const real = stores.get('a').getConfig;
+  stores.get('a').getConfig = async () => { reads += 1; return real(); };
+  const log = [];
+  const cache = createBoardCache(storeFor, (m) => log.push(m));
+  await cache.refresh('a');
+  await cache.refresh('b');
+  await cache.refresh('a');
+  await cache.refresh('a');
+  assert.equal(reads, 1, 'no change: no new read');
+  assert.deepEqual(cache.getBoard('main', 'a').cards.map((c) => c.key), ['brief', 'x']);
+  assert.deepEqual(cache.getBoard('main', 'b').cards.map((c) => c.key), ['brief']);
+  await storeFor('a').saveConfig(cfg('y'));
+  await cache.refresh('a');
+  assert.deepEqual(cache.getBoard('main', 'a').cards.map((c) => c.key), ['brief', 'y']);
+  assert.equal(reads, 2);
+  assert.equal(log.length, 1, 'only a change of a known entry is logged');
+  cache.clear('a');
+  assert.deepEqual(cache.getTabs('a').map((t) => t.id), ['main'], 'a cleared entry is an empty board, not an error');
+  await cache.refresh('a');
+  assert.equal(reads, 3);
+});
+
+test('an expired session is 401, and the page asks again', async () => {
+  const { request, as, signIn, db } = await startOidc();
+  const { cookie } = await signIn();
+  assert.equal((await request('GET', '/api/board', as(cookie))).status, 200);
+  for (const s of db.sessions.values()) s.expiresAt = Date.now() - 1000;
+  assert.equal((await request('GET', '/api/board', as(cookie))).status, 401);
+  assert.equal((await request('GET', '/', as(cookie))).location, '/auth/login');
+});
+
+test('sign out: POST /auth/logout deletes the session and the cookie; it needs the Origin and JSON', async () => {
+  const { request, as, signIn, db } = await startOidc();
+  const { cookie } = await signIn();
+  assert.equal((await request('POST', '/auth/logout', { ...as(cookie, { Origin: 'https://evil.example' }), body: {} })).status, 403);
+  assert.equal((await request('POST', '/auth/logout', { ...as(cookie), body: '{}', headers: { ...as(cookie).headers, 'Content-Type': 'text/plain' } })).status, 415);
+  assert.equal(db.sessions.size, 1);
+  const out = await request('POST', '/auth/logout', { ...as(cookie), body: {} });
+  assert.equal(out.status, 200);
+  assert.match(out.setCookie, /^md_session=; .*Max-Age=0/);
+  assert.equal(db.sessions.size, 0);
+  assert.equal((await request('GET', '/api/board', as(cookie))).status, 401);
+});
+
+test('the sign-in routes: an unknown provider, a wrong state, and a person who is not invited gets the page and no user', async () => {
+  const { request, as, db, signIn } = await startOidc();
+  assert.equal((await request('GET', '/auth/start?provider=nope', as())).status, 404);
+  const wrong = await request('GET', '/auth/callback?code=c&state=nope', as());
+  assert.equal(wrong.status, 400);
+  assert.match(wrong.text, /Try again/);
+  const { back } = await signIn(googleClaims({ sub: 'g-9', email: 'eve@elsewhere.example' }));
+  assert.equal(back.status, 403);
+  assert.match(back.text, /eve@elsewhere\.example is not invited/);
+  assert.equal(back.setCookie, undefined);
+  assert.equal(db.users.length, 0, 'no user row');
+  // the text of the provider is escaped on the page
+  const evil = await signIn(googleClaims({ sub: 'g-8', email: '"><img src=x>@elsewhere.example' }));
+  assert.doesNotMatch(evil.back.text, /<img/);
+});
+
+test('Host and Origin: OIDC mode accepts only PUBLIC_URL; local mode accepts the local names with any port', async () => {
+  const { request, as, signIn, port } = await startOidc();
+  const { cookie } = await signIn();
+  assert.equal((await request('GET', '/api/board', as(cookie, { Host: 'evil.test' }))).status, 403, 'another host');
+  assert.equal((await request('GET', '/api/board', as(cookie, { Host: 'board.example:8443' }))).status, 403, 'another port');
+  assert.equal((await request('GET', '/api/board', as(cookie, { Host: 'localhost:3000' }))).status, 403, 'a local name is not the public address');
+  assert.equal((await request('GET', '/api/board', as(cookie))).status, 200);
+  const put = (headers) => request('PUT', '/api/layout', { ...as(cookie), headers: { ...as(cookie).headers, ...headers }, body: { places: {} } });
+  assert.equal((await put({ Origin: 'https://evil.example' })).status, 403);
+  assert.equal((await put({ Origin: `http://127.0.0.1:${port}` })).status, 403, 'the origin of the server is not the origin of PUBLIC_URL');
+  assert.equal((await put({ Origin: 'http://board.example' })).status, 403, 'another scheme');
+  assert.notEqual((await put({ Origin: PUBLIC })).status, 403);
+  // local mode: as before
+  const local = await start();
+  assert.equal((await local.request('GET', '/api/health', { headers: { Host: 'localhost:9999' } })).status, 200);
+  assert.equal((await local.request('GET', '/api/health', { headers: { Host: '[::1]:3000' } })).status, 200);
+  assert.equal((await local.request('GET', '/api/health', { headers: { Host: 'board.example' } })).status, 403);
+  assert.equal((await local.request('PUT', '/api/layout', { body: { places: {} }, origin: false, headers: { Origin: PUBLIC } })).status, 403);
+});
+
+test('/auth/dev: only in local mode; the test user has their own board; Sign out goes back to `local`', async () => {
+  const db = fakeAuthDb();
+  const sql = fakeSql();
+  const auth = createAuth({ env: {}, providers: [], db });
+  const { request } = await start({ sql, auth });
+  const dev = await request('GET', '/auth/dev?user=demo2');
+  assert.deepEqual([dev.status, dev.location], [302, '/']);
+  assert.match(dev.setCookie, /^md_dev=demo2; HttpOnly; SameSite=Lax; Path=\/; Max-Age=2592000$/);
+  assert.equal(db.users[0].subject, 'demo2');
+  const cookie = { headers: { Cookie: 'md_dev=demo2' } };
+  const board = (await request('GET', '/api/board', cookie)).json();
+  assert.deepEqual([board.user.name, board.authMode], ['demo2', 'local']);
+  await request('GET', '/api/cards', cookie);
+  assert.ok(sql.users.length > 0 && sql.users.every((u) => u === db.users[0].id), 'the queries run as the test user');
+  assert.equal((await request('GET', '/api/board')).json().user.id, 'local', 'no cookie: local');
+  assert.equal((await request('GET', '/auth/dev?user=Bad%20Name')).status, 400);
+  assert.match((await request('GET', '/auth/dev?user=local')).setCookie, /^md_dev=; .*Max-Age=0/);
+  const out = await request('POST', '/auth/logout', { ...cookie, body: {} });
+  assert.match(out.setCookie, /^md_dev=; .*Max-Age=0/);
+  // in OIDC mode the route does not exist
+  const oidc = await startOidc();
+  assert.equal((await oidc.request('GET', '/auth/dev?user=demo2', oidc.as())).status, 404);
+  // the sign-in routes of OIDC do not exist in local mode
+  assert.equal((await request('GET', '/auth/start?provider=google')).status, 404);
+  assert.equal((await request('GET', '/auth/callback?state=x')).status, 404);
+  assert.equal((await request('GET', '/auth/login')).location, '/');
 });

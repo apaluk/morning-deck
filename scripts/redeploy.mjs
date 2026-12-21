@@ -20,7 +20,7 @@ export const STEPS = {
 
 const IGNORED = [/^docs\//, /^test\//, /^\.claude\//, /\.md$/, /^\.gitignore$/, /^\.worktreeinclude$/, /^config\.example\.json$/, /^\.env\.example$/,
   /^scripts\/(redeploy|check-staged)\.mjs$/];
-const BOARD = [/^board\//, /^db\/board(-end)?\.sql$/, /^scripts\/board[^/]*\.mjs$/, /^scripts\/store\.mjs$/, /^scripts\/cards\.mjs$/, /^scripts\/card-kit\.mjs$/,
+const BOARD = [/^board\//, /^db\/board(-end)?\.sql$/, /^scripts\/(board[^/]*|auth)\.mjs$/, /^scripts\/store\.mjs$/, /^scripts\/cards\.mjs$/, /^scripts\/card-kit\.mjs$/,
   /^integrations\/[^/]+\/(card|brief)\.mjs$/, /^integrations\/[^/]+\/[^/]+\.(hbs|css)$/, /^integrations\/[^/]+\/view\.sql$/];
 const SETUP = [/^scripts\/setup-ui\.mjs$/, /^scripts\/store\.mjs$/, /^scripts\/widgets\.mjs$/, /^scripts\/build\.mjs$/, /^integrations\/[^/]+\/setup\.mjs$/];
 const N8N = [/^workflow\//, /^integrations\/[^/]+\/(workflow|panel)\.json$/, /^integrations\/[^/]+\/store\.sql$/];

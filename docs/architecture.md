@@ -89,6 +89,8 @@ it makes one user's data safe from another's before there is a second user. `con
 each save writes, so `npm run deploy` and the commit check keep working. The board and the setup service use the role
 `board_rw`, which can read and write only these settings, so neither service gets the password of the owner.
 
+**Sign-in is the only way to a board.** In local mode there is no sign-in and the one user is `local`, which is safe only because the board refuses a public address. With sign-in (`AUTH_MODE=oidc`), every `/api/*` route needs a session, the user id of the session reaches the database and the setup service, and the board accepts only the host and the origin of `PUBLIC_URL`. The users are found by the provider and the subject, never by email, because an email can change hands.
+
 **The board reads through views.** The role `board_ro` can read only the `board_*` views, and row security shows each user only the rows of `app.user_id`, which the board sets in every transaction. With no user id a query gets no rows. The views turn the
 snapshots into columns. When a snapshot changes its shape, change the view, not the widget. `db-init` runs at each
 start (the migrations, `db/board.sql`, the `view.sql` of each integration, then `db/board-end.sql`), so the schema and

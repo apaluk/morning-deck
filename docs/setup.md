@@ -249,6 +249,27 @@ integration with `npm run setup`, or set `page.panels` to the integrations that 
 | `BOARD_RW_PASSWORD` | The password of the database role `board_rw`, which the board and the setup service use to save the config, the layout and the workflow id. The setup generates it. |
 | `SETUP_TOKEN` | The token between the board server and the setup service. `npm run setup` generates it. `SETUP_UID` and `SETUP_GID`: the owner of the files that the setup service writes; the setup sets them on Linux. |
 | `BOARD_PORT` | The port of the board (default 3000). |
+| `AUTH_MODE`, `PUBLIC_URL`, `ALLOWED_EMAILS`, `ALLOWED_DOMAINS` | Sign-in: see [Sign-in](#sign-in-optional). `local` (the default) has no sign-in. |
+| `OIDC_MICROSOFT_CLIENT_ID`, `OIDC_MICROSOFT_CLIENT_SECRET`, `OIDC_GOOGLE_CLIENT_ID`, `OIDC_GOOGLE_CLIENT_SECRET` | The apps of the providers. A provider without a client ID is not offered. |
+
+## Sign-in (optional)
+
+Without it the board runs in local mode: no sign-in, and only for your computer. To let other people use the board, set
+`AUTH_MODE=oidc` and `PUBLIC_URL` (the address that the users type) in `.env`, add at least one provider, and list who may
+sign in (`ALLOWED_EMAILS`, `ALLOWED_DOMAINS`). Then restart the board. The redirect URL of each provider is
+`<PUBLIC_URL>/auth/callback`.
+
+- **Microsoft:** in the Entra admin center, **App registrations → New registration**. Account type: accounts in any
+  organizational directory. Redirect URL: type Web, the redirect URL above. Under **Certificates & secrets**, create a
+  client secret. Under **Token configuration**, add the optional claim `xms_edov` to the ID token: the board trusts an
+  email only when the claim says that the domain is verified. Put the application (client) ID and the secret in
+  `OIDC_MICROSOFT_CLIENT_ID` and `OIDC_MICROSOFT_CLIENT_SECRET`.
+- **Google:** in the Google Cloud console, **APIs & Services → Credentials → Create credentials → OAuth client ID**, type
+  Web application, with the redirect URL above. Put the client ID and the secret in `OIDC_GOOGLE_CLIENT_ID` and
+  `OIDC_GOOGLE_CLIENT_SECRET`.
+
+A person who is not on the list sees a "not invited" page and gets no account. The sync (n8n) still works for the
+user `local` only: other users can save widgets, but they get no data until a later version.
 
 ## Setup without the setup wizard
 
