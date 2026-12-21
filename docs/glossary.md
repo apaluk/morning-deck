@@ -6,7 +6,7 @@ the entry _In code_ gives them.
 ## The board
 
 **Board**:
-The one web page that shows everything that needs your attention. It runs on your computer and needs no sign-in.
+The one web page that shows everything that needs your attention. In local mode it runs on your computer and needs no sign-in.
 _Avoid_: dashboard, deck, page
 _In code_: `board/`, `scripts/board-server.mjs`
 
@@ -88,9 +88,19 @@ _In code_: the table `user_layout` (the `layout.json` of before is imported once
 ## The data
 
 **User**:
-The owner of a board and of its data. Today there is one user, on your computer, and nothing asks you to sign in.
+The owner of a board and of its data. In local mode the one user is `local`, and nothing asks you to sign in. With sign-in, each person who is on the allow list is a user with their own board.
 _Avoid_: account, profile
-_In code_: the table `app_user` (the one user is `local`), the column `user_id`
+_In code_: the table `app_user` (the user of local mode is `local`), the column `user_id`, `scripts/auth.mjs`
+
+**Session**:
+The time that a user stays signed in on one browser: 30 days, renewed when used. Sign out ends it.
+_Avoid_: login, token
+_In code_: the table `user_session`, the cookie `md_session`
+
+**Local mode**:
+The way to run the board with no sign-in (`AUTH_MODE` not set). It is only for your computer: the board refuses to start with a public address. The address `/auth/dev?user=<name>` switches to a test user, to try a second board.
+_Avoid_: dev mode, offline mode
+_In code_: `AUTH_MODE=local`, `scripts/auth.mjs`
 
 **Integration**:
 One source of data, for example Azure DevOps or Crashlytics. It is on when at least one widget uses it. It fetches its data and gives it to its widgets and notifications.

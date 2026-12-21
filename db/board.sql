@@ -21,14 +21,16 @@ ALTER ROLE board_ro WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD :'bo
 ALTER ROLE board_ro SET default_transaction_read_only = on;
 
 -- The role of the settings: the board and the setup service read and write the config, the layout and the workflow id of
--- the user with it (the tables of db/migrations/003-user-config.sql). It reads app_user and nothing else: the data of
--- the panels is not its business, and neither service gets the password of the owner.
+-- the user with it (the tables of db/migrations/003-user-config.sql). The sign-in of the board server also uses it: it
+-- reads and adds users (app_user) and keeps the sessions (user_session). The data of the panels is not its business, and
+-- neither service gets the password of the owner.
 SELECT 'CREATE ROLE board_rw LOGIN' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'board_rw') \gexec
 ALTER ROLE board_rw WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD :'board_rw_password';
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM board_rw;
 GRANT CONNECT ON DATABASE morning_deck TO board_rw;
 GRANT USAGE ON SCHEMA public TO board_rw;
-GRANT SELECT ON app_user TO board_rw;
+GRANT SELECT, INSERT, UPDATE ON app_user TO board_rw;
+GRANT SELECT, INSERT, UPDATE, DELETE ON user_session TO board_rw;
 GRANT SELECT, INSERT, UPDATE, DELETE ON user_config, user_config_history, user_layout, engine_ref TO board_rw;
 
 -- No JIT in this database. The queries of the cards are large but the data is small: the JIT compile took about 3.8 s

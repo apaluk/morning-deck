@@ -21,6 +21,7 @@ test('redeploy: each changed file needs its part of the live stack', () => {
   assert.deepEqual(plan(['scripts/new-helper.mjs'], code), ['board', 'setup'], 'an unknown script');
   assert.deepEqual(plan(['db/migrations/004-x.sql'], code), ['board', 'setup', 'n8n'], 'a migration: db-init first, then the Store queries');
   assert.deepEqual(plan(['db/migrate.sh'], code), ['board', 'setup', 'n8n']);
+  assert.deepEqual(plan(['scripts/auth.mjs', 'board/login.html', 'board/not-invited.html'], code), ['board'], 'the sign-in is in the board only');
   assert.deepEqual(plan(['scripts/store.mjs'], code), ['board', 'setup'], 'the store is used by the board and the setup service');
 });
 

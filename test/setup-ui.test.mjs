@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { createSetupApp, startSetupApi, fieldProblems } from '../scripts/setup-ui.mjs';
 import { PANELS } from '../scripts/build.mjs';
 import { ROOT, exampleConfig } from './harness.mjs';
-import { createFakeStore } from './fake-store.mjs';
+import { createFakeStore, createFakeStores } from './fake-store.mjs';
 
 // A fake n8n: the public API calls that the setup service uses, and the health and webhook URLs.
 function fakeN8n({ credentials = [], workflows = {} } = {}) {
@@ -214,7 +214,7 @@ test('the service answers only the board: the token, this computer and its own o
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const port = server.address().port;
   const get = (path, { headers = {}, method = 'GET' } = {}) => new Promise((resolve, reject) => {
-    const req = http.request({ host: '127.0.0.1', port, path, method, headers }, (res) => { let t = ''; res.on('data', (d) => { t += d; }); res.on('end', () => resolve({ status: res.statusCode, text: t })); });
+    const req = http.request({ host: '127.0.0.1', port, path, method, headers: { 'x-user-id': 'local', ...headers } }, (res) => { let t = ''; res.on('data', (d) => { t += d; }); res.on('end', () => resolve({ status: res.statusCode, text: t })); });
     req.on('error', reject);
     req.end();
   });
@@ -240,7 +240,7 @@ test('startSetupApi starts the service in this process on a free port', async ()
   const { server, url, token } = await startSetupApi({ env: { SETUP_TOKEN: 'abc' }, store: createFakeStore(), envFile: join(dir, '.env') });
   try {
     assert.equal(token, 'abc');
-    const res = await fetch(`${url}/api/ping`, { headers: { 'X-Setup-Token': token } });
+    const res = await fetch(`${url}/api/ping`, { headers: { 'X-Setup-Token': token, 'X-User-Id': 'local' } });
     assert.deepEqual(await res.json(), { ok: true });
   } finally { server.close(); }
 });
@@ -460,4 +460,66 @@ test('the mirror file: each save writes it, and the commit check finds a persona
   assert.ok(mirror.page.tabs.some((t) => t.name === 'Work'), 'the mirror is the saved config');
   const withValue = { ...mirror, azure: { org: 'contoso-private' } };
   assert.ok(personalValues(withValue, exampleConfig).some(([, v]) => v === 'contoso-private'));
+});
+
+// ---- The user of a request (plan step 2.3) ---------------------------------------------------------------------------
+test('X-User-Id: needed after the token check; each user has their own store; a user other than local gets no n8n work', async () => {
+  const n8n = fakeN8n();
+  const { storeFor, stores } = createFakeStores({ configs: { local: base } });
+  const dir = mkdtempSync(join(tmpdir(), 'md-setup-'));
+  const envFile = join(dir, '.env');
+  writeFileSync(envFile, 'N8N_URL=http://n8n.test\nN8N_API_KEY=good-key\n');
+  const fetched = [];
+  const app = createSetupApp({ store: storeFor('local'), storeFor, envFile, env: { SETUP_TOKEN: 'test-token' }, makeApi: n8n.makeApi, fetchImpl: async (url) => { fetched.push(url); return { ok: true, status: 200 }; }, wait: 0, httpGet: async () => { throw new Error('no network in tests'); } });
+  const server = http.createServer(app.handler());
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const { port } = server.address();
+  after(() => server.close());
+  const call = (method, path, { user, token = 'test-token', body } = {}) => new Promise((resolve, reject) => {
+    const headers = { ...(token ? { 'x-setup-token': token } : {}), ...(user ? { 'x-user-id': user } : {}) };
+    const req = http.request({ host: '127.0.0.1', port, path, method, headers }, (res) => { let t = ''; res.on('data', (d) => { t += d; }); res.on('end', () => resolve({ status: res.statusCode, json: JSON.parse(t) })); });
+    req.on('error', reject);
+    req.end(body === undefined ? undefined : JSON.stringify(body));
+  });
+
+  // the token comes first; then the user id must be there and well formed
+  assert.equal((await call('GET', '/api/widgets', { token: null })).status, 403);
+  assert.equal((await call('GET', '/api/widgets', { token: 'wrong', user: 'local' })).status, 403);
+  for (const user of [undefined, '', 'Local', 'a b', '../x', 'x'.repeat(65)]) assert.equal((await call('GET', '/api/widgets', { user })).status, 400, `user id ${JSON.stringify(user)}`);
+
+  // the user `local` works as before: it has its own config and the n8n work
+  assert.deepEqual((await call('GET', '/api/widgets', { user: 'local' })).json, { widgets: [] });
+  const calls = n8n.calls.length;
+
+  // another user: the widget and the tab are saved in their store, and n8n is not asked
+  const widget = await call('POST', '/api/widgets', { user: 'demo2', body: { kind: 'hc-slos', title: 'Mine', settings: {}, shared: HC_SHARED } });
+  assert.equal(widget.status, 200);
+  assert.deepEqual([widget.json.deploy.ok, widget.json.deploy.skipped, widget.json.deploy.note], [false, true, 'The sync for your account comes in a later version.']);
+  assert.equal(stores.get('demo2').state.config.page.widgets[0].title, 'Mine');
+  assert.deepEqual(stores.get('local').state.config.page.widgets, [], 'the widget of demo2 is not in the store of local');
+  assert.equal((await call('POST', '/api/tabs', { user: 'demo2', body: { name: 'Second' } })).status, 200);
+  assert.equal((await call('GET', '/api/kinds', { user: 'demo2' })).status, 200);
+  assert.equal((await call('GET', '/api/kinds/hc-slos', { user: 'demo2' })).json.connection.existing.length, 0, 'the credential list stays hidden');
+  assert.equal((await call('GET', '/api/settings', { user: 'demo2' })).status, 200);
+  assert.deepEqual((await call('GET', '/api/widgets', { user: 'local' })).json, { widgets: [] });
+  assert.equal((await call('GET', '/api/widgets', { user: 'demo2' })).json.widgets.length, 1);
+  assert.equal((await call('DELETE', `/api/widgets/${widget.json.widget.id}`, { user: 'demo2' })).json.deploy.skipped, true);
+
+  // what needs n8n answers 409 with the reason, and saves nothing
+  const note = /comes in a later version/;
+  for (const [method, path, body] of [
+    ['POST', '/api/widgets', { kind: 'hc-slos', settings: {}, shared: HC_SHARED, credential: HC_SECRET }],
+    ['POST', '/api/widgets', { kind: 'hc-slos', settings: {}, shared: HC_SHARED, credential: { mode: 'existing', id: 'c1' } }],
+    ['POST', '/api/connections/github', { owner: 'octo-org', input: { token: 'x' } }],
+    ['POST', '/api/lookup', { kind: 'prs', saved: true }],
+    ['POST', '/api/message/send', {}],
+    ['POST', '/api/settings', { message: { enabled: false, time: '08:00', webhook: 'https://prod-01.example.com/invoke?api-version=1&sig=abc' } }],
+  ]) {
+    const res = await call(method, path, { user: 'demo2', body });
+    assert.equal(res.status, 409, `${method} ${path}`);
+    assert.match(res.json.error, note);
+  }
+  assert.equal(stores.get('demo2').state.config.page.widgets.length, 0, 'a refused request saved no widget');
+  assert.equal(n8n.calls.length, calls, 'no call to n8n for demo2');
+  assert.deepEqual([n8n.created, fetched], [[], []], 'no credential and no webhook call');
 });

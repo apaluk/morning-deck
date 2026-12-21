@@ -1,6 +1,6 @@
 # Plan: Morning Deck for many users, on the web and on mobile
 
-Created: 2026-12-20. Status: Phase 0 spikes are done (except 0.3 iOS and 0.5), Phase 1 is built (pull request 36).
+Created: 2026-12-20. Status: Phase 0 spikes are done (except 0.3 iOS and 0.5), Phase 1 is built (pull request 36), Phase 2 is built (without 2.5, which moved to Phase 6).
 
 **How to keep this plan current.** Do one step (or one phase) at a time, in its own branch and pull request. When a
 step is done, change its `[ ]` to `[x]` and add the pull request after it, for example `— done in #41`. When a step
@@ -146,27 +146,27 @@ The app looks the same as today, but all data has an owner and the config is in 
   **Check:** the setup and board tests pass with a fake store. The commit check still finds a personal value.
 - [x] **1.5 Row security.** — done in #36. RLS on `panel_state` and the Play logs with `current_setting('app.user_id', true)`.
   `board-end.sql` sets `security_invoker` on every `board_*` view. The board runs each widget, preview and brief query in a
-  transaction that sets the user id (the constant `local` until 2.3). The owner (n8n) is not under row security until 3.4.
+  transaction that sets the user id. The owner (n8n) is not under row security until 3.4.
   **Check:** a test that every `board_*` view is `security_invoker`. A demo database test: user 2 sees no row of
   user 1, and no user id gives no rows.
 
 ### Phase 2 — Sign-in
 
-- [ ] **2.1 Auth module** `scripts/auth.mjs`: `AUTH_MODE`, the providers Microsoft (the `common` endpoint: check the
+- [x] **2.1 Auth module** `scripts/auth.mjs`: `AUTH_MODE`, the providers Microsoft (the `common` endpoint: check the
   `tid` and `iss` claims) and Google, the allow list on the verified email. A user is found by `(issuer, subject)`,
-  never by email only. Not on the list: a "not invited" page, no user row.
-- [ ] **2.2 Sessions.** Table `user_session` with a hash of the session id. Cookie `HttpOnly; Secure; SameSite=Lax`,
-  30 days, renewed when used. Logout deletes the row.
-- [ ] **2.3 Guard.** Every `/api/*` route needs a user, except `/api/health`. The user id goes into the database
-  transaction and, as `X-User-Id`, to the setup service (trusted only with `SETUP_TOKEN`).
-- [ ] **2.4 Host and Origin (J)** compare with `PUBLIC_URL`.
-- [ ] **2.5 Mobile sign-in.** `?app=1` sign-in in the system browser gives a one-time code (60 seconds, single use) through
-  an app link. The app opens `/auth/exchange?code=…` in its web view, which sets the cookie.
-- [ ] **2.6 Local test user.** `/auth/dev?user=demo2` switches to a second user, in local mode only. Claude uses it to
-  check isolation without SSO.
-- [ ] **2.7 Board menu:** the user name and "Sign out".
-  **Check:** tests for the guard, the cookie, the one-time code (expired, used twice) and the refusal of local mode on
-  a public URL. A manual sign-in with Microsoft and Google on `http://localhost:3000`.
+  never by email only. Not on the list: a "not invited" page, no user row. — done in the phase 2 pull request (to `epic/multi-user`)
+- [x] **2.2 Sessions.** Table `user_session` with a hash of the session id. Cookie `HttpOnly; SameSite=Lax` (and `Secure` on https),
+  30 days, renewed when used. Logout deletes the row. — done in the phase 2 pull request (to `epic/multi-user`)
+- [x] **2.3 Guard.** Every `/api/*` route needs a user, except `/api/health`. The user id goes into the database
+  transaction and, as `X-User-Id`, to the setup service (trusted only with `SETUP_TOKEN`). Until the sync of each user
+  exists (Phase 3), a user other than `local` can save widgets, tabs and settings, but the setup service does no n8n work
+  for them: it skips the deploy and answers 409 to a new connection, a lookup with a saved connection and the test message. — done in the phase 2 pull request (to `epic/multi-user`)
+- [x] **2.4 Host and Origin (J)** compare with `PUBLIC_URL`. — done in the phase 2 pull request (to `epic/multi-user`)
+- [x] **2.6 Local test user.** `/auth/dev?user=demo2` switches to a second user, in local mode only. Claude uses it to
+  check isolation without SSO. — done in the phase 2 pull request (to `epic/multi-user`)
+- [x] **2.7 Board menu:** the user name and "Sign out". — done in the phase 2 pull request (to `epic/multi-user`)
+  **Check:** tests for the guard, the cookie and the refusal of local mode on a public URL. A manual sign-in with
+  Microsoft and Google on `http://localhost:3000` (`AUTH_MODE=oidc`, `PUBLIC_URL=http://localhost:3000`).
 
 ### Decision point before Phase 3 — keep n8n or build an own sync worker
 
@@ -245,6 +245,10 @@ schedule for each user, the retries and the token store. Phases 3 and 4 then use
 - [ ] **6.2 Capacitor shell** in `mobile/`. A small local start page loads the host
   (`server.url` is for development only, [Capacitor config](https://capacitorjs.com/docs/config)). Links to other
   sites open in the system browser. Sign-in uses 2.5.
+- [ ] **2.5 Mobile sign-in** (moved here from Phase 2: it needs the Capacitor app to test). `?app=1` sign-in in the system
+  browser gives a one-time code (60 seconds, single use) through an app link. The app opens `/auth/exchange?code=…` in
+  its web view, which sets the cookie.
+  **Check:** tests for the one-time code (expired, used twice), then the sign-in on a simulator and an emulator.
 - [ ] **6.3 App links:** `apple-app-site-association` and `assetlinks.json` from the board server.
 - [ ] **6.4 Distribution:** TestFlight (needs a paid Apple Developer account) and Android internal testing.
   **Check:** sign in, use the board, open a link, sign out and delete the account, on a real iPhone and Android phone.

@@ -44,6 +44,19 @@ test('migrations run twice on an empty database: no error, each file is recorded
   assert.equal(db.sql("select count(*) from pg_class where relname in ('panel_state', 'play_release_log', 'play_rollout_log') and relkind = 'r'"), '3');
 });
 
+test('004 (sessions) runs twice without an error; deleting a user deletes the sessions', { skip: !available && 'Docker is not available' }, async (t) => {
+  const db = await start(t);
+  if (!db) return;
+  migrate(db.name);
+  const text = readFileSync(join(ROOT, 'db', 'migrations', '004-sessions.sql'), 'utf8');
+  db.sql(text);
+  db.sql(text);
+  db.sql("INSERT INTO app_user (id, issuer, subject) VALUES ('u1', 'test', 'u1')");
+  db.sql("INSERT INTO user_session (id_hash, user_id, expires_at) VALUES ('h1', 'u1', now() + interval '1 day')");
+  db.sql("DELETE FROM app_user WHERE id = 'u1'");
+  assert.equal(db.sql('select count(*) from user_session'), '0');
+});
+
 test('migrations on a database made before they existed (the baseline tables, with rows): no error, rows stay', { skip: !available && 'Docker is not available' }, async (t) => {
   const db = await start(t);
   if (!db) return;

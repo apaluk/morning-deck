@@ -320,7 +320,7 @@ test('edit board: the header, the edit bar, the Add widget tile and the welcome 
 test('the icons: a script draws them, and every icon name that the page uses exists', () => {
   const icons = read('board/ui/icons.js');
   const names = [...icons.matchAll(/^  '?([\w-]+)'?: \[/gm)].map((m) => m[1]);
-  assert.deepEqual(names.sort(), ['arrow-down', 'arrow-up', 'check', 'chevron', 'chevron-down', 'clock', 'dots-vertical', 'gear', 'grip', 'layout-dashboard', 'pencil', 'plus', 'refresh', 'search', 'trash', 'upload', 'warning', 'x']);
+  assert.deepEqual(names.sort(), ['arrow-down', 'arrow-up', 'check', 'chevron', 'chevron-down', 'clock', 'dots-vertical', 'gear', 'grip', 'layout-dashboard', 'log-out', 'pencil', 'plus', 'refresh', 'search', 'trash', 'upload', 'user', 'warning', 'x']);
   for (const file of ['board/board.js', 'board/setup-panel.js', 'board/board-settings.js', 'board/tabs-panel.js', 'board/ui/parts.js']) {
     const text = read(file);
     for (const m of text.matchAll(/(?:icon: |icon\()'(\w+)'/g)) assert.ok(names.includes(m[1]), `${file}: icon ${m[1]}`);

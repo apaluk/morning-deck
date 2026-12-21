@@ -23,14 +23,18 @@ const DRAFT_KEY = 'md-layout-draft'; // sessionStorage (one key for each tab: md
 const ROW = 38; // a row of the grid: 30 px and an 8 px gap
 const $ = (id) => document.getElementById(id);
 
+// No session (it ended, or the user signed out in another window): the sign-in page
+const signIn = () => { window.location.assign('/auth/login'); return new Promise(() => {}); };
 const get = async (path) => {
   const res = await fetch(path);
+  if (res.status === 401) return signIn();
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
   return body;
 };
 const send = async (method, path, body) => {
   const res = await fetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  if (res.status === 401) return signIn();
   const out = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(out.error || `HTTP ${res.status}`);
   return out;
@@ -656,13 +660,25 @@ async function start() {
   new ResizeObserver(() => window.requestAnimationFrame(alignRange)).observe(gridEl);
   // The Board menu: Edit board is not in it while editing (Discard and Save of the edit bar close the edit mode)
   $('menu-btn').append(icon('dots-vertical'));
+  // The user is the first line. Sign out: with sign-in, it ends the session. With no sign-in (local mode) only a test user
+  // (/auth/dev) can sign out: it goes back to the user `local`.
+  const user = board.user;
+  const canSignOut = board.authMode === 'oidc' || user?.id !== 'local';
+  async function signOut() {
+    try { await send('POST', '/auth/logout', {}); } catch (e) { return showError(`Sign out failed: ${e.message}`); }
+    window.location.assign(board.authMode === 'oidc' ? '/auth/login' : '/');
+  }
   menu({
     trigger: $('menu-btn'),
     parent: $('menu-host'),
     items: () => [
+      user ? { icon: 'user', label: user.name || user.email || user.id, help: user.email && user.email !== user.name ? user.email : undefined, disabled: true } : null,
+      user ? { sep: true } : null,
       { icon: 'gear', label: 'Board settings', help: 'Morning message, sync schedule', onSelect: openSettings },
       editing() ? null : { icon: 'layout-dashboard', label: 'Edit board', help: 'Add, move and resize widgets', onSelect: () => setEditing(true) },
       { icon: 'pencil', label: 'Edit tabs', help: 'Add, rename, reorder and delete tabs', onSelect: openTabs },
+      canSignOut ? { sep: true } : null,
+      canSignOut ? { icon: 'log-out', label: 'Sign out', onSelect: signOut } : null,
     ],
     footer: nextSyncLine,
   });
