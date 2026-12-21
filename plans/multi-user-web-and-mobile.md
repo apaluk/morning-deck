@@ -1,6 +1,6 @@
 # Plan: Morning Deck for many users, on the web and on mobile
 
-Created: 2026-12-20. Status: Phase 0 spikes are done (except 0.3 iOS and 0.5), Phase 1 is built (pull request 36), Phase 2 is built (without 2.5, which moved to Phase 6).
+Created: 2026-12-20. Status: Phase 0 spikes are done (except 0.3 iOS and 0.5), Phase 1 is built (pull request 36), Phase 2 is built (pull request 37; 2.5 moved to Phase 6).
 
 **How to keep this plan current.** Do one step (or one phase) at a time, in its own branch and pull request. When a
 step is done, change its `[ ]` to `[x]` and add the pull request after it, for example `— done in #41`. When a step
@@ -154,17 +154,17 @@ The app looks the same as today, but all data has an owner and the config is in 
 
 - [x] **2.1 Auth module** `scripts/auth.mjs`: `AUTH_MODE`, the providers Microsoft (the `common` endpoint: check the
   `tid` and `iss` claims) and Google, the allow list on the verified email. A user is found by `(issuer, subject)`,
-  never by email only. Not on the list: a "not invited" page, no user row. — done in the phase 2 pull request (to `epic/multi-user`)
+  never by email only. Not on the list: a "not invited" page, no user row. — done in #37
 - [x] **2.2 Sessions.** Table `user_session` with a hash of the session id. Cookie `HttpOnly; SameSite=Lax` (and `Secure` on https),
-  30 days, renewed when used. Logout deletes the row. — done in the phase 2 pull request (to `epic/multi-user`)
+  30 days, renewed when used. Logout deletes the row. — done in #37
 - [x] **2.3 Guard.** Every `/api/*` route needs a user, except `/api/health`. The user id goes into the database
   transaction and, as `X-User-Id`, to the setup service (trusted only with `SETUP_TOKEN`). Until the sync of each user
   exists (Phase 3), a user other than `local` can save widgets, tabs and settings, but the setup service does no n8n work
-  for them: it skips the deploy and answers 409 to a new connection, a lookup with a saved connection and the test message. — done in the phase 2 pull request (to `epic/multi-user`)
-- [x] **2.4 Host and Origin (J)** compare with `PUBLIC_URL`. — done in the phase 2 pull request (to `epic/multi-user`)
+  for them: it skips the deploy and answers 409 to a new connection, a lookup with a saved connection and the test message. — done in #37
+- [x] **2.4 Host and Origin (J)** compare with `PUBLIC_URL`. — done in #37
 - [x] **2.6 Local test user.** `/auth/dev?user=demo2` switches to a second user, in local mode only. Claude uses it to
-  check isolation without SSO. — done in the phase 2 pull request (to `epic/multi-user`)
-- [x] **2.7 Board menu:** the user name and "Sign out". — done in the phase 2 pull request (to `epic/multi-user`)
+  check isolation without SSO. — done in #37
+- [x] **2.7 Board menu:** the user name and "Sign out". — done in #37
   **Check:** tests for the guard, the cookie and the refusal of local mode on a public URL. A manual sign-in with
   Microsoft and Google on `http://localhost:3000` (`AUTH_MODE=oidc`, `PUBLIC_URL=http://localhost:3000`).
 
