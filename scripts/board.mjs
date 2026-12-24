@@ -16,5 +16,5 @@ export function fillQuery(sql, values = {}) {
   return text;
 }
 
-/** Where the board is, for the links of the setup page, `npm run setup` and `npm run deploy`. env: the variables of .env. */
+/** Where the board is, for the links of the setup service and `npm run setup`. env: the variables of .env. */
 export const boardUrl = (env) => `http://localhost:${env.BOARD_PORT || '3000'}`;

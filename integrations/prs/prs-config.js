@@ -1,5 +1,5 @@
 // Pull requests panel: one item per configured repo.
-// Values come from config.json → prs (injected by scripts/build.mjs).
+// Values come from config.json → prs (the sync fills in CONFIG).
 //   me    = your Azure DevOps login (createdBy.uniqueName); decides "my PRs"
 //   repos = repos to show, in this order; entries with an empty `repo` are skipped.
 //           buildDefinitionId (optional) = pipeline queued by "Run build" on my PRs that have no build;

@@ -3,7 +3,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { PANELS, connectionsOf } from '../build.mjs';
+import { PANELS, connectionsOf } from '../panels.mjs';
 import { prepare } from '../widgets.mjs';
 import { ROOT } from './code.mjs';
 import { createContext } from './context.mjs';

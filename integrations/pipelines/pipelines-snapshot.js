@@ -1,5 +1,5 @@
 // Builds the Pipelines card data from the Azure DevOps builds (config.json → pipelines), and returns it.
-// The Store pipelines node saves it in Postgres.
+// store.sql saves it in Postgres.
 //   result: succeeded and partiallySucceeded count as succeeded (partial is marked), failed is failed,
 //           canceled is listed but not counted. Failure rate = failed / (succeeded + failed); the board computes it.
 const CONFIG = __CONFIG__;

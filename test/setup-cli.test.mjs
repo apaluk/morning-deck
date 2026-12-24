@@ -1,64 +1,31 @@
-// callWithCredential (scripts/n8n.mjs): n8n makes an API call with a stored credential through a temporary workflow.
-// And the sprint setup, which uses it to find the field IDs without reading the token.
+// The questions of `npm run setup:cli` with a saved connection (scripts/credential-step.mjs), and the sprint setup, which asks
+// the sync service to call Jira with a saved token to find the field IDs without reading the token.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { callWithCredential, authOf } from '../scripts/n8n.mjs';
+import { credentialStep } from '../scripts/credential-step.mjs';
+import { createFakeEngine } from './fake-engine.mjs';
 import sprintSetup, { buildJql, normalize, credentialData, lookup, fromLink } from '../integrations/sprint/setup.mjs';
 import { exampleConfig } from './harness.mjs';
 
-function fakeApi({ deleteFailures = 0 } = {}) {
-  const calls = [];
-  let failures = deleteFailures;
-  const api = async (method, path, body) => {
-    calls.push([method, path.replace(/[0-9a-f-]{36}|wf1/, ':id'), body]);
-    if (method === 'POST' && path === '/workflows') return { id: 'wf1' };
-    if (method === 'DELETE' && failures-- > 0) throw new Error('busy');
-    return null;
-  };
-  return { api, calls };
-}
-const withFetch = async (answers, fn) => {
-  const real = globalThis.fetch;
-  const urls = [];
-  globalThis.fetch = async (url) => {
-    urls.push(String(url));
-    const a = answers.length > 1 ? answers.shift() : answers[0];
-    return { status: a.status, text: async () => (typeof a.body === 'string' ? a.body : JSON.stringify(a.body)) };
-  };
-  try { return await fn(urls); } finally { globalThis.fetch = real; }
-};
-
-test('callWithCredential: builds a probe workflow with the credential, waits for the webhook, returns the items and deletes it', async () => {
-  const { api, calls } = fakeApi();
-  const items = await withFetch([{ status: 404, body: '' }, { status: 200, body: { ok: true, items: [{ id: 'customfield_1', name: 'Story Points' }] } }], async (urls) => {
-    const out = await callWithCredential(api, 'http://n8n.test', { type: 'jiraSoftwareCloudApi', ref: { id: 'c1', name: 'jira' }, url: 'https://x.atlassian.net/rest/api/3/field' });
-    assert.equal(urls.length, 2, 'it asks again after the 404');
-    assert.match(urls[0], /^http:\/\/n8n\.test\/webhook\/md-probe-[0-9a-f]{16}$/);
-    return out;
-  });
-  assert.deepEqual(items, [{ id: 'customfield_1', name: 'Story Points' }]);
-  const wf = calls[0][2];
-  const request = wf.nodes.find((n) => n.name === 'Probe request');
-  assert.deepEqual(request.credentials, { jiraSoftwareCloudApi: { id: 'c1', name: 'jira' } });
-  assert.equal(request.parameters.url, 'https://x.atlassian.net/rest/api/3/field');
-  assert.equal(request.onError, 'continueRegularOutput');
-  assert.deepEqual(calls.map((c) => c[0] + ' ' + c[1]), ['POST /workflows', 'POST /workflows/:id/activate', 'POST /workflows/:id/deactivate', 'DELETE /workflows/:id']);
-});
-
-test('callWithCredential: an API error is thrown with its message, and the workflow is still deleted (also after a busy delete)', async () => {
-  const { api, calls } = fakeApi({ deleteFailures: 2 });
-  await withFetch([{ status: 200, body: { ok: false, error: 'Authorization failed: Client must be authenticated' } }], async () => {
-    await assert.rejects(callWithCredential(api, 'http://n8n.test', { type: 't', ref: { id: 'c', name: 'n' }, url: 'u' }), /Authorization failed/);
-  });
-  assert.equal(calls.filter((c) => c[0] === 'DELETE').length, 3, 'two busy deletes are retried');
-});
-
-test('callWithCredential: no webhook in time is an error', async () => {
-  const { api, calls } = fakeApi();
-  await withFetch([{ status: 404, body: '' }], async () => {
-    await assert.rejects(callWithCredential(api, 'http://n8n.test', { type: 't', ref: { id: 'c', name: 'n' }, url: 'u', wait: 50 }), /did not register/);
-  });
-  assert.equal(calls.at(-1)[0], 'DELETE');
+test('setup:cli: a saved connection is used without a token; a new token goes to the sync service', async () => {
+  const engine = createFakeEngine({ credentials: [{ id: 'j1', key: 'jira', type: 'jiraSoftwareCloudApi', name: 'Jira' }, { id: 'o1', userId: 'other', key: 'jira', type: 'jiraSoftwareCloudApi', name: 'Other' }] });
+  const said = [];
+  const choices = [0, 1];
+  const prompt = { choose: async (_q, items) => { said.push(items); return choices.shift(); }, ask: async (_q, def) => def, say: (m) => said.push(m) };
+  const saved = await engine.listCredentials('local');
+  const step = credentialStep({ engine, user: 'local', key: 'jira', saved, prompt });
+  let collected = 0;
+  const collect = async () => { collected++; return { email: 'me@example.com', apiToken: 'TOKEN' }; };
+  assert.deepEqual(await step({ type: 'jiraSoftwareCloudApi', defaultName: 'Jira', current: { id: 'j1', name: 'Jira' }, collect }), { ref: { id: 'j1', name: 'Jira' }, data: null });
+  assert.equal(collected, 0, 'no token is asked');
+  assert.deepEqual(said[0], ['Use the saved connection "Jira"', 'Type a new token'], 'only the connections of this user');
+  const fresh = await step({ type: 'jiraSoftwareCloudApi', defaultName: 'Jira 2', current: null, collect });
+  assert.equal(fresh.ref.name, 'Jira 2');
+  assert.deepEqual(engine.created, [{ name: 'Jira 2', type: 'jiraSoftwareCloudApi', data: { email: 'me@example.com', apiToken: 'TOKEN' } }]);
+  assert.equal(saved.length, 2, 'the new connection is in the list for the next question');
+  // another type: no choice, a new connection with its owner
+  const gh = await step({ type: 'githubApi', defaultName: 'GitHub · octo', collect: async () => ({ accessToken: 'T' }), owner: 'octo' });
+  assert.equal(engine.rows.find((r) => r.id === gh.ref.id).owner, 'octo');
 });
 
 // ---- The sprint setup ------------------------------------------------------------------------------------------
@@ -84,7 +51,7 @@ function ctxFor({ answers, via, existing = true, yesAnswer = false, choices = []
 }
 const run = (s, previous = null) => sprintSetup(s.ctx, { previous, defaults: exampleConfig.sprint, credentials: {} });
 
-test('sprint setup: an existing credential is read through n8n (no token asked), project key and components make the JQL', async () => {
+test('sprint setup: a saved connection is read through the sync service (no token asked), project key and components make the JQL', async () => {
   const seen = [];
   const s = ctxFor({ answers: ['https://example.atlassian.net', 'ABC', 'Android-App, BFF Backend', ''], via: async (call) => { seen.push(call); return FIELDS; } });
   const r = await run(s);
@@ -113,10 +80,10 @@ test('sprint setup: a new credential uses its token directly; two story point fi
   assert.deepEqual(r.credentials.jira, { id: 'n1', name: 'Jira' });
 });
 
-test('sprint setup: when n8n cannot read the fields, the IDs are typed (no placeholder default)', async () => {
+test('sprint setup: when the sync service cannot read the fields, the IDs are typed (no placeholder default)', async () => {
   const s = ctxFor({ answers: ['https://example.atlassian.net', 'customfield_12345', 'customfield_12346', 'ABC', '', ''], via: async () => { throw new Error('Authorization failed'); } });
   const r = await run(s);
-  assert.ok(s.said.some((m) => /n8n could not read the fields.*Authorization failed/.test(m)));
+  assert.ok(s.said.some((m) => /could not read the fields.*Authorization failed/.test(m)));
   assert.deepEqual([r.config.storyPointsField, r.config.sprintField], ['customfield_12345', 'customfield_12346']);
 });
 
@@ -151,10 +118,4 @@ test('sprint: lookup checks the token, finds the fields and lists the components
   assert.deepEqual([linked.values, linked.row], [{ jiraUrl: 'https://x.atlassian.net' }, { key: 'boards', values: { project: 'ABC' } }]);
   assert.deepEqual(fromLink('https://x.atlassian.net/jira/your-work').values, { jiraUrl: 'https://x.atlassian.net' });
   assert.equal(fromLink('http://x.atlassian.net/projects/ABC'), null);
-});
-
-test('authOf: a generic credential type uses the generic auth mode of the HTTP node', () => {
-  assert.deepEqual(authOf('httpBasicAuth'), { authentication: 'genericCredentialType', genericAuthType: 'httpBasicAuth' });
-  assert.deepEqual(authOf('httpHeaderAuth'), { authentication: 'genericCredentialType', genericAuthType: 'httpHeaderAuth' });
-  assert.deepEqual(authOf('jiraSoftwareCloudApi'), { authentication: 'predefinedCredentialType', nodeCredentialType: 'jiraSoftwareCloudApi' });
 });

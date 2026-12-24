@@ -139,7 +139,7 @@ export async function ensureDocker({ say, yes, ask, runner = run, platform = pro
     }
 
     if (state === 'missing') {
-      say('Docker is not installed. n8n runs in a Docker container.');
+      say('Docker is not installed. Morning Deck runs in Docker containers.');
       const plan = !tried.has('install') && installPlan(platform, (c) => has(c, runner));
       if (plan && (await yes(`Install Docker Desktop now with ${plan.label}? It is a download of about 1 GB.`, true))) {
         tried.add('install');
@@ -199,19 +199,4 @@ export function portFree(port, host = '127.0.0.1') {
     srv.once('error', () => resolve(false));
     srv.listen(port, host, () => srv.close(() => resolve(true)));
   });
-}
-
-/**
- * True when the n8n at `url` has no owner account yet, false when it has one, null when we cannot tell.
- * Uses the settings that the n8n editor loads before sign-in.
- */
-export async function needsOwner(url) {
-  try {
-    const res = await fetch(`${url}/rest/settings`, { signal: AbortSignal.timeout(5000) });
-    if (!res.ok) return null;
-    const flag = (await res.json())?.data?.userManagement?.showSetupOnFirstLoad;
-    return typeof flag === 'boolean' ? flag : null;
-  } catch {
-    return null;
-  }
 }

@@ -8,7 +8,7 @@ CREATE TABLE IF NOT EXISTS panel_state (
 -- The Crashlytics history is now saved in the panel_state snapshot. The old table held only about 30 hours of
 -- snapshots, so it is dropped (a no-op once it is gone).
 DROP TABLE IF EXISTS crash_metrics;
--- Google Play release log: when n8n first saw each release (the Play API gives no release date). Store Play adds the
+-- Google Play release log: when the sync first saw each release (the Play API gives no release date). Store Play adds the
 -- releases of each snapshot and never changes a row. baseline: the package had no rows yet (the first run), so the
 -- release was live before and its real date is unknown.
 CREATE TABLE IF NOT EXISTS play_release_log (

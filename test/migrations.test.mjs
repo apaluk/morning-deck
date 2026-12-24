@@ -76,3 +76,17 @@ test('a failing migration is rolled back and not recorded', { skip: !available &
   assert.equal(db.sql("select count(*) from pg_class where relname = 'half_done'"), '0');
   assert.equal(db.sql("select count(*) from schema_migrations where name like '900-%'"), '0');
 });
+
+test('006 (no n8n): engine_ref is gone; a saved config gets `schedule` and loses the n8n section and the postgres credential', { skip: !available && 'Docker is not available' }, async (t) => {
+  const db = await start(t);
+  if (!db) return;
+  migrate(db.name, { upTo: '005-sync.sql' });
+  db.sql("INSERT INTO app_user (id, issuer, subject) VALUES ('u1', 'test', 'u1'), ('u2', 'test', 'u2')");
+  db.sql(`INSERT INTO user_config (user_id, config) VALUES
+    ('u1', '{"n8n": {"workflowName": "M", "schedule": "manual"}, "credentials": {"postgres": "DB", "jira": "Jira"}}'),
+    ('u2', '{"schedule": "0 * * * *", "credentials": {}}')`);
+  migrate(db.name);
+  assert.equal(db.sql("select count(*) from pg_class where relname = 'engine_ref'"), '0');
+  assert.deepEqual(JSON.parse(db.sql("select config from user_config where user_id = 'u1'")), { schedule: 'manual', credentials: { jira: 'Jira' } });
+  assert.deepEqual(JSON.parse(db.sql("select config from user_config where user_id = 'u2'")), { schedule: '0 * * * *', credentials: {} });
+});

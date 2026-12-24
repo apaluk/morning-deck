@@ -1,5 +1,5 @@
 // Sprint panel: the Jira search request for the tickets of the current sprint, one item for each board
-// (config.json → sprint.boards, injected by scripts/build.mjs).
+// (config.json → sprint.boards, the sync fills in CONFIG).
 //   board.jql        = which tickets (for example: project = KEY AND sprint in openSprints() AND <team filter>)
 //   storyPointsField = the custom field with the story points (shared by the boards)
 //   sprintField      = the custom field with the sprints of a ticket (for the sprint name and end date)

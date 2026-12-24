@@ -25,7 +25,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { ROOT } from './n8n.mjs';
+import { ROOT } from './env.mjs';
 import { LOCAL_USER, connectStore } from './store.mjs';
 import { assertSafeMode, createAuth } from './auth.mjs';
 import { createEngine } from './engine.mjs';

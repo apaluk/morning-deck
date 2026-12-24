@@ -5,10 +5,10 @@ An integration lives in one folder, `integrations/<name>/`. The folder name stay
 
 ```
 integrations/<name>/
-  panel.json      the description: title, order, credentials, the n8n nodes, the Setup panel (setup, widget kinds)
+  panel.json      the description: title, order, credentials, the Setup panel (setup, widget kinds)
   setup.mjs       the functions of the Setup panel and the questions of the setup wizard
-  workflow.json   the n8n nodes, their connections and their node group
-  *.js            the sources of the Code nodes (fetch the data, make the snapshot)
+  sync.mjs        the sync: the API calls and the Code nodes, in order
+  *.js            the sources of the Code nodes (make the requests, make the snapshot)
   store.sql       saves the snapshot in panel_state
   view.sql        the board_* views that turn the snapshot into columns
   card.mjs        the widget kinds: the query, the templates, the script, the size and the default place
@@ -16,8 +16,8 @@ integrations/<name>/
   brief.mjs       the notifications of the integration
 ```
 
-The build (`scripts/build.mjs`), the board (`scripts/cards.mjs`) and `db-init` (`scripts/db-views.mjs`) collect the
-parts of all folders. To remove an integration, delete its folder. The frame stays shared: the notification panel
+The sync service (`scripts/sync/runner.mjs`), the board (`scripts/cards.mjs`) and `db-init` (`scripts/db-views.mjs`)
+collect the parts of all folders. To remove an integration, delete its folder. The frame stays shared: the notification panel
 (`board/cards/brief.hbs`, the health lines, the sort and the limit of 8 notifications), the range chooser,
 `board/cards/cards.css` and `helpers.js`, the layout, `db/migrations/` and Board UI (`board/ui/`).
 `test/integrations.test.mjs` checks the contract of each folder.
@@ -28,42 +28,40 @@ parts of all folders. To remove an integration, delete its folder. The frame sta
 {
   "title": "Weather (Open-Meteo)",
   "order": 4,
-  "credentials": { "weatherApi": "httpHeaderAuth" },
-  "entry": "Weather config",
-  "exit": "Store weather",
-  "nodes": ["Weather config", "Get weather", "Weather snapshot", "Store weather"]
+  "credentials": { "weatherApi": "httpHeaderAuth" }
 }
 ```
 
 | Key | Meaning |
 |---|---|
 | `title` | Name of the integration. |
-| `order` | Default order in the workflow and in the lists. |
-| `credentials` | Config key and n8n credential type, for each credential. |
-| `entry`, `exit` | First and last node of the chain. The `exit` node is the Store node. The build connects the integrations one after the other. |
-| `perConnection` | Optional. Nodes that the build copies for each connection (see below). |
-| `nodes` | All nodes of the integration, also webhooks. The same nodes are in `workflow.json`. The build removes them when no widget uses the integration (`page.panels` is made from `page.widgets`). |
+| `order` | Default order in the sync and in the lists. |
+| `credentials` | Config key and credential type, for each credential. The types are in `scripts/sync/request.mjs`. A sync with no saved token for a key skips the integration. |
 
-## 2. Fetch the data (n8n)
+## 2. Fetch the data: sync.mjs
+
+```js
+const dir = 'integrations/weather';
+export async function sync(ctx) {
+  const cities = ctx.code(`${dir}/weather-config.js`);         // a Code node: one item for each request
+  if (!cities.length) return null;                              // nothing to fetch: the last snapshot stays
+  const answers = await ctx.map(cities, (c) => ctx.call('weatherApi', { url: c.url }));
+  return ctx.code(`${dir}/weather-snapshot.js`, { input: answers, nodes: { 'Weather config': cities } })[0];
+}
+```
 
 1. Put the source of each Code node in `integrations/<name>/`. Read settings from `const CONFIG = __CONFIG__;` and add them
-   to `config.example.json`.
-2. The `entry` node is started by the integration before it. Do not use its input.
-3. The snapshot node returns the data as one item. It does not save anything.
-4. Set the HTTP nodes to **continue on error** and list the errors in the data. A broken API then breaks only your
-   widget.
-5. Put the nodes in `integrations/<name>/workflow.json`: `{ "nodes": [...], "connections": {...}, "nodeGroups": [...] }`. No
-   connection goes to the nodes of another integration: the build chains the integrations. Use `@file:` for code (a
-   file of the folder), `%%path.in.config%%` for config values and `@credential:<key>` for credentials. The shared nodes
-   (the triggers, Load snapshots and the morning message) are in `workflow/template.json`.
-6. Save the snapshot. Copy `integrations/incidents/store.sql` and its Store node, and change the key in `panel_state` (the owner is `$2`).
+   to `config.example.json`. `ctx.code` runs a file for all items, `ctx.each` once for each item. `$('Name')` in a file
+   reads the items that you give in `nodes`.
+2. `ctx.call(key, { url, method, body, retry, connection })` makes one HTTP call with the token of `key`. A failed call
+   gives `{ error: { message, description } }`, not an exception: list the errors in the snapshot, so a broken API breaks
+   only your widget. `ctx.map` runs the calls, a few at once.
+3. The snapshot file returns the data as one item. `sync()` returns it, and the sync service saves it with `store.sql`.
+4. Save the snapshot. Copy `integrations/incidents/store.sql`, and change the key in `panel_state` (the owner is `$2`).
    Use only `$1` (the snapshot) and `$2` (the user id) in the SQL. If the source has no history, keep the history in the
    snapshot (as Crashlytics does) or add a table in a new migration (`db/migrations/`) with a `user_id` column.
-7. Add the data to `workflow/collect.js`.
-
-Tip: build the nodes in the n8n editor first, then copy them into `workflow.json`.
-
-Also add `sync.mjs`: the sync service runs it, not n8n. It does the steps of `workflow.json` with the same Code node files.
+5. A button of a widget: export `action(ctx, body)` from `sync.mjs` (see `integrations/prs/sync.mjs`). The board sends
+   `POST /api/action` to it.
 
 ## 3. Show the data (the board)
 
@@ -162,10 +160,10 @@ The Setup panel builds its form from `panel.json` → `setup`:
 `integrations/<name>/setup.mjs` has the functions of the Setup panel:
 
 ```js
-// Necessary: the data of the n8n credential.
+// Necessary: the data of the credential (the fields of its type in scripts/sync/request.mjs).
 export const credentialData = (input, config) => ({ name: 'X-Api-Key', value: input.apiKey });
 // Optional, with "lookup": checks the token and loads lists. Throw an Error with a message for the user.
-// `saved` is true when the connection is a saved n8n credential: then `http` calls through n8n and `input` is empty.
+// `saved` is true when the connection is saved: then `http` calls through the sync service and `input` is empty.
 // items: the rows for the checklist of the widget. values: fills shared fields.
 export async function lookup({ values, input, http, saved }) {
   return { message: 'The key works.', items: [{ name: 'Brno' }, { name: 'Prague' }], values: {} };
@@ -185,8 +183,8 @@ The token inputs exist only in the request. Never save them, log them or return 
 
 Some tokens read only a part of the data (a GitHub fine-grained token reads one owner). Set `"multiple": true` and
 `"by": "owner"` in `setup.credential`: `config.credentials.<key>` is then a list `[{ "owner", "name", "id" }]`, and `by` names
-the column of the rows that selects the connection. List the API nodes in `perConnection`. The Code node before them puts the
-index of the connection in `connection` (the owners are in `__CONFIG__` → `connections.<key>`). `lookup()` gets `owner`, and it
+the column of the rows that selects the connection. The Code node before the calls puts the index of the connection in
+`connection` (the owners are in `__CONFIG__` → `connections.<key>`), and `ctx.call` gets it. `lookup()` gets `owner`, and it
 runs once for each connection. The setup service adds and removes connections (`/api/connections/<integration>`).
 
 ### The questions of the setup wizard
@@ -207,16 +205,18 @@ export default async function setup(ctx, { previous, defaults, credentials }) {
 }
 ```
 
-- `ctx.credential()` lets the user select an existing credential or creates a new one. `data` is null for an existing
-  credential, because n8n never gives out a stored secret. To call the API anyway, use
-  `ctx.viaCredential({ type, ref, url })`: n8n makes the call.
+- `ctx.credential()` lets the user select a saved connection or type a new token, which goes to the sync service. `data`
+  is null for a saved connection, because a saved token is never given out. To call the API anyway, use
+  `ctx.viaCredential({ type, ref, url })`: the sync service makes the call. For a list of connections, pass `owner`.
+- The questions run in the container of the setup service, because only there can they reach the sync service.
 - `ctx` also has `ask`, `secret`, `yes`, `choose`, `say` and `http`.
 - Never write tokens to a file. Return only names and IDs.
 
 ## 5. Test
 
-- Add `test/<name>.test.mjs`. `runAll` and `runEach` in `test/harness.mjs` run a Code node with fake n8n inputs.
+- Add `test/<name>.test.mjs`. `runAll` and `runEach` in `test/harness.mjs` run a Code node with fake inputs.
+  `test/sync.test.mjs` runs `sync.mjs` against a fake web service.
 - Add demo data to `test/fixtures/demo-data.json`. The widget test runs the queries against it.
 - `test/integrations.test.mjs` checks the folder: all parts are there, the views read only your snapshot, the widgets
   read only your views, and the notifications run alone as `board_ro`.
-- Run `npm test`. Then run `npm run setup` or `npm run deploy`.
+- Run `npm test`. Then run `npm run redeploy`.

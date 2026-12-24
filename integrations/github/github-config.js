@@ -2,8 +2,8 @@
 //   prs   one GraphQL request for each owner: the open pull requests of all its selected repositories, and the login
 //         of the token (viewer)
 //   runs  one REST request for each selected workflow: its newest completed runs
-// A fine-grained token reads one owner, so Call GitHub has one copy for each connection (the build, scripts/build.mjs →
-// fanOut). `connection` is the index of the connection of the owner (CONFIG.connections.github). The items are sorted by
+// A fine-grained token reads one owner, so each request names its connection: `connection` is the index of the
+// connection of the owner (CONFIG.connections.github), and the sync calls with that token. The items are sorted by
 // connection, so the answers come back in the same order, and GitHub snapshot pairs them by position.
 const CONFIG = __CONFIG__;
 const GH = CONFIG.github ?? {};

@@ -1,5 +1,5 @@
 // The Board settings panel (the gear in the header): the morning message to Microsoft Teams, the schedule of the sync and the
-// time zone. The database is set in the terminal (`npm run setup`), not here. The Teams webhook address goes to the setup
+// time zone. The Teams webhook address goes to the setup
 // service, which gives its secret part to the sync service. It is never sent back.
 import { el, icon, iconBtn, btn } from '/ui/parts.js';
 
@@ -74,8 +74,7 @@ export async function openBoardSettings({ get, send, onClose = () => {} }) {
   const sheet = el('aside', { class: 'ui-sheet', role: 'dialog', 'aria-label': 'Board settings' },
     el('div', { class: 'ui-sheet-head' }, el('div', { class: 'ui-sheet-title' }, el('b', { text: 'Board settings' }), el('span', { class: 'ui-cap', text: 'The morning message and the schedule of the sync' })),
       iconBtn({ icon: 'x', title: 'Close', onClick: () => close() })),
-    el('div', { class: 'ui-sheet-body' }, section('Morning message', messageBody), section('Sync schedule', scheduleBody),
-      el('div', { class: 'ui-cap', text: 'The database is set in the terminal: run `npm run setup`.' }), infoLine),
+    el('div', { class: 'ui-sheet-body' }, section('Morning message', messageBody), section('Sync schedule', scheduleBody), infoLine),
     el('div', { class: 'ui-sheet-foot' }, el('div', { style: 'flex:1;min-width:0' }, errorLine), testBtn, submit));
   document.body.appendChild(sheet);
   renderMessage();

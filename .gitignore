@@ -1,9 +1,9 @@
 # your settings (logins, project names)
 config.json
 config.json.bak
-# n8n API key for npm run deploy
+# the passwords and keys of the services
 .env
-# build output
+# the build output of before the sync service
 dist/
 node_modules/
 .DS_Store

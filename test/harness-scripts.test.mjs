@@ -15,8 +15,9 @@ test('redeploy: each changed file needs its part of the live stack', () => {
   assert.deepEqual(plan(['integrations/incidents/card.mjs', 'board/ui/ui.css', 'db/board.sql'], code), ['board']);
   assert.deepEqual(plan(['integrations/incidents/inc-actions.js'], code), ['board'], 'a widget script');
   assert.deepEqual(plan(['scripts/setup-ui.mjs'], code), ['board', 'setup']);
-  assert.deepEqual(plan(['integrations/incidents/incidents-snapshot.js'], code), ['board', 'sync'], 'a Code node');
-  assert.deepEqual(plan(['integrations/incidents/store.sql'], code), ['board', 'sync']);
+  assert.deepEqual(plan(['integrations/incidents/incidents-snapshot.js'], code), ['sync'], 'a Code node');
+  assert.deepEqual(plan(['integrations/incidents/store.sql'], code), ['sync']);
+  assert.deepEqual(plan(['integrations/incidents/panel.json'], code), ['board', 'setup', 'sync']);
   assert.deepEqual(plan(['docker-compose.yml'], code), ['board', 'setup', 'sync']);
   assert.deepEqual(plan(['scripts/new-helper.mjs'], code), ['board', 'setup', 'sync'], 'an unknown script');
   assert.deepEqual(plan(['db/migrations/004-x.sql'], code), ['board', 'setup', 'sync'], 'a migration: db-init first, then the Store queries');
@@ -28,7 +29,7 @@ test('redeploy: each changed file needs its part of the live stack', () => {
   assert.deepEqual(plan(['scripts/engine.mjs'], code), ['board', 'setup', 'sync']);
 });
 
-test('redeploy: the Code node files are the @file: paths of the workflow.json files', async () => {
+test('redeploy: the Code node files are the .js files that the sync.mjs files run', async () => {
   const { codeNodeFiles } = await import('../scripts/redeploy.mjs');
   const files = codeNodeFiles();
   assert.ok(files.has('integrations/incidents/incidents-snapshot.js'));
@@ -56,14 +57,13 @@ test('check: private files, keys and real emails are problems; demo data is not'
 });
 
 test('check: personal values skip short values, example values and cron; URLs give their parts', () => {
-  const config = { ...exampleConfig, n8n: { ...exampleConfig.n8n, schedule: '*/15 * * * *' },
+  const config = { ...exampleConfig, schedule: '*/15 * * * *',
     azure: { org: 'contoso', url: 'https://dev.azure.com/contoso-mobile/project' }, x: 'ab' };
   const values = personalValues(config, exampleConfig).map(([, v]) => v);
   assert.ok(values.includes('contoso'));
   assert.ok(values.includes('contoso-mobile'));
   assert.ok(!values.includes('ab'));
   assert.ok(!values.includes('*/15 * * * *'));
-  assert.ok(!values.includes(exampleConfig.n8n.workflowName));
 });
 
 test('check: addedLines reads the file and the line of each added line', () => {
@@ -92,7 +92,7 @@ test('the project skills name their folder, and each path and link in them exist
     const text = readFileSync(join(dir, name, 'SKILL.md'), 'utf8');
     assert.match(text, new RegExp(`^---\\nname: ${name}\\ndescription: .+\\n---`), `${name}: frontmatter`);
     for (const [, link] of text.matchAll(/\]\(([^)#]+)\)/g)) assert.ok(existsSync(join(dir, name, link)), `${name}: link ${link}`);
-    const paths = [...text.matchAll(/`((?:integrations|test|docs|scripts|workflow|board|db)\/[^`\s<*]+)`/g)].map((m) => m[1]);
+    const paths = [...text.matchAll(/`((?:integrations|test|docs|scripts|board|db)\/[^`\s<*]+)`/g)].map((m) => m[1]);
     for (const p of paths) assert.ok(existsSync(join(ROOT, p)), `${name}: ${p}`);
   }
 });

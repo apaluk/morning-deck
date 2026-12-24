@@ -23,7 +23,7 @@ test('store: import of the files once, versions, history of 20, mirror file, wor
   const mirrorFile = join(dir, 'config.json');
   const store = createStore({ sql, mirrorFile });
 
-  assert.deepEqual([await store.getConfig(), await store.getConfigVersion(), await store.getLayout(), await store.getWorkflowId()], [null, 0, null, '']);
+  assert.deepEqual([await store.getConfig(), await store.getConfigVersion(), await store.getLayout()], [null, 0, null]);
 
   // import with config.example.json and a layout file; a second import changes nothing
   const layoutFile = join(dir, 'layout.json');
@@ -51,11 +51,6 @@ test('store: import of the files once, versions, history of 20, mirror file, wor
 
   await store.saveLayout({ tabs: { main: { places: {}, defaults: {} } } });
   assert.deepEqual(await store.getLayout(), { tabs: { main: { places: {}, defaults: {} } } });
-  await store.saveWorkflowId('');
-  assert.equal(await store.getWorkflowId(), '', 'an empty id saves nothing');
-  await store.saveWorkflowId('w1');
-  await store.saveWorkflowId('w2');
-  assert.equal(await store.getWorkflowId(), 'w2');
 
   // another user has its own rows
   await db.sql("INSERT INTO app_user (id, issuer, subject) VALUES ('u2', 'test', 'u2')");

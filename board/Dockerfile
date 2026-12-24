@@ -8,8 +8,6 @@ RUN npm ci --omit=dev
 COPY scripts/ scripts/
 COPY integrations/ integrations/
 COPY board/ board/
-# The card of the morning message (the sync service)
-COPY workflow/message.js workflow/
 # The layout of the user is in /data (the volume board_data). The user `node` must own it.
 RUN mkdir -p /data && chown node:node /data
 ENV BOARD_HOST=0.0.0.0 BOARD_PORT=3000 BOARD_DATA=/data

@@ -6,9 +6,8 @@ import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { buildWorkflow } from '../scripts/build.mjs';
 import { boardSql } from '../scripts/db-views.mjs';
-import { ROOT, exampleConfig } from './harness.mjs';
+import { ROOT, exampleConfig, storeQueries } from './harness.mjs';
 import { migrate } from './migrate.mjs';
 
 const docker = (args, input) => spawnSync('docker', args, { encoding: 'utf8', input, timeout: 120000 });
@@ -26,9 +25,8 @@ const sql = (text, vars = []) => {
   return r.stdout.trim();
 };
 
-const queries = () => Object.fromEntries(buildWorkflow(exampleConfig).nodes
-  .filter((n) => n.type === 'n8n-nodes-base.postgres').map((n) => [n.name, n.parameters.query]));
-// n8n fills $1 with the JSON text. Here it is a quoted SQL literal.
+const queries = () => storeQueries();
+// The sync gives $1 as JSON. Here it is a quoted SQL literal.
 const withData = (query, data) => query.replaceAll('$2', "'local'").replaceAll('$1', `'${JSON.stringify(data).replaceAll("'", "''")}'`);
 
 test('store and load queries keep the latest panel data; the old crash_metrics table is dropped; the history view has the points', { skip: !available && 'Docker is not available' }, async (t) => {
@@ -58,12 +56,12 @@ test('store and load queries keep the latest panel data; the old crash_metrics t
   let last;
   for (let i = 0; i < 35; i++) {
     last = { generatedAt: new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString(), apps: [withHistory(i), app('a2', i)] };
-    sql(withData(q['Store Crashlytics'], last));
+    sql(withData(q.crashlytics, last));
   }
-  sql(withData(q['Store PRs'], { generatedAt: '2026-01-01T00:00:00Z', repos: [] }));
-  sql(withData(q['Store incidents'], { generatedAt: '2026-01-01T00:00:00Z', queues: [] }));
-  sql(withData(q['Store PRs'], { generatedAt: '2026-01-02T00:00:00Z', repos: [] }));
-  sql(withData(q['Store pipelines'], { generatedAt: '2026-01-01T00:00:00Z', truncated: false, errors: ['org/proj: HTTP 401'],
+  sql(withData(q.prs, { generatedAt: '2026-01-01T00:00:00Z', repos: [] }));
+  sql(withData(q.incidents, { generatedAt: '2026-01-01T00:00:00Z', queues: [] }));
+  sql(withData(q.prs, { generatedAt: '2026-01-02T00:00:00Z', repos: [] }));
+  sql(withData(q.pipelines, { generatedAt: '2026-01-01T00:00:00Z', truncated: false, errors: ['org/proj: HTTP 401'],
     pipelines: [{ id: 3, label: "Pipe's CI", url: '#', org: 'org', project: 'My Proj' }],
     runs: [
       { id: 1, pipelineId: 3, pipeline: "Pipe's CI", number: '1', result: 'partial', branch: 'main', by: null, startedAt: '2026-01-01T00:00:00Z', finishedAt: '2026-01-01T00:02:30Z', url: '#' },
@@ -74,7 +72,7 @@ test('store and load queries keep the latest panel data; the old crash_metrics t
   assert.equal(sql("select generated_at at time zone 'utc' from panel_state where panel = 'prs'"), '2026-01-02 00:00:00', 'prs keeps only the latest');
   assert.equal(sql("select generated_at at time zone 'utc' from panel_state where panel = 'crash'"), '2026-01-01 00:34:00', 'crash keeps only the latest, with the history inside');
 
-  const rows = sql(`${q['Load snapshots']}`).split('\n').filter(Boolean);
+  const rows = sql(`select panel, data from panel_state`).split('\n').filter(Boolean);
   assert.equal(rows.length, 4);
   assert.deepEqual(rows.map((r) => r.split('|')[0]).sort(), ['crash', 'incidents', 'pipelines', 'prs']);
   assert.equal(JSON.parse(sql("select data from panel_state where panel = 'crash'")).generatedAt, last.generatedAt);
@@ -108,7 +106,7 @@ test('the view board_play_releases has one row per release; Play errors and upda
   if (!started) return t.skip('postgres did not start');
   const asRo = (text) => sql(text, ['-U', 'board_ro']);
   assert.equal(asRo('select current_user'), 'board_ro');
-  sql(withData(queries()['Store Play'], {
+  sql(withData(queries().googleplay, {
     generatedAt: '2026-01-03T08:00:00Z',
     apps: [
       { label: "App's prod", packageName: 'com.example.app', consoleUrl: 'https://example.com/console', errors: [], tracks: [
@@ -141,7 +139,7 @@ test('the view board_play_releases has one row per release; Play errors and upda
 test('Store Play logs each release once: baseline on the first run of a package, the first-seen time of a later release', { skip: !available && 'Docker is not available' }, (t) => {
   if (!started) return t.skip('postgres did not start');
   const asRo = (text) => sql(text, ['-U', 'board_ro']);
-  const store = (generatedAt, apps) => sql(withData(queries()['Store Play'], { generatedAt, apps, errors: [] }));
+  const store = (generatedAt, apps) => sql(withData(queries().googleplay, { generatedAt, apps, errors: [] }));
   const app = (packageName, tracks) => ({ label: `Log ${packageName}`, packageName, consoleUrl: '#', errors: [], tracks });
   const prod = (...releases) => ({ track: 'production', releases });
   const r = (name, code, status, rolloutPct) => ({ name, versionCodes: [code], status, rolloutPct });
@@ -186,7 +184,7 @@ test('Store Play logs each release once: baseline on the first run of a package,
 // changed, so `since` is when the release reached its current state. Same container, other packages.
 test('Store Play logs rollout changes: baseline on the first run of a package, a row per status or percent change, idempotent', { skip: !available && 'Docker is not available' }, (t) => {
   if (!started) return t.skip('postgres did not start');
-  const store = (generatedAt, apps) => sql(withData(queries()['Store Play'], { generatedAt, apps, errors: [] }));
+  const store = (generatedAt, apps) => sql(withData(queries().googleplay, { generatedAt, apps, errors: [] }));
   const app = (packageName, tracks) => ({ label: `Roll ${packageName}`, packageName, consoleUrl: '#', errors: [], tracks });
   const prod = (...releases) => ({ track: 'production', releases });
   const r = (name, code, status, rolloutPct) => ({ name, versionCodes: [code], status, rolloutPct });
@@ -227,7 +225,7 @@ test('the view board_play_process: lead time, time since the last production rel
   const DAY = 86400000;
   // one hour earlier than whole days, so a small clock difference between the host and the container moves no day
   const at = (days) => new Date(Date.now() - days * DAY - 3600000).toISOString();
-  const store = (generatedAt, apps) => sql(withData(queries()['Store Play'], { generatedAt, apps, errors: [] }));
+  const store = (generatedAt, apps) => sql(withData(queries().googleplay, { generatedAt, apps, errors: [] }));
   const app = (packageName, tracks, extra = {}) => ({ label: `Proc ${packageName}`, packageName, consoleUrl: 'https://example.com/play', errors: [], tracks, ...extra });
   const track = (name, ...releases) => ({ track: name, releases });
   const r = (name, code, status, rolloutPct = status === 'completed' ? 100 : null) => ({ name, versionCodes: [code], status, rolloutPct });
@@ -306,14 +304,14 @@ test('the Store queries keep the data of each user apart; a missing user is refu
   const forUser = (query, data, user) => query.replaceAll('$2', `'${user}'`).replaceAll('$1', `'${JSON.stringify(data).replaceAll("'", "''")}'`);
   sql("INSERT INTO app_user (id, issuer, subject) VALUES ('u2', 'test', 'u2')");
   const play = (code) => ({ generatedAt: '2026-01-05T00:00:00Z', apps: [{ label: 'A', packageName: 'com.example.two', consoleUrl: '#', errors: [], tracks: [{ track: 'production', releases: [{ name: 'x', versionCodes: [code], status: 'completed', rolloutPct: 100 }] }] }], errors: [] });
-  sql(forUser(q['Store PRs'], { generatedAt: '2026-01-05T00:00:00Z', repos: [] }, 'u2'));
-  sql(forUser(q['Store Play'], play(1), 'u2'));
-  sql(forUser(q['Store Play'], play(1), 'local'));
-  sql(forUser(q['Store Play'], play(2), 'u2'));
+  sql(forUser(q.prs, { generatedAt: '2026-01-05T00:00:00Z', repos: [] }, 'u2'));
+  sql(forUser(q.googleplay, play(1), 'u2'));
+  sql(forUser(q.googleplay, play(1), 'local'));
+  sql(forUser(q.googleplay, play(2), 'u2'));
   assert.equal(sql("select count(*) from panel_state where panel = 'prs'"), '2', 'the same panel, one row for each user');
   assert.equal(sql("select count(*) from panel_state where panel = 'prs' and user_id = 'u2'"), '1');
   assert.equal(sql("select string_agg(user_id || ':' || baseline, ',' order by user_id, version_code) from play_release_log where package_name = 'com.example.two'"),
     'local:true,u2:true,u2:false', 'the baseline flag counts the rows of the same user only');
-  const r = docker(['exec', '-i', name, 'psql', '-U', 'morning_deck', '-d', 'morning_deck', '-v', 'ON_ERROR_STOP=1', '-q'], q['Store PRs'].replaceAll('$2', 'NULL').replaceAll('$1', "'{}'"));
+  const r = docker(['exec', '-i', name, 'psql', '-U', 'morning_deck', '-d', 'morning_deck', '-v', 'ON_ERROR_STOP=1', '-q'], q.prs.replaceAll('$2', 'NULL').replaceAll('$1', "'{}'"));
   assert.notEqual(r.status, 0, 'no user id: the insert fails');
 });

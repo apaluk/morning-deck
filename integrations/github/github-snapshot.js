@@ -1,4 +1,4 @@
-// Builds the GitHub snapshot from the answers of Call GitHub, and returns it. The Store GitHub node saves it.
+// Builds the GitHub snapshot from the answers of Call GitHub, and returns it. store.sql saves it.
 //   repos      one entry for each selected repository, with its open pull requests (group: mine, review, bots or other)
 //   workflows  one entry for each selected workflow
 //   runs       the newest completed runs of the workflows

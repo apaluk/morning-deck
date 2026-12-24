@@ -135,9 +135,3 @@ test('GitHub snapshot: an error of the whole GraphQL query is shown as it is, no
   const out = runAll('integrations/github/github-snapshot.js', { input: [{ errors: [{ message: 'A query attribute must be specified and must be a string.' }] }], nodes: { 'GitHub config': calls }, config: config() }).output[0];
   assert.deepEqual(out.errors, ['octo-org/demo-repo: A query attribute must be specified and must be a string.']);
 });
-
-test('Call GitHub always sends the body: n8n drops the body settings when "Send body" is an expression', async () => {
-  const { readFileSync } = await import('node:fs');
-  const node = JSON.parse(readFileSync(new URL('../integrations/github/workflow.json', import.meta.url))).nodes.find((n) => n.name === 'Call GitHub');
-  assert.equal(node.parameters.sendBody, true);
-});

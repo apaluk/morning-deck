@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { Cron } from 'croner';
 
 export const HOURLY = '0 * * * *';
-/** n8n.schedule with this value: no automatic sync, only the Refresh button (and the sync before the message). */
+/** config.schedule with this value: no automatic sync, only the Refresh button (and the sync before the message). */
 export const MANUAL = 'manual';
 
 /** The time zone when it is a real one, else the fallback. */
@@ -43,7 +43,7 @@ export function isDue(cron, from, to, timeZone) {
 export function dueKinds({ userId, config, from, to, env = process.env }) {
   const zone = validZone(config.timezone, validZone(env.TZ));
   const kinds = [];
-  if (isDue(syncCron(userId, config.n8n?.schedule ?? HOURLY), from, to, zone)) kinds.push('sync');
+  if (isDue(syncCron(userId, config.schedule ?? HOURLY), from, to, zone)) kinds.push('sync');
   if (config.message?.enabled && isDue(messageCron(config.message.time ?? '08:00'), from, to, zone)) kinds.push('message');
   return kinds;
 }

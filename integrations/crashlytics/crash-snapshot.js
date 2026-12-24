@@ -1,5 +1,5 @@
 // Turns the Crashlytics report responses into one summary per app and returns it.
-// The Store Crashlytics node saves it in Postgres.
+// store.sql saves it in Postgres.
 // The response shape is { groups: [{ issue?, metrics: [{ ...counts }] }] }; parsing is defensive on purpose.
 const metricsOf = (g) => (Array.isArray(g?.metrics) ? g.metrics[0] : g?.metrics) ?? g ?? {};
 const num = (v) => (v === undefined || v === null || v === '' ? null : Number(v));

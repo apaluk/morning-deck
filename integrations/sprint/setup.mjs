@@ -1,6 +1,6 @@
 // Setup for the sprint panel: the questions of `npm run setup:cli` (the default export) and the functions of the setup
 // page (scripts/setup-ui.mjs; the fields are in panel.json → setup). Uses the same kind of Jira credential as the
-// incidents panel. n8n never shows a saved token: with an existing credential, n8n makes the call itself
+// incidents panel. A saved token is never shown: with a saved connection, the sync service makes the call itself
 // (ctx.viaCredential), and the setup page asks for the token again to look up (it is not saved).
 
 /** The JQL of the sprint tickets, from the project key and the components. */
@@ -33,7 +33,7 @@ export async function lookup({ values, input, http, saved }) {
   const jiraUrl = (values.jiraUrl ?? '').replace(/\/$/, '');
   if (!/^https:\/\/[^/]+$/.test(jiraUrl)) throw new Error('Type the Jira site URL first, in the form https://<site>.atlassian.net.');
   const project = (values.boards ?? [])[0]?.project ?? '';
-  if ((!input.email || !input.apiToken) && !saved) throw new Error('Type your email and the API token first. n8n does not show a saved token.');
+  if ((!input.email || !input.apiToken) && !saved) throw new Error('Type your email and the API token first. A saved token is never shown.');
   const auth = { user: input.email, password: input.apiToken };
   let me;
   try { me = await http(`${jiraUrl}/rest/api/3/myself`, auth); } catch (e) { throw new Error(`Jira does not accept the email and token (${e.message}).`); }
@@ -95,8 +95,8 @@ export default async function setup(ctx, { previous, defaults, credentials }) {
     },
   });
 
-  // The fields of the Jira site. With a new credential we have the token. A stored n8n credential cannot be read, so n8n
-  // makes the call itself (ctx.viaCredential). If that fails, the token can be typed (it is not saved), or the IDs.
+  // The fields of the Jira site. With a new connection we have the token. A saved token cannot be read, so the sync
+  // service makes the call itself (ctx.viaCredential). If that fails, the token can be typed (it is not saved), or the IDs.
   let fields = [];
   if (auth) {
     fields = (await http(`${jiraUrl}/rest/api/3/field`, auth).catch(() => null)) ?? [];
@@ -104,7 +104,7 @@ export default async function setup(ctx, { previous, defaults, credentials }) {
     try {
       fields = await ctx.viaCredential({ type: 'jiraSoftwareCloudApi', ref, url: `${jiraUrl}/rest/api/3/field` });
     } catch (e) {
-      say(`  n8n could not read the fields with this credential (${e.message}).`);
+      say(`  The sync service could not read the fields with this connection (${e.message}).`);
     }
   }
   if (!fields.length && !auth && (await yes('Look up the field IDs with your API token instead? (The token is not saved.)', false))) {

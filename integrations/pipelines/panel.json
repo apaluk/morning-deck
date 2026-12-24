@@ -4,22 +4,6 @@
   "credentials": {
     "azureDevOps": "httpBasicAuth"
   },
-  "entry": "Pipelines config",
-  "exit": "Store pipelines",
-  "nodes": [
-    "Pipelines config",
-    "Get pipeline runs",
-    "Pipelines snapshot",
-    "Pick run details",
-    "Get run commit",
-    "Run commit",
-    "Has failed run?",
-    "Get run timeline",
-    "Run failed step",
-    "All runs",
-    "Add run details",
-    "Store pipelines"
-  ],
   "setup": {
     "intro": "The integration shows the completed runs of the pipelines that you select. It can use the token of the Pull requests integration.",
     "credential": {

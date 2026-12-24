@@ -4,16 +4,6 @@
   "credentials": {
     "jira": "jiraSoftwareCloudApi"
   },
-  "entry": "Incidents config",
-  "exit": "Store incidents",
-  "nodes": [
-    "Incidents config",
-    "Get incident queue",
-    "Get Jira user",
-    "Search incidents",
-    "Incidents snapshot",
-    "Store incidents"
-  ],
   "setup": {
     "credential": {
       "key": "jira",

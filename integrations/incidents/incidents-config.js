@@ -1,4 +1,4 @@
-// Incidents panel: one item for each queue (config.json → incidents.queues, injected by scripts/build.mjs).
+// Incidents panel: one item for each queue (config.json → incidents.queues, the sync fills in CONFIG).
 // The next nodes read the queue, the user and the tickets of each item. The entry node is started by the panel before
 // it. Its input is not used.
 const CONFIG = __CONFIG__;

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DEFAULT_TAB, INTEGRATIONS, KINDS, catalog, defaultSettings, limitsOf, migrate, newTabId, newWidgetId, prepare, seedWidgets, tabNameProblem, tabsOf, unionConfig, widgetProblems, widgetsOf } from '../scripts/widgets.mjs';
-import { buildWorkflow } from '../scripts/build.mjs';
+import { enabledPanels, publicConfig } from '../scripts/sync/runner.mjs';
 import { ROOT, exampleConfig } from './harness.mjs';
 
 const legacy = () => JSON.parse(readFileSync(join(ROOT, 'test', 'fixtures', 'legacy-config.json'), 'utf8'));
@@ -110,18 +110,17 @@ test('the union: the lists of an integration are the selections of its widgets, 
   assert.deepEqual(u.page.widgets[1].settings.limits, { failWarn: 0.3, failBad: 0.5 });
 });
 
-test('deleting the last widget of a kind turns its integration off: its nodes leave the workflow', () => {
-  const names = (config) => buildWorkflow(config).nodes.map((n) => n.name);
-  assert.ok(names(exampleConfig).includes('Get pipeline runs'));
+test('deleting the last widget of a kind turns its integration off: the sync skips it', () => {
+  const names = (config) => enabledPanels(prepare(config));
+  assert.ok(names(exampleConfig).includes('pipelines'));
   const without = structuredClone(exampleConfig);
   without.page.widgets = without.page.widgets.filter((w) => w.kind !== 'pipelines');
-  assert.deepEqual(prepare(without).page.panels.includes('pipelines'), false);
-  assert.ok(!names(without).includes('Get pipeline runs'), 'no Pipelines nodes');
-  assert.ok(names(without).includes('Config'), 'the other integrations stay');
+  assert.ok(!names(without).includes('pipelines'), 'no Pipelines sync');
+  assert.ok(names(without).includes('prs'), 'the other integrations stay');
   // another widget of the same integration keeps it on (Honeycomb has 2 kinds)
   const oneHc = structuredClone(exampleConfig);
   oneHc.page.widgets = oneHc.page.widgets.filter((w) => w.id !== 'hc-slos');
-  assert.ok(names(oneHc).includes('Honeycomb calls'));
+  assert.ok(names(oneHc).includes('honeycomb'));
 });
 
 test('ids: a new widget gets a short random key; seedWidgets adds the first widgets of an integration', () => {
@@ -187,10 +186,22 @@ test('tabs: the name is trimmed, 1 to 40 characters and unique without regard to
   for (const id of ids) assert.match(id, /^t[0-9a-f]{8}$/);
 });
 
-test('tabs: the workflow and the morning message do not know them', () => {
+test('tabs: the sync does not know them', () => {
   const two = structuredClone(exampleConfig);
   two.page.tabs.push({ id: 't2', name: 'Other' });
   two.page.widgets[0].tab = 't2';
-  assert.equal(JSON.stringify(buildWorkflow(two)), JSON.stringify(buildWorkflow(exampleConfig)), 'the same workflow with 1 or 2 tabs');
-  assert.ok(!JSON.stringify(buildWorkflow(two)).includes('"tabs"'));
+  const synced = (config) => JSON.stringify(publicConfig(prepare(config)));
+  assert.equal(synced(two), synced(exampleConfig), 'the same config of the sync with 1 or 2 tabs');
+  assert.ok(!synced(two).includes('"tabs"'));
+});
+
+test('migrate: the section n8n of a config from before the sync service becomes `schedule`', () => {
+  const old = { ...structuredClone(exampleConfig), n8n: { workflowName: 'Morning Deck', webhookPath: 'morning-deck', schedule: '*/15 * * * *' } };
+  delete old.schedule;
+  old.credentials.postgres = 'Morning Deck DB';
+  const out = migrate(old);
+  assert.equal(out.schedule, '*/15 * * * *');
+  assert.equal(out.n8n, undefined);
+  assert.equal(out.credentials.postgres, undefined);
+  assert.equal(old.n8n.schedule, '*/15 * * * *', 'the input is unchanged');
 });

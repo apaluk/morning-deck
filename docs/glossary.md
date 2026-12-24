@@ -108,9 +108,14 @@ _Avoid_: panel, module, plugin
 _In code_: `integrations/<name>/` (one folder with all its parts), `page.panels` in the config (made from the widgets)
 
 **Connection**:
-The access of an integration to its tool: an n8n credential that holds the token. You set it in the Setup panel. Widgets of the same integration share it. An integration can have one connection for each owner (GitHub).
+The access of an integration to its tool: a user credential that holds the token. You set it in the Setup panel. Widgets of the same integration share it. An integration can have one connection for each owner (GitHub).
 _Avoid_: login, account, secret
 _In code_: `credentials` in the config (a list when the credential has `multiple`)
+
+**User credential**:
+The saved token of one connection of one user, encrypted with `CREDENTIAL_KEY`. Only the sync service can read it. Nobody gets it back.
+_Avoid_: n8n credential, secret
+_In code_: the table `user_credential`, `scripts/secrets.mjs`
 
 **Snapshot**:
 The latest data of one integration, as the last sync saved it. A new sync replaces it.
@@ -118,16 +123,21 @@ _Avoid_: state, cache
 _In code_: the column `panel_state.data`
 
 **Sync**:
-One run of the n8n workflow that fetches the data of all integrations and saves the snapshots. It runs on a schedule or when you select Refresh.
-_Avoid_: refresh (for the run), fetch, collect
-_In code_: a run of the n8n workflow
+One run that fetches the data of the integrations of one user and saves the snapshots. It runs on the schedule of the user or when you select Refresh.
+_Avoid_: refresh (for the run), fetch, collect, workflow
+_In code_: a row of `sync_run` with `kind = 'sync'`, `syncUser` in `scripts/sync/runner.mjs`
+
+**Sync service**:
+The service that runs the syncs and the morning messages of all users: a schedule, a queue and an internal API. It is the only service with `CREDENTIAL_KEY`. The board and the setup service reach it only through the engine module.
+_Avoid_: sync engine, worker, n8n
+_In code_: the Docker service `sync`, `scripts/sync/worker.mjs`; its client `scripts/engine.mjs`
 
 **Morning message**:
 The optional message in Microsoft Teams. It lists the notifications that need you, on working days at a time that you choose.
 _Avoid_: digest, report
-_In code_: `workflow/message.js`
+_In code_: `scripts/sync/message.js`
 
 **Setup wizard**:
-The questions in the terminal. They prepare n8n, the API key and the database. After that, you add the widgets on the board. `npm run setup:cli` can also ask for every integration.
+The questions in the terminal. They prepare Docker, the passwords and keys, and the services. After that, you add the widgets on the board. `npm run setup:cli` can also ask for every integration.
 _Avoid_: installer
 _In code_: `scripts/setup.mjs`, `npm run setup:cli`

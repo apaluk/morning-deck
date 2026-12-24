@@ -1,5 +1,5 @@
 // The cards of the board: the SQL, the template, the script and the place of each card. scripts/board-server.mjs serves them
-// (through scripts/board.mjs), and scripts/build.mjs uses briefSql for the morning message of n8n (messageSql).
+// (through scripts/board.mjs), and the morning message of the sync service uses briefSql (messageSql).
 //
 // The board has one card for each widget of config.json → page.widgets (scripts/widgets.mjs), and the brief (what needs
 // you now) on the left. The widgets flow into rows right of the brief.
@@ -14,7 +14,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { ROOT } from './n8n.mjs';
+import { ROOT } from './env.mjs';
 import { INTEGRATIONS, seedWidgets } from './widgets.mjs';
 import { RANGES, RANGE_DEFAULT, daysAgo } from './card-kit.mjs';
 
@@ -114,9 +114,9 @@ const frameItems = (parts) => [
   `SELECT 1 AS sev, '?' AS icon, 'refresh-cw-off' AS ico, 'No fresh data: ' || e.panel AS title, CASE WHEN count(*) > 1 THEN count(*) || ' errors · ' ELSE '' END || min(COALESCE(e.source, '') || ' · ' || left(e.message, 90)) AS sub, NULL AS url, 'bad' AS tone, 0 AS ord,
          w.id AS widget, 'err:' || e.panel AS ikey, 0 AS pref, w.pos
   FROM board_errors e JOIN w ON w.kind = ANY (${panelKinds('e.panel', parts)}) GROUP BY e.panel, w.id, w.pos`,
-  `SELECT 1, '?', 'database', 'No data yet', 'The n8n workflow has not saved any data. Run it once.', NULL, 'bad', 0, NULL, 'nodata', 0, NULL
+  `SELECT 1, '?', 'database', 'No data yet', 'The sync has not saved any data. Select Refresh.', NULL, 'bad', 0, NULL, 'nodata', 0, NULL
   WHERE NOT EXISTS (SELECT 1 FROM board_updates) AND EXISTS (SELECT 1 FROM w)`,
-  `SELECT 2, '◷', 'clock-fading', 'Old data: ' || u.panel, 'The last n8n run was ' || ${daysAgo('u.generated_at').replace("'today'", "extract(hour FROM now() - u.generated_at)::int || ' hours'")} || ' ago', NULL, 'warn', 0,
+  `SELECT 2, '◷', 'clock-fading', 'Old data: ' || u.panel, 'The last sync was ' || ${daysAgo('u.generated_at').replace("'today'", "extract(hour FROM now() - u.generated_at)::int || ' hours'")} || ' ago', NULL, 'warn', 0,
          w.id, 'old:' || u.panel, 0, w.pos
   FROM board_updates u JOIN w ON w.kind = ANY (${panelKinds('u.panel', parts)}) WHERE u.generated_at < now() - interval '2 hours'`,
 ];
@@ -125,7 +125,7 @@ const frameItems = (parts) => [
 const NOTES_BY_TONE = ',\n  count(*) FILTER (WHERE tone = \'bad\') OVER () AS n_bad, count(*) FILTER (WHERE tone = \'warn\') OVER () AS n_warn, count(*) FILTER (WHERE tone = \'info\') OVER () AS n_info';
 /**
  * The query of the brief: what needs you now, most urgent first. The items come from brief.mjs of each integration and
- * from the frame (frameItems). The brief card of the board runs it, and the morning message of the n8n workflow runs the
+ * from the frame (frameItems). The brief card of the board runs it, and the morning message of the sync service runs the
  * same query (messageSql), so the two always say the same. parts: the integrations (PARTS; the contract test runs the
  * items of one integration alone).
  * It has the variable ${range} (the window of the pipeline runs) and the parameter $1: the list of the widgets
@@ -150,7 +150,7 @@ SELECT icon, title, sub, url, tone, count(*) OVER () AS total, CASE WHEN bool_or
   (SELECT panel FROM board_updates ORDER BY generated_at LIMIT 1) AS old_panel,
   (SELECT round(extract(epoch FROM min(generated_at)) * 1000) FROM board_updates) AS old_ms${counts ? NOTES_BY_TONE : ''}
 FROM picked ORDER BY sev, ord, title LIMIT ${BRIEF_MAX}`;
-/** The brief query for n8n: without variables, and without the counts of the tabs (the message does not use them). The range is the default of the range chooser. $1 is the widget list. */
+/** The brief query of the morning message: without variables, and without the counts of the tabs (the message does not use them). The range is the default of the range chooser. $1 is the widget list. */
 export const messageSql = () => briefSql(PARTS, { counts: false }).trim().replaceAll('${range}', RANGE_DEFAULT);
 
 // ---- The widgets ---------------------------------------------------------------------------------------------------

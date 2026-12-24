@@ -1,4 +1,4 @@
-// Builds the Honeycomb card data from the answers of the MCP tools, and returns it. The Store honeycomb node saves it.
+// Builds the Honeycomb card data from the answers of the MCP tools, and returns it. store.sql saves it.
 // The tools answer with Markdown made for a model, so this node reads the tables of that text:
 //   get_slos   "# SLOs"     one row per SLO: name, target, compliance, budget remaining, status
 //   run_query  "# Results"  one row per group (the breakdown), then the rows OTHER and TOTAL

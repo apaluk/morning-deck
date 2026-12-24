@@ -1,9 +1,9 @@
-// The morning message to Microsoft Teams: workflow/message.js builds the card from the rows of the brief.
+// The morning message to Microsoft Teams: scripts/sync/message.js builds the card from the rows of the brief.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runAll, exampleConfig } from './harness.mjs';
 
-const FILE = 'workflow/message.js';
+const FILE = 'scripts/sync/message.js';
 const config = (message = {}) => ({ ...exampleConfig, message: { enabled: true, time: '08:00', skipDates: [], dashboardUrl: 'http://localhost:3000', ...message } });
 const row = (o) => ({ icon: '!', title: 'SD-1 breached its SLA', sub: 'Login fails · mine', url: 'https://jira.example/SD-1', tone: 'bad', total: 3, verdict: 'bad', ...o });
 const rows = [row(), row({ icon: '✕', title: 'Build failed: Fix crash', sub: 'Android · Unit tests', url: '#', tone: 'bad' }), row({ icon: '✓', title: 'Merge “Offline maps”', sub: null, url: null, tone: 'good' })];

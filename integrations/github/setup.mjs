@@ -1,6 +1,6 @@
 // Setup for GitHub (used by scripts/setup.mjs and scripts/setup-ui.mjs). The fields are in panel.json → setup.
 // A fine-grained token reads the repositories of one owner, so each connection is an owner and a token (credentials.github
-// is a list, see docs/adding-an-integration.md → "More than one connection"). The token goes only into an n8n credential.
+// is a list, see docs/adding-an-integration.md → "More than one connection"). The token goes only to the sync service.
 const API = 'https://api.github.com';
 const api = (values) => String(values?.apiUrl || API).replace(/\/$/, '');
 
@@ -27,7 +27,7 @@ async function pages(http, url, limit = 5) {
 /**
  * Loads what the connection of `owner` can read: for the pull requests the repositories (items: one row for each), for
  * Actions the workflows of the repositories (the branch is the default branch of the repository). It tests one repository
- * for each permission and names a missing one. Only a saved connection works: n8n makes the calls with its credential.
+ * for each permission and names a missing one. Only a saved connection works: the sync service makes the calls with its token.
  */
 export async function lookup({ kind, values, http, saved, owner }) {
   if (!saved) throw new Error('Add the connection first (the owner and the token). Then load the repositories.');
@@ -85,7 +85,7 @@ export default async function setup(ctx, { previous, credentials }) {
     const known = list[refs.length];
     const owner = (await ask('Owner of the repositories (the user or organization name)', known?.owner ?? '')).trim();
     const { ref } = await ctx.credential({
-      type: 'githubApi', defaultName: `GitHub · ${owner}`, current: known,
+      type: 'githubApi', defaultName: `GitHub · ${owner}`, current: known, owner,
       collect: async () => credentialData({ token: await secret(`Fine-grained token of ${owner}`) }, { apiUrl }),
     });
     refs.push({ owner, ...ref });

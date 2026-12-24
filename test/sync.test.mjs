@@ -1,5 +1,5 @@
-// integrations/<name>/sync.mjs against a fake web service: the requests of the n8n workflow, and the snapshot that the
-// Code nodes make of the answers.
+// integrations/<name>/sync.mjs against a fake web service: the requests, and the snapshot that the Code nodes make of the
+// answers.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';

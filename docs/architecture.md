@@ -13,21 +13,19 @@ flowchart TB
     hc["Honeycomb MCP<br/><i>SLOs, queries</i>"]
   end
 
-  subgraph collect["n8n · sync"]
-    trig(["Every hour<br/>POST …/refresh"])
-    panels["Integrations, one after the other<br/>PRs → Crashlytics → Incidents → Google Play → Honeycomb → Sprint → Pipelines"]
-    store["Store nodes"]
+  subgraph collect["sync service"]
+    trig(["Schedule of each user<br/>Refresh"])
+    panels["Integrations, one after the other<br/>integrations/&lt;name&gt;/sync.mjs"]
+    store["store.sql"]
+    creds[("user_credential<br/><i>encrypted tokens</i>")]
     trig --> panels --> store
+    creds -. "CREDENTIAL_KEY" .-> panels
   end
 
   subgraph pg["Postgres"]
     state[("panel_state<br/><i>latest snapshot per integration,<br/>with the Crashlytics history</i>")]
     views[["board_* views<br/><i>jsonb to columns</i>"]]
     state --> views
-  end
-
-  subgraph serve["n8n · webhook"]
-    action["POST …/action<br/>Prepare action → Call DevOps"]
   end
 
   subgraph brd["Board"]
@@ -44,9 +42,9 @@ flowchart TB
   views -- "SELECT as board_ro" --> board
   board -- ":3000" --> you
   board -. "/api/setup/* + token" .-> setup
-  setup -. "config (Postgres), credentials, deploy" .-> panels
-  you -. "Rerun / Rebuild / Run build" .-> action
-  action -. "retry or queue a build" .-> ado
+  setup -. "tokens (engine.mjs)" .-> creds
+  board -. "Refresh, build buttons (engine.mjs)" .-> panels
+  panels -. "retry or queue a build" .-> ado
 
   classDef ext fill:#fdf1dc,stroke:#b7791f,color:#1b1d21
   classDef flow fill:#e6eefc,stroke:#2f6fde,color:#1b1d21
@@ -54,39 +52,44 @@ flowchart TB
   classDef gr fill:#f3e8fd,stroke:#8a4fd8,color:#1b1d21
   classDef user fill:#fbe9e7,stroke:#c8423b,color:#1b1d21
   class ado,fcr,jsm,gp,hc ext
-  class trig,panels,store,action flow
-  class state,views db
+  class trig,panels,store flow
+  class state,views,creds db
   class init,board,setup gr
   class you user
   classDef group fill:none,stroke:#9aa0a8,stroke-dasharray:4 3,color:#7a808a
-  class apis,collect,pg,serve,brd group
+  class apis,collect,pg,brd group
 ```
 
-Solid lines show the data. Dotted lines show the build buttons, the start of the board and the setup service. Only the hourly sync (or a
-POST to `…/refresh`, which the Refresh button of the header sends) calls the APIs. The board reads Postgres. n8n does not serve a page.
+Solid lines show the data. Dotted lines show the buttons, the start of the board and the setup service. Only the sync
+service calls the APIs: on the schedule of each user, for Refresh and for a build button. The board reads Postgres.
 
 ## Design choices
 
-**n8n fetches, Postgres stores, the board only reads.** n8n already holds the credentials and handles retries, so
-no own code keeps tokens. The board never calls an API. It stays fast, and a broken API cannot break the page.
-Postgres keeps the latest snapshot of each integration as `jsonb`.
+**The sync service fetches, Postgres stores, the board only reads.** Only the service `sync` has `CREDENTIAL_KEY`, so it is
+the only process that can read a token. The board never calls an API. It stays fast, and a broken API cannot break the page.
+Postgres keeps the latest snapshot of each integration as `jsonb`. The board and the setup service reach the sync service
+only through `scripts/engine.mjs`, so another engine needs a change in one file.
 
-**Integrations are independent.** Each integration ends with its own Store node. The HTTP and Postgres nodes continue
-on errors. A wrong credential then breaks only that integration. The notification panel shows it as "No fresh data".
+**Own sync service, not n8n.** n8n was only a scheduler, an HTTP client and a token store, and it had one workflow and one
+set of credentials for all users. The sync service runs the same Code node files (`scripts/sync/code.mjs`), with a
+schedule, a queue and the tokens of each user.
 
-**One folder for each integration.** An integration has all its parts in `integrations/<name>/`: the n8n nodes
-(`workflow.json` and the Code node sources), the Store node SQL (`store.sql`), its views (`view.sql`), its widget kinds
+**Integrations are independent.** Each integration saves its own snapshot with its `store.sql`. A failed HTTP call is an
+item with `error`, and a failed integration does not stop the others. A wrong credential then breaks only that integration. The notification panel shows it as "No fresh data".
+
+**One folder for each integration.** An integration has all its parts in `integrations/<name>/`: its sync
+(`sync.mjs` and the Code node sources), the SQL that saves the snapshot (`store.sql`), its views (`view.sql`), its widget kinds
 (`card.mjs` and the templates and scripts), its notifications (`brief.mjs`) and its setup (`panel.json`, `setup.mjs`).
-The build, the server and `db-init` collect the parts of all folders. Delete the folder, and the integration is gone
-from the workflow, the database views, the board and the notifications. The frame stays shared: the notification panel
+The sync service, the server and `db-init` collect the parts of all folders. Delete the folder, and the integration is gone
+from the sync, the database views, the board and the notifications. The frame stays shared: the notification panel
 (the health lines, the sort, the limit of 8), the range chooser, `board/cards/cards.css` and `helpers.js`, the layout,
 the migrations (`db/migrations/`) and Board UI. `test/integrations.test.mjs` checks the contract: the views read only the snapshot of their
 integration, a widget reads only the views of its integration, and the notifications run as `board_ro`.
 
 **All data has an owner.** The rows of the snapshots and the Play logs have a `user_id` (today the one user is `local`), and the
-config, its history, the layout and the workflow id are rows of that user (`scripts/store.mjs`). The database is the truth:
+config, its history, the layout and the tokens are rows of that user (`scripts/store.mjs`). The database is the truth:
 it makes one user's data safe from another's before there is a second user. `config.json` is only a git-ignored copy that
-each save writes, so `npm run deploy` and the commit check keep working. The board and the setup service use the role
+each save writes, so the commit check keeps working. The board and the setup service use the role
 `board_rw`, which can read and write only these settings, so neither service gets the password of the owner.
 
 **Sign-in is the only way to a board.** In local mode there is no sign-in and the one user is `local`, which is safe only because the board refuses a public address. With sign-in (`AUTH_MODE=oidc`), every `/api/*` route needs a session, the user id of the session reaches the database and the setup service, and the board accepts only the host and the origin of `PUBLIC_URL`. The users are found by the provider and the subject, never by email, because an email can change hands.
@@ -94,11 +97,11 @@ each save writes, so `npm run deploy` and the commit check keep working. The boa
 **The board reads through views.** The role `board_ro` can read only the `board_*` views, and row security shows each user only the rows of `app.user_id`, which the board sets in every transaction. With no user id a query gets no rows. The views turn the
 snapshots into columns. When a snapshot changes its shape, change the view, not the widget. `db-init` runs at each
 start (the migrations, `db/board.sql`, the `view.sql` of each integration, then `db/board-end.sql`), so the schema and
-the views are always current. The migrations (`db/migrations/`) run once each, not in each Store query, so a change of a table
+the views are always current. The migrations (`db/migrations/`) run once each, not in each `store.sql`, so a change of a table
 costs nothing at each sync. `board_errors` and `board_updates` are made of the views `board_errors_<name>` and
 `board_updates_<name>` of each integration.
 
-**Only `$1` and `$2` in SQL.** The Store nodes send the snapshot as `$1` and the owner of the rows (the user id) as `$2`. The SQL text never contains data, so
+**Only `$1` and `$2` in SQL.** The sync sends the snapshot as `$1` and the owner of the rows (the user id) as `$2`. The SQL text never contains data, so
 data cannot change the query. The board does the same: it replaces `${range}` and `${platform}` only with values
 from a fixed list.
 
@@ -123,45 +126,43 @@ The rules of the merge: a widget that you removed stays away, a new widget goes 
 never changed follows the new default places. Each widget has a key that never changes, because the layout uses it.
 
 **A tab is a view on the same sync.** A widget has a `tab`, and the board builds one notification panel and one layout for each tab.
-n8n still fetches the union of all widgets of all tabs, and the morning message lists all tabs together: the tabs are about how you
-look at the data, not about what is fetched, so the workflow does not know them and a new, renamed or moved tab needs no deploy.
+The sync still fetches the union of all widgets of all tabs, and the morning message lists all tabs together: the tabs are about how you
+look at the data, not about what is fetched, so a new, renamed or moved tab needs no sync.
 
 **The detail view is a URL.** `?viewPanel=` shows one widget on the whole board. It has the "← Back to the board" link
 first. A test checks that.
 
-**An integration turns off cleanly.** An integration that is not in `page.panels` has no nodes in the workflow and no
+**An integration turns off cleanly.** An integration that is not in `page.panels` is not synced and has no
 widgets. The board reads the config again when its version in Postgres changes.
 
 **One threshold for one fact.** The Crashlytics limits (`crashFreeMin`, `anrMax`) color the numbers, draw the red line
 of the graphs and make the notifications. The values of the Google Play limits for bad behavior are 98.91 and 0.47.
 
 **The morning message uses the same list.** It runs the SQL of the notification panel, so the message and the board
-agree. It sends nothing on the dates of `message.skipDates` or when no notification is red or amber. The message runs
-as a second small chain in the same workflow. With `message.syncFirst` it starts a sync first, unless the data is
-fresh.
+agree. It sends nothing on the dates of `message.skipDates` or when no notification is red or amber. The sync service sends it
+on the schedule of the user. With `message.syncFirst` it starts a sync first, unless the data is fresh.
 
 **A widget is a view on a shared sync.** A widget is `{ id, kind, title, settings }` in the config → `page.widgets`.
 Its settings hold the selection (the repos, queues or apps that it shows), the settings of the kind (for example the
 Crashlytics scope: all versions or the latest release) and its own alert limits. You can add many widgets of one kind.
 The integration section of `config.json` (for example `pipelines`) holds the shared fields (the site, your login) and the
-union of the selections of all its widgets. n8n fetches each thing one time. `page.panels` is made from the widgets: an
+union of the selections of all its widgets. The sync fetches each thing one time. `page.panels` is made from the widgets: an
 integration is on when a widget uses it. The widget SQL gets its settings as the query parameter `$1` (`jsonb`), so a widget
 filters the shared data by its own selection. A `config.json` from before the widgets (`page.panels`, no `page.widgets`) is
 migrated when it is read: one widget for each card that was on, with the old limits copied into it. The old layout keys are
 the widget ids, so the places that you saved stay. Code: `scripts/widgets.mjs`.
 
 **Limits are per widget.** The notification panel checks each widget with its own limits. A thing that two widgets show gives
-one notification, with the worst severity. The morning message runs the same SQL. The build gives it the widget list as the
-query parameter.
+one notification, with the worst severity. The morning message runs the same SQL with the widget list as the query parameter.
 
 **The setup service is an API only.** There is no setup page: the board is the user interface (edit mode, the Setup panel and
 Board settings). The service `setup` has no published port. Only the board server calls it, through `/api/setup/*`, and adds
 the token `SETUP_TOKEN` of `.env`. The service also checks the `Host` and the `Origin`. The board server accepts a change only
 from its own page (the `Origin` and a JSON body). Without Docker, `npm run board` starts the service in the same process. A
-save writes the config and deploys the workflow only when the build changes: a change of limits or titles needs no deploy.
-An n8n node has one fixed credential and a Code node cannot call an API with one, so for an integration with one connection for each owner the build copies the API node for each connection (Switch, copies, Merge).
+save writes the config and starts a sync only when what is fetched changes: a change of limits or titles needs no sync.
 
-Tokens go from the Setup panel into n8n credentials. They are never saved in a file and never sent back.
+Tokens go from the Setup panel through the setup service to the sync service, which encrypts them (AES-256-GCM) in
+`user_credential`. They are never saved in a file and never sent back.
 
 **The live preview.** The Setup panel sends the unsaved settings to `POST /api/preview`. The board server runs the same query
 as the card, read only, and the page draws the widget with the rows. The widget is marked PREVIEW or EDITING.
@@ -188,7 +189,7 @@ asked changes (amber); drafts older than 14 days (blue).
 ## Crashlytics
 
 - A crash is a fatal crash. The report without the filter would count non-fatal errors and ANRs as crashes, so the
-  workflow always filters. The ANR rate is the users with an ANR divided by all users.
+  sync always filters. The ANR rate is the users with an ANR divided by all users.
 - **The history sits in the snapshot.** The API returns a time series, so each sync saves it again (hourly points for
   7 days and daily points for 90 days, the limit of the API). No history table is needed.
 - **A time range shows a series.** 24 hours and 7 days use hourly points. 30 and 90 days use daily points.
@@ -217,7 +218,7 @@ Notifications: a breached incident (red); an incident due soon (amber); unassign
 - **What baseline means.** The first run of a package sees releases that were out before the tracking started. Their
   date is unknown. They are baselines, and the board says "Tracked since <date>". Lead times and "days since
   release" need releases that came after the start. Until then the numbers say "at least".
-- **Read only.** The workflow opens an edit, reads the tracks and deletes the edit. It changes nothing. The nodes retry,
+- **Read only.** The sync opens an edit, reads the tracks and deletes the edit. It changes nothing. The calls retry,
   because the API sometimes answers 503.
 - **Stable release and release in rollout.** Production can hold both at once. A release in rollout must have a higher
   version code than the stable release. An older release that is `inProgress` or `halted`, or a newer draft, is
@@ -231,7 +232,7 @@ below 100 percent (blue, it does not make the verdict amber).
 
 ## Honeycomb
 
-The workflow calls the Honeycomb MCP server with fixed tool calls. No model is used. The reason is the key. A
+The sync calls the Honeycomb MCP server with fixed tool calls. No model is used. The reason is the key. A
 Management API key with the scopes **Model Context Protocol** read and **Environments** read cannot change anything.
 The REST API needs a key with **Manage SLOs**, which can change SLOs.
 
@@ -262,13 +263,12 @@ pipeline with no run in the range (amber).
   both filters and once in All.
 - **Story points.** Planned is all points. Done is the points in done. In progress adds review and test. A ticket
   without points counts as 0 and is "unestimated".
-- **Mine** uses the account of the Jira credential on all platforms.
+- **Mine** uses the account of the Jira token on all platforms.
 
 Notification: the sprint ends in 2 days or less and tickets are not done (blue).
 
-## Setup and deploy
+## Setup
 
-`npm run setup` runs the first steps in the terminal, only when they are necessary (n8n, its API key, the database). Then it
-opens the board. You add the widgets there: the setup service creates the n8n credentials, saves the config and deploys. `npm run deploy` builds the workflow and
-replaces the nodes of the workflow in `N8N_WORKFLOW_ID`. Changes made in the n8n editor are lost, so copy them into
-the repo first.
+`npm run setup` starts the services in Docker and writes the passwords and keys into `.env`. Then it opens the board. You
+add the widgets there: the setup service saves the config and gives the tokens to the sync service. The saved config is
+all that the sync needs, so there is no deploy.

@@ -67,7 +67,7 @@ export function credentialData(input) {
 
 /** Reads the key file: shows the service account and gives the project ID. */
 export async function lookup({ input, saved }) {
-  if (!input.keyFile && saved) return { message: 'The connection is saved in n8n. Crashlytics has no list of apps: type the App ID of each app.', values: {} };
+  if (!input.keyFile && saved) return { message: 'The connection is saved. Crashlytics has no list of apps: type the App ID of each app.', values: {} };
   const key = parseKey(input.keyFile);
   return { message: `Service account: ${key.client_email}. Delete the file after the setup.`, values: key.project_id ? { quotaProject: key.project_id } : {} };
 }

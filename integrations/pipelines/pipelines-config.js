@@ -1,5 +1,5 @@
 // Pipelines panel: one item per Azure DevOps organization and project.
-// Values come from config.json → pipelines (injected by scripts/build.mjs).
+// Values come from config.json → pipelines (the sync fills in CONFIG).
 //   definitions = the pipelines to show: { label, org, project, definitionId }
 // The runs of one project are fetched with one request. `minTime` is 90 days ago, the longest range of the board.
 const CONFIG = __CONFIG__;

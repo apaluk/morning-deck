@@ -14,7 +14,7 @@ const failed = rows.find((r) => r && r.error);
 if (failed) throw new Error('The notification query failed: ' + (failed.error.message ?? failed.error));
 const items = rows.filter((r) => r && r.title);
 
-// The date of today in the time zone of n8n (TZ in .env), as in message.skipDates: 2026-12-24
+// The date of today in the time zone of the user (the sync gives `now` as the wall clock there), as in message.skipDates: 2026-12-24
 const now = new Date();
 const two = (n) => String(n).padStart(2, '0');
 const today = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;

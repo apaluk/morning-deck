@@ -38,7 +38,7 @@ SELECT r->>'label' AS repo,
        -- A reviewer waits for the author (vote -5) or rejected the PR (vote -10)
        EXISTS (SELECT 1 FROM jsonb_array_elements(board_array(p->'reviewers')) v
                 WHERE (v->>'vote')::int < 0 AND NOT COALESCE((v->>'isGroup')::boolean, false)) AS changes_requested,
-       -- The build button of my PRs: {label, title, params}. params is the body for the n8n webhook <path>/action.
+       -- The build button of my PRs: {label, title, params}. params is the body of POST /api/action.
        CASE WHEN l.list = 'mine' THEN
          (SELECT jsonb_build_object('label', a.label, 'title', a.title,
                    'params', jsonb_build_object('org', r->>'org', 'project', r->>'project') || a.params)

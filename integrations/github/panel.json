@@ -4,17 +4,6 @@
   "credentials": {
     "github": "githubApi"
   },
-  "entry": "GitHub config",
-  "exit": "Store GitHub",
-  "perConnection": [
-    "Call GitHub"
-  ],
-  "nodes": [
-    "GitHub config",
-    "Call GitHub",
-    "GitHub snapshot",
-    "Store GitHub"
-  ],
   "setup": {
     "intro": "A fine-grained token reads the repositories of one owner (a user or an organization), so add one connection for each owner.",
     "credential": {

@@ -2,8 +2,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import postgres from 'postgres';
-import { buildWorkflow } from '../scripts/build.mjs';
-import { exampleConfig } from './harness.mjs';
+import { exampleConfig, storeQueries } from './harness.mjs';
 import { available, startDemoDb, RO_PASSWORD } from './board-db.mjs';
 
 let db;
@@ -34,9 +33,9 @@ test('row security: every board view is security_invoker; a user sees only its r
 
   // a second user with its own PR snapshot: it sees that and nothing of `local`
   db.sql("INSERT INTO app_user (id, issuer, subject) VALUES ('u2', 'test', 'u2')");
-  const store = Object.fromEntries(buildWorkflow(exampleConfig).nodes.filter((n) => n.type === 'n8n-nodes-base.postgres').map((n) => [n.name, n.parameters.query]));
+  const store = storeQueries();
   const prs = { generatedAt: new Date().toISOString(), repos: [{ org: 'o', project: 'p', repo: 'r', errors: [], mine: [], review: [] }] };
-  db.sql(store['Store PRs'].replaceAll('$2', "'u2'").replaceAll('$1', `'${JSON.stringify(prs)}'`));
+  db.sql(store.prs.replaceAll('$2', "'u2'").replaceAll('$1', `'${JSON.stringify(prs)}'`));
   const two = await counts('u2');
   for (const v of views) assert.ok(two[v] <= local[v], `${v}: u2 does not see more than local`);
   assert.equal(await as('u2', async (tx) => Number((await tx.unsafe("SELECT count(*) AS n FROM panel_state WHERE user_id = 'local'"))[0].n)), 0, 'u2 sees no snapshot row of local');
