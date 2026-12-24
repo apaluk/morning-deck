@@ -1,6 +1,6 @@
 # Plan: Morning Deck for many users, on the web and on mobile
 
-Created: 2026-12-20. Status: Phase 0 spikes are done (except 0.3 iOS), Phase 1 is built (pull request 36), Phase 2 is built (pull request 37; 2.5 moved to Phase 6). The own sync worker of Phase 3 is built (3.1 to 3.6, pull request 41), and n8n is removed (3.7).
+Created: 2026-12-20. Status: Phase 0 spikes are done (except 0.3 iOS), Phase 1 is built (pull request 36), Phase 2 is built (pull request 37; 2.5 moved to Phase 6). The own sync worker of Phase 3 is built (3.1 to 3.6, pull request 41), and n8n is removed (3.7, pull request 42).
 
 **How to keep this plan current.** Do one step (or one phase) at a time, in its own branch and pull request. When a
 step is done, change its `[ ]` to `[x]` and add the pull request after it, for example `— done in #41`. When a step
@@ -177,7 +177,7 @@ The app looks the same as today, but all data has an owner and the config is in 
   credentials of the user (I). `timezone` is in the user config and in Board settings. — done in #41
   **Check of 3.1 to 3.6:** `npm test`, and live: PRs, Pipelines, Crashlytics and Google Play sync, and `demo2` sees an
   empty board. Still to check live: Jira, GitHub, the Teams message and a PR build button.
-- [x] **3.7 Remove n8n.** The `n8n` service, the build and the deploy of the workflow, each `workflow.json`,
+- [x] **3.7 Remove n8n.** — done in #42. The `n8n` service, the build and the deploy of the workflow, each `workflow.json`,
   `engine_ref`, and the docs (README, `architecture.md`, `adding-an-integration.md`, glossary, `CLAUDE.md`).
   `n8n.schedule` is now `schedule` (migration 006 and `scripts/widgets.mjs`). `npm run setup:cli` runs its questions in
   the setup container and saves the tokens through the engine. The volume `morning-deck_n8n_data` stays until you delete it.
