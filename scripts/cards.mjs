@@ -22,7 +22,6 @@ export { RANGES, RANGE_DEFAULT };
 const BRIEF_MAX = 8;
 // brief.hbs has __VIEWS__: buildBoard puts a JSON list of the ids of the widgets that have a detail view there.
 const BRIEF_VIEWS_MARK = '__VIEWS__';
-export const ACTION_URL = 'http://localhost:5678/webhook/morning-deck/action';
 
 // ---- The integrations (integrations/<name>/card.mjs and brief.mjs) ---------------------------------------------------------
 const panelModule = async (name, file) => {

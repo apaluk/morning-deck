@@ -156,10 +156,10 @@ test('the header: title, time range, data age, Refresh and the Board menu; the b
   assert.ok(!header.includes('id="settings"') && !header.includes('id="edit"'), 'no Board settings and Edit board buttons');
   // the time range starts where the widgets start (right of the notification panel), on a wide screen
   assert.match(read('board/board.js'), /const alignRange = \(\) => \{[\s\S]*?narrow\.matches[\s\S]*?marginLeft/);
-  // Refresh starts the n8n sync (webhook <path>/refresh) once at a time, then loads the widgets
+  // Refresh starts the sync (POST /api/refresh) once at a time, then loads the widgets
   const js = read('board/board.js');
   assert.match(js, /async function startSync\(\) \{\n  if \(syncing\) return;\n  syncing = true;/, 'a second click while a sync runs does nothing');
-  assert.ok(js.includes("'/refresh'") && js.includes('disabled = syncing;') && js.includes('aria-busy'));
+  assert.ok(js.includes("'/api/refresh'") && js.includes('disabled = syncing;') && js.includes('aria-busy'));
   assert.match(read('board/board.css'), /prefers-reduced-motion/);
   // the menu: the items and the next sync line
   assert.match(js, /label: 'Board settings'[^}]*help: 'Morning message, sync schedule'/);

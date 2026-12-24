@@ -12,7 +12,7 @@
 </head>
 <body>
 <!-- The slim header: the title, the time range (the card `range`, its left edge in line with the widgets), then on the
-     right the age of the data, Refresh (starts the n8n sync) and the Board menu. -->
+     right the age of the data, Refresh (starts the sync) and the Board menu. -->
 <header class="hdr" id="hdr">
   <span class="hdr-title" id="title">Morning Deck</span>
   <!-- From 2 tabs on, the title is the tab switcher (board.js, renderTabs), with the worst severity of the other tabs next to it. -->
@@ -23,7 +23,7 @@
   <div class="hdr-range" id="range-host"></div>
   <span class="hdr-sp"></span>
   <span class="hdr-age" id="data-age" role="status" hidden></span>
-  <button class="ui-link-btn hdr-refresh" id="refresh" type="button" title="Fetch new data with n8n, then refresh the board">Refresh</button>
+  <button class="ui-link-btn hdr-refresh" id="refresh" type="button" title="Fetch new data, then refresh the board">Refresh</button>
   <span class="ui-menu-wrap" id="menu-host"><button class="ui-icon-btn" id="menu-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Board menu" title="Board menu"></button></span>
   <div class="hdr-progress" id="hdr-progress" aria-hidden="true" hidden></div>
 </header>

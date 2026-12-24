@@ -6,7 +6,7 @@
 // - Gridstack moves and resizes the cards (24 columns). The layout goes to /api/layout when the user selects Save in the edit mode.
 // - Edit board: a toolbar on each widget (move, edit, remove), the Add widget tile, and the Setup panel (board/setup-panel.js).
 //   The Board settings panel (board/board-settings.js) opens from the menu at the top right of the header. Both talk to the setup service through /api/setup/*.
-// - The header: the age of the data, Refresh (it starts the n8n sync, then loads the widgets again) and the Board menu
+// - The header: the age of the data, Refresh (it starts the sync, then loads the widgets again) and the Board menu
 //   (Board settings, Edit board, the time of the next sync). The time range is in the header too, in line with the widgets.
 // - The expanded view: ?viewPanel=panel-<id> shows one card on the whole page (the helpers expanded and viewUrl).
 // - Tabs: one tab is one project (?tab=<id>). The title is the switcher when there are 2 or more tabs. The page draws the open tab
@@ -16,7 +16,7 @@ import { el, icon, btn, iconBtn, gripHandle, toolbar, confirmOverlay, popover, m
 import { nextRun } from '/next-sync.js';
 
 const REFRESH_MS = 5 * 60 * 1000;
-const SYNC_TIMEOUT_MS = 180000; // the n8n run takes 20 to 60 s; after 3 minutes the board shows what the database has
+const SYNC_TIMEOUT_MS = 180000; // after 3 minutes the board shows what the database has
 const DATA_OLD_MS = 10 * 60000; // a source this much older than the newest data is named in the tooltip of the data age
 const ADD_ID = '__add'; // the grid item of the "Add widget" tile
 const DRAFT_KEY = 'md-layout-draft'; // sessionStorage (one key for each tab: md-layout-draft:<tab>): the places that the user moved in the edit mode and did not save yet
@@ -58,7 +58,7 @@ const state = {
   range: pick('range', vars.ranges, vars.rangeDefault),
   platform: pick('platform', vars.platforms, vars.platformDefault),
 };
-const variable = (name) => ({ ...state, action_url: vars.action_url })[name];
+const variable = (name) => state[name];
 
 // What the page knows of the tabs. tabData: the tabs that are loaded, tab id → { board, layout, rows: Map(card key → { rows, error, sig }) }.
 // sig is the value of the variables that the query of the card uses: rows of another range are not drawn on a switch.
@@ -181,7 +181,7 @@ async function load(keys) {
 }
 const mounted = () => [...cards.values()].filter((c) => c.box);
 
-// Loads the given cards (all the mounted cards without keys) from the database. It does not start an n8n sync.
+// Loads the given cards (all the mounted cards without keys) from the database. It does not start a sync.
 async function refresh(keys = mounted().map((c) => c.key)) {
   try {
     showError('');
@@ -258,10 +258,9 @@ function renderTabs() {
 }
 
 // ---- The header: the age of the data and Refresh ---------------------------------------------------------------------
-// Refresh starts the n8n sync: it calls the webhook <path>/refresh, which runs the whole workflow and answers when the run is
-// done. The body is form-encoded, so the browser sends a simple CORS request without a preflight. The address is the variable
-// action_url with /refresh in place of /action. When n8n fails or does not answer in time, the widgets still load from the
-// database, and the age of the data says that the sync failed. Only one sync runs at a time.
+// Refresh asks the board server for a sync (POST /api/refresh), which answers when the sync is done. When it fails or does
+// not answer in time, the widgets still load from the database, and the age of the data says that the sync failed. The
+// same text shows the last failed sync of the schedule (GET /api/sync). Only one sync runs at a time.
 const clock = (ms) => new Date(Number(ms)).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 const agoText = (ms) => {
   const m = Math.max(0, (Date.now() - Number(ms)) / 60000);
@@ -272,7 +271,7 @@ const agoText = (ms) => {
 };
 let syncing = false;
 let syncStart = 0;
-let syncFailed = null; // { url, message } of the last sync, until the next one starts
+let syncFailed = null; // { message } of the last sync, until the next one starts
 
 // The text next to Refresh: how old the data is (the first row of the notification panel query), or the state of the sync
 function renderAge() {
@@ -282,17 +281,17 @@ function renderAge() {
   let name = 'clock';
   let text;
   let tone = '';
-  let tip = 'The time of the last n8n run';
+  let tip = 'The time of the last sync';
   if (syncing) {
     const s = Math.floor((Date.now() - syncStart) / 1000);
     name = 'refresh';
-    text = `Fetching new data from n8n… ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-    tip = 'n8n is fetching the data of all widgets. This takes up to a minute.';
+    text = `Fetching new data… ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    tip = 'The sync fetches the data of all widgets. This takes up to a minute.';
   } else if (syncFailed) {
     name = 'warning';
     tone = 'bad';
     text = has ? `Sync failed · showing data from ${clock(r.upd_ms)}` : 'Sync failed';
-    tip = `The request to ${syncFailed.url} failed (${syncFailed.message}). The board shows the data in the database.`;
+    tip = `The last sync failed (${syncFailed.message}). The board shows the data in the database.`;
   } else if (has) {
     text = `Data from ${clock(r.upd_ms)} · ${agoText(r.upd_ms)}`;
     if (r.old_panel && Number(r.upd_ms) - Number(r.old_ms) > DATA_OLD_MS) {
@@ -329,13 +328,13 @@ async function startSync() {
   renderSyncButton();
   renderAge();
   const tick = window.setInterval(renderAge, 1000);
-  const url = String(vars.action_url ?? '').replace(/\/action\/?$/, '/refresh') || 'http://localhost:5678/webhook/morning-deck/refresh';
   try {
-    const res = await fetch(url, { method: 'POST', body: new URLSearchParams({ from: 'board' }), signal: AbortSignal.timeout(SYNC_TIMEOUT_MS) });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const res = await fetch('/api/refresh', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(SYNC_TIMEOUT_MS) });
+    const answer = await res.json().catch(() => ({}));
+    if (!res.ok || answer.ok === false) throw new Error(answer.error || `HTTP ${res.status}`);
   } catch (e) {
-    console.error('Morning Deck: the n8n refresh failed', e);
-    syncFailed = { url, message: e.message };
+    console.error('Morning Deck: the sync failed', e);
+    syncFailed = { message: e.message };
   }
   try {
     await refreshAll();
@@ -392,6 +391,10 @@ async function start() {
   };
   renderSyncButton();
   renderAge();
+  // A sync of the schedule that failed shows the same text as a failed Refresh
+  get('/api/sync').then(({ run }) => {
+    if (run?.status === 'failed' && !syncing) { syncFailed = { message: run.error ?? 'no details' }; renderAge(); }
+  }).catch(() => {});
   $('refresh').addEventListener('click', () => startSync());
   window.setInterval(renderAge, 30000);
 
@@ -566,7 +569,9 @@ async function start() {
   const openSetup = (target) => openSheet(async () => (await import('/setup-panel.js')).openSetupPanel({ ...sheetContext(), ...target, onClose: onSheetClose }));
   // The schedule of the sync, for the last line of the Board menu. It is read again when Board settings closes.
   let schedule = null;
-  const loadSchedule = () => get('/api/setup/settings').then((s) => { schedule = s.schedule ?? null; }).catch(() => { schedule = null; });
+  let cron = null; // the expression that the sync service uses (the hourly sync has a minute of its own for each user)
+  let zone = null;
+  const loadSchedule = () => get('/api/setup/settings').then((s) => { schedule = s.schedule ?? null; cron = s.cron ?? null; zone = s.timezone ?? null; }).catch(() => { schedule = null; });
   loadSchedule();
   const openSettings = () => openSheet(async () => (await import('/board-settings.js')).openBoardSettings({ ...sheetContext(), onClose: () => { onSheetClose(); loadSchedule(); } }));
   // Edit tabs: only the panel. The board keeps its mode: the tabs are a setting of the board, not a part of the layout, and
@@ -576,7 +581,7 @@ async function start() {
   };
   const nextSyncLine = () => {
     if (schedule === 'manual') return { text: 'Syncs only when you refresh' };
-    const next = schedule ? nextRun(schedule) : null;
+    const next = schedule ? nextRun(cron ?? schedule, new Date(), zone) : null;
     if (!next) return null;
     const now = new Date();
     const days = Math.round((new Date(next).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / 86400000);

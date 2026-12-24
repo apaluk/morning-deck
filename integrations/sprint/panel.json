@@ -34,7 +34,7 @@
       ]
     },
     "lookup": "Check the token and find the fields",
-    "lookupHelp": "Type the Jira site URL and the project key first, and the email and token. n8n does not show a saved token, so type it again to look up. The token is not saved.",
+    "lookupHelp": "Type the Jira site URL and the project key first, and the email and token. A saved token is not shown, so type it again to look up. Lookup does not save the token.",
     "fields": [
       {
         "key": "jiraUrl",

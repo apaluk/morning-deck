@@ -11,11 +11,13 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ROOT } from './n8n.mjs';
 
-// What each part needs. A setup or n8n change also rebuilds the board: they share files (panel.json, widgets.mjs).
+// What each part needs. A setup or n8n change also rebuilds the board: they share files (panel.json, widgets.mjs). The sync
+// service uses the board image and runs the code of the integrations. The n8n workflow is no longer deployed: the sync service
+// does its work (plan step 3.7 removes n8n).
 export const STEPS = {
   board: ['docker', 'compose', 'up', '-d', '--build', 'db-init', 'board'],
   setup: ['docker', 'compose', 'up', '-d', '--force-recreate', 'setup'],
-  n8n: ['npm', 'run', 'deploy'],
+  sync: ['docker', 'compose', 'up', '-d', '--build', 'sync'],
 };
 
 const IGNORED = [/^docs\//, /^test\//, /^\.claude\//, /\.md$/, /^\.gitignore$/, /^\.worktreeinclude$/, /^config\.example\.json$/, /^\.env\.example$/,
@@ -23,6 +25,9 @@ const IGNORED = [/^docs\//, /^test\//, /^\.claude\//, /\.md$/, /^\.gitignore$/, 
 const BOARD = [/^board\//, /^db\/board(-end)?\.sql$/, /^scripts\/(board[^/]*|auth)\.mjs$/, /^scripts\/store\.mjs$/, /^scripts\/cards\.mjs$/, /^scripts\/card-kit\.mjs$/,
   /^integrations\/[^/]+\/(card|brief)\.mjs$/, /^integrations\/[^/]+\/[^/]+\.(hbs|css)$/, /^integrations\/[^/]+\/view\.sql$/];
 const SETUP = [/^scripts\/setup-ui\.mjs$/, /^scripts\/store\.mjs$/, /^scripts\/widgets\.mjs$/, /^scripts\/build\.mjs$/, /^integrations\/[^/]+\/setup\.mjs$/];
+const SYNC = [/^scripts\/sync\//, /^scripts\/(secrets|engine)\.mjs$/, /^scripts\/(widgets|cards|card-kit|build)\.mjs$/, /^workflow\/message\.js$/,
+  /^integrations\/[^/]+\/(sync|brief)\.mjs$/, /^integrations\/[^/]+\/panel\.json$/, /^integrations\/[^/]+\/store\.sql$/];
+const ENGINE = [/^scripts\/engine\.mjs$/, /^scripts\/sync\/schedule\.mjs$/];
 const N8N = [/^workflow\//, /^integrations\/[^/]+\/(workflow|panel)\.json$/, /^integrations\/[^/]+\/store\.sql$/];
 // The image and the shared files of all services: rebuild all of them.
 const ALL = [/^docker-compose\.yml$/, /Dockerfile$/, /^package(-lock)?\.json$/, /^db\/migrat(ions\/|e\.sh$)/];
@@ -45,12 +50,15 @@ export function plan(files, codeNodes = codeNodeFiles()) {
   const hit = (list, f) => list.some((re) => re.test(f));
   for (const f of files) {
     if (hit(IGNORED, f)) continue;
-    if (hit(ALL, f)) { need.add('board').add('setup').add('n8n'); continue; }
+    if (hit(ALL, f)) { need.add('board').add('setup').add('sync').add('n8n'); continue; }
+    if (hit(SYNC, f) || codeNodes.has(f)) need.add('sync');
+    if (hit(ENGINE, f)) { need.add('setup').add('board'); continue; }
     if (hit(N8N, f) || codeNodes.has(f)) { need.add('n8n').add('board'); continue; }
     if (hit(SETUP, f)) { need.add('setup').add('board'); continue; }
+    if (/^scripts\/(sync\/|secrets\.mjs$)|^integrations\/[^/]+\/sync\.mjs$/.test(f)) continue;
     if (hit(BOARD, f) || /^integrations\/[^/]+\/[^/]+\.js$/.test(f)) { need.add('board'); continue; }
     // an unknown script or file: one of the services can import it
-    if (/^(scripts|integrations|db)\//.test(f)) need.add('board').add('setup');
+    if (/^(scripts|integrations|db)\//.test(f)) need.add('board').add('setup').add('sync');
   }
   return Object.keys(STEPS).filter((s) => need.has(s));
 }

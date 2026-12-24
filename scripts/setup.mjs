@@ -25,7 +25,7 @@ import { KINDS, migrate, prepare, seedWidgets, widgetsOf } from './widgets.mjs';
 import { ROOT, n8nEnv, n8nApi, writeDotEnv, readDotEnv, listCredentials, createCredential, deployWorkflow, callWithCredential } from './n8n.mjs';
 import { createPrompt } from './prompt.mjs';
 import { basicGet as http } from './http.mjs';
-import { ensureDocker, needsOwner, nodeProblem, openUrl, portFree, run } from './preflight.mjs';
+import { ensureDocker, missingSecrets, needsOwner, nodeProblem, openUrl, portFree, run } from './preflight.mjs';
 import { boardUrl } from './board.mjs';
 
 const CONFIG_FILE = join(ROOT, 'config.json');
@@ -69,7 +69,7 @@ async function page() {
     p = null;
     say = (s = '') => console.log(s);
   }
-  ensureSetupToken();
+  ensureSecrets();
   boardStep();
   openBoard();
 }
@@ -87,8 +87,8 @@ function openBoard() {
     const uid = process.getuid?.();
     if (process.platform === 'linux' && uid !== undefined && uid !== 1000 && !env.SETUP_UID) writeDotEnv({ SETUP_UID: uid, SETUP_GID: process.getgid() });
     say('Starting the setup service (the Docker service `setup`). The first start downloads its image.');
-    if (!run('docker', ['compose', 'up', '-d', '--force-recreate', 'setup', 'board'], { cwd: ROOT, stdio: 'inherit', timeout: 0 }).ok) {
-      say('The setup service did not start. Read the message above. Then try `docker compose up -d setup board`.');
+    if (!run('docker', ['compose', 'up', '-d', '--force-recreate', 'setup', 'board', 'sync'], { cwd: ROOT, stdio: 'inherit', timeout: 0 }).ok) {
+      say('The setup service did not start. Read the message above. Then try `docker compose up -d setup board sync`.');
       return;
     }
     say(`The board: ${dashboard}\nAdd the widgets there: select "Edit board", then "Add widget". The gear is for the board settings.`);
@@ -98,11 +98,12 @@ function openBoard() {
   say('Docker is not available. Run `npm run board` in a terminal. It starts the board and the setup service.');
 }
 
-/** The token between the board server and the setup service (SETUP_TOKEN in .env). */
-function ensureSetupToken() {
-  if (readDotEnv().SETUP_TOKEN) return;
-  writeDotEnv({ SETUP_TOKEN: randomBytes(24).toString('hex') });
-  say('Generated SETUP_TOKEN. It is saved in .env (git-ignored).');
+/** The tokens and keys of the services in .env (scripts/preflight.mjs → missingSecrets). A saved one is not changed. */
+function ensureSecrets() {
+  const missing = missingSecrets(readDotEnv());
+  if (!Object.keys(missing).length) return;
+  writeDotEnv(missing);
+  say(`Generated ${Object.keys(missing).join(', ')}. They are saved in .env (git-ignored).`);
 }
 
 /** Steps 1 to 3: n8n, the API key and the database. */
@@ -170,7 +171,7 @@ async function main() {
   // 4. Config and workflow. The lists of an integration come from its widgets (see scripts/widgets.mjs).
   for (const name of enabled) config = seedWidgets(config, name);
   config = prepare(config);
-  ensureSetupToken();
+  ensureSecrets();
   title('5. Workflow');
   if (previous) copyFileSync(CONFIG_FILE, CONFIG_FILE + '.bak');
   writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2) + '\n');
@@ -337,10 +338,10 @@ function boardStep() {
   }
   say('Starting the board. The first start builds its image.');
   // --remove-orphans: an install from before the board still runs the container `grafana`, which holds port 3000
-  if (run('docker', ['compose', 'up', '-d', '--build', '--remove-orphans', 'board'], { cwd: ROOT, stdio: 'inherit', timeout: 0 }).ok) {
+  if (run('docker', ['compose', 'up', '-d', '--build', '--remove-orphans', 'board', 'sync'], { cwd: ROOT, stdio: 'inherit', timeout: 0 }).ok) {
     say(`The board runs at ${boardUrl(env)}.`);
   } else {
-    say('The board did not start. Read the message above. Then try `docker compose up -d --build --remove-orphans board`.');
+    say('The board did not start. Read the message above. Then try `docker compose up -d --build --remove-orphans board sync`.');
   }
 }
 
