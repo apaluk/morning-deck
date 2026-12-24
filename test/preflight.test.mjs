@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
-import { dockerState, installPlan, startPlan, dockerHelp, ensureDocker, nodeProblem, portFree } from '../scripts/preflight.mjs';
+import { dockerState, installPlan, startPlan, dockerHelp, ensureDocker, nodeProblem, portFree, missingSecrets } from '../scripts/preflight.mjs';
 
 /** A fake `run`: answers from a table keyed by "cmd arg1 arg2", and records every call. */
 function fakeRunner(table) {
@@ -117,4 +117,11 @@ test('portFree sees a port that is in use', async () => {
   assert.equal(await portFree(port), false);
   await new Promise((r) => srv.close(r));
   assert.equal(await portFree(port), true);
+});
+
+test('secrets: the missing tokens and keys of the services are made; a saved one stays', () => {
+  const made = missingSecrets({ SETUP_TOKEN: 'saved' });
+  assert.deepEqual(Object.keys(made), ['SYNC_TOKEN', 'CREDENTIAL_KEY', 'BOARD_SYNC_PASSWORD']);
+  assert.match(made.CREDENTIAL_KEY, /^[0-9a-f]{64}$/);
+  assert.deepEqual(missingSecrets({ ...made, SETUP_TOKEN: 'saved' }), {});
 });

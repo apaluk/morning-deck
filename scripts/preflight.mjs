@@ -2,11 +2,21 @@
 // Used by setup.mjs. All commands go through `run`, so the tests can give fake results.
 import { spawnSync, spawn } from 'node:child_process';
 import net from 'node:net';
+import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 
 export const DOCKER_DESKTOP_URL = 'https://www.docker.com/products/docker-desktop/';
 export const DOCKER_ENGINE_URL = 'https://docs.docker.com/engine/install/';
 export const NODE_URL = 'https://nodejs.org';
+
+/**
+ * The secrets of the services that .env does not have yet: SETUP_TOKEN (board to setup), SYNC_TOKEN (to the sync service),
+ * CREDENTIAL_KEY (the tokens of the users, scripts/secrets.mjs) and BOARD_SYNC_PASSWORD (the database role board_sync).
+ */
+export function missingSecrets(env) {
+  const bytes = { SETUP_TOKEN: 24, SYNC_TOKEN: 32, CREDENTIAL_KEY: 32, BOARD_SYNC_PASSWORD: 24 };
+  return Object.fromEntries(Object.entries(bytes).filter(([key]) => !env[key]).map(([key, n]) => [key, randomBytes(n).toString('hex')]));
+}
 
 /** Runs a command and never throws. `missing` is true when the command is not installed. */
 export function run(cmd, args = [], opts = {}) {

@@ -38,8 +38,8 @@ services:
 
   # The setup service: an API for the board (scripts/setup-ui.mjs), with no page and no published port. Only the board
   # server reaches it inside the Docker network, with the token SETUP_TOKEN (.env, `npm run setup` generates it). It
-  # saves the config in Postgres as the role board_rw (and a copy as config.json of this folder, for the host tools),
-  # writes .env and calls n8n.
+  # saves the config in Postgres as the role board_rw (and a copy as config.json of this folder, for the host tools) and
+  # gives the tokens to the service `sync`.
   # SETUP_UID and SETUP_GID: the owner of the files that it writes. `npm run setup` sets them on Linux.
   setup:
     image: node:${NODE_VERSION:-22}-alpine
@@ -57,14 +57,18 @@ services:
       - SETUP_TOKEN=${SETUP_TOKEN:-}
       # Only the user `local` in local mode has the mirror file config.json (scripts/store.mjs)
       - AUTH_MODE=${AUTH_MODE:-local}
-      # n8n as this container reaches it. The address for the browser comes from .env.
-      - N8N_INTERNAL_URL=${N8N_INTERNAL_URL:-http://n8n:5678}
+      - PUBLIC_URL=${PUBLIC_URL:-}
+      - BOARD_PORT=${BOARD_PORT:-3000}
+      - SYNC_INTERNAL_URL=http://sync:5690
+      - SYNC_TOKEN=${SYNC_TOKEN:-}
       - PGHOST=postgres
       - PGDATABASE=morning_deck
       - PGUSER_RW=board_rw
       - PGPASSWORD_RW=${BOARD_RW_PASSWORD:-}
     volumes:
       - .:/app
+      # .env has CREDENTIAL_KEY: only the service `sync` gets the key, so this service does not see the file
+      - /dev/null:/app/.env:ro
 
   # Runs once each time the board starts: creates the tables, the views and the read-only role board_ro, and removes
   # the names of the old Grafana dashboard (db/migrations/, db/board.sql, integrations/<name>/view.sql, db/board-end.sql). BOARD_DB_PASSWORD is the password of board_ro. An .env from
@@ -83,6 +87,7 @@ services:
       - PGOPTIONS=-c client_min_messages=warning
       - BOARD_DB_PASSWORD=${BOARD_DB_PASSWORD:-${GRAFANA_DB_PASSWORD:-}}
       - BOARD_RW_PASSWORD=${BOARD_RW_PASSWORD:-}
+      - BOARD_SYNC_PASSWORD=${BOARD_SYNC_PASSWORD:-}
     volumes:
       - ./db:/db:ro
       - ./integrations:/integrations:ro
@@ -96,9 +101,11 @@ services:
         echo 'Set BOARD_DB_PASSWORD in .env (npm run setup does it).'; exit 1; fi;
         if [ -z "$$BOARD_RW_PASSWORD" ]; then
         echo 'Set BOARD_RW_PASSWORD in .env (npm run setup does it).'; exit 1; fi;
+        if [ -z "$$BOARD_SYNC_PASSWORD" ]; then
+        echo 'Set BOARD_SYNC_PASSWORD in .env (npm run setup does it).'; exit 1; fi;
         set --; for f in /integrations/*/view.sql; do [ -f "$$f" ] && set -- "$$@" -f "$$f"; done;
         sh /db/migrate.sh &&
-        psql -q -v ON_ERROR_STOP=1 -v board_password="$$BOARD_DB_PASSWORD" -v board_rw_password="$$BOARD_RW_PASSWORD" -f /db/board.sql "$$@" -f /db/board-end.sql
+        psql -q -v ON_ERROR_STOP=1 -v board_password="$$BOARD_DB_PASSWORD" -v board_rw_password="$$BOARD_RW_PASSWORD" -v board_sync_password="$$BOARD_SYNC_PASSWORD" -f /db/board.sql "$$@" -f /db/board-end.sql
 
   # The Morning Deck board: the dashboard, from a small Node service (scripts/board-server.mjs). It reads Postgres as
   # the read-only role board_ro. The config and the layout of the user are in Postgres (the role board_rw): the board
@@ -123,7 +130,9 @@ services:
       - PGPASSWORD=${BOARD_DB_PASSWORD:-${GRAFANA_DB_PASSWORD:-}}
       - PGUSER_RW=board_rw
       - PGPASSWORD_RW=${BOARD_RW_PASSWORD:-}
-      - ACTION_URL=http://localhost:${N8N_PORT:-5678}/webhook/morning-deck/action
+      # The sync service (see the service `sync`): Refresh and the build buttons
+      - SYNC_INTERNAL_URL=http://sync:5690
+      - SYNC_TOKEN=${SYNC_TOKEN:-}
       # The setup service (see the service `setup`): the board server passes the requests of the Setup panel to it
       - SETUP_INTERNAL_URL=http://setup:5680
       - SETUP_TOKEN=${SETUP_TOKEN:-}
@@ -144,6 +153,35 @@ services:
       interval: 15s
       timeout: 5s
       retries: 5
+
+  # The sync service (scripts/sync/worker.mjs): it fetches the data of each user on a schedule and sends the morning
+  # message. No published port: the board and the setup service reach it inside the Docker network with SYNC_TOKEN. Only
+  # this service has CREDENTIAL_KEY, the key of the tokens in Postgres. It reads and writes as the role board_sync (row
+  # security), and reads the board views as board_ro for the message.
+  sync:
+    build:
+      context: .
+      dockerfile: board/Dockerfile
+    image: morning-deck-board
+    restart: unless-stopped
+    command: ["node", "scripts/sync/worker.mjs"]
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    environment:
+      - TZ=${TZ:-UTC}
+      - SYNC_HOST=0.0.0.0
+      - SYNC_PORT=5690
+      - SYNC_TOKEN=${SYNC_TOKEN:-}
+      - SYNC_CONCURRENCY=${SYNC_CONCURRENCY:-2}
+      - CREDENTIAL_KEY=${CREDENTIAL_KEY:-}
+      - PGHOST=postgres
+      - PGDATABASE=morning_deck
+      - PGUSER_SYNC=board_sync
+      - PGPASSWORD_SYNC=${BOARD_SYNC_PASSWORD:-}
+      - PGUSER=board_ro
+      - PGPASSWORD=${BOARD_DB_PASSWORD:-${GRAFANA_DB_PASSWORD:-}}
+      - PUBLIC_URL=${PUBLIC_URL:-http://localhost:${BOARD_PORT:-3000}}
 
 volumes:
   n8n_data:

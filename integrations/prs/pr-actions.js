@@ -1,14 +1,8 @@
 // Script of the PR card: the filters (the counts of the card and the chips) and the build buttons
 // (Rerun, Rebuild, Run build) of my PRs.
-// A click sends the params to the n8n webhook <path>/action (the dashboard variable action_url).
-// The body is form-encoded, so the browser sends a simple CORS request without a preflight.
+// A click sends the params to the board server (POST /api/action), which asks the sync service.
 const root = context.element || document;
-const DEFAULT_URL = 'http://localhost:5678/webhook/morning-deck/action';
-let url = DEFAULT_URL;
-if (typeof context.board?.replaceVariables === 'function') {
-  const v = context.board.replaceVariables('${action_url}');
-  if (v && v.indexOf('$') < 0) url = v;
-}
+const url = '/api/action';
 const buttons = [...root.querySelectorAll('.mdk .act')];
 const timers = [];
 const handlers = buttons.map((button) => {
@@ -24,19 +18,19 @@ const handlers = buttons.map((button) => {
     button.classList.add('busy');
     button.textContent = '…';
     try {
-      const res = await fetch(url, { method: 'POST', body: new URLSearchParams(params) });
-      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(params) });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'HTTP ' + res.status);
       button.classList.remove('busy');
       button.classList.add('done');
       button.textContent = 'Queued ✓';
-      // Show the new build state when n8n has saved the next snapshot
+      // Show the new build state when the next sync has saved it
       timers.push(setTimeout(() => { if (typeof context.board?.refresh === 'function') context.board.refresh(); }, 5000));
     } catch (err) {
       console.error('Morning Deck: the build action failed', err);
       button.classList.remove('busy');
       button.classList.add('fail');
       button.textContent = 'Failed · ' + label;
-      button.title = 'The request to ' + url + ' failed. Click to try again.';
+      button.title = err.message + ' Click to try again.';
     }
   };
   button.addEventListener('click', onClick);

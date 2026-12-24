@@ -80,7 +80,7 @@ test('store and load queries keep the latest panel data; the old crash_metrics t
   assert.equal(JSON.parse(sql("select data from panel_state where panel = 'crash'")).generatedAt, last.generatedAt);
 
   // The view board_crash_history (db/board.sql, after the migrations): one row per point
-  sql(boardSql(), ['-v', 'board_password=ro-test', '-v', 'board_rw_password=rw-test']);
+  sql(boardSql(), ['-v', 'board_password=ro-test', '-v', 'board_rw_password=rw-test', '-v', 'board_sync_password=sync-test']);
   assert.equal(sql("select scope || ':' || granularity || ':' || young || ':' || count(*) from board_crash_history where app = $$App's a1$$ group by scope, granularity, young order by scope, granularity"),
     'all:day:false:3\nall:hour:false:2\nrelease:day:true:1\nrelease:hour:true:1');
   assert.equal(sql('show jit'), 'off', 'JIT is off in the database (a new connection gets the setting)');

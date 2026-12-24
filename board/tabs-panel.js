@@ -102,7 +102,7 @@ export async function openTabsPanel({ get, send, onTabs, onOpen, onClose = () =>
       const res = await send('DELETE', `/api/setup/tabs/${encodeURIComponent(row.id)}`);
       rows.splice(rows.indexOf(row), 1);
       tellBoard();
-      if (res.deploy && res.deploy.ok === false) say(`The tab is deleted. n8n did not take the change: ${res.deploy.error}`);
+      if (res.sync && res.sync.ok === false) say(`The tab is deleted. The sync did not run: ${res.sync.error}`);
     } catch (e) {
       row.error = e.message;
       row.asking = false;

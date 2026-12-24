@@ -1,6 +1,7 @@
 -- Read-only access for the board. The db-init service of docker-compose.yml runs this file after the migrations (db/migrate.sh),
 -- each time the stack starts. Every statement is idempotent.
--- psql variables: board_password (from BOARD_DB_PASSWORD in .env) and board_rw_password (from BOARD_RW_PASSWORD).
+-- psql variables: board_password (from BOARD_DB_PASSWORD in .env), board_rw_password (from BOARD_RW_PASSWORD) and
+-- board_sync_password (from BOARD_SYNC_PASSWORD).
 
 -- Clean-up of a database from before the rename: the views grafana_*, the function grafana_array and the role grafana_ro
 -- (the names of the old Grafana dashboard). Nothing happens when they are not there.
@@ -32,6 +33,11 @@ GRANT USAGE ON SCHEMA public TO board_rw;
 GRANT SELECT, INSERT, UPDATE ON app_user TO board_rw;
 GRANT SELECT, INSERT, UPDATE, DELETE ON user_session TO board_rw;
 GRANT SELECT, INSERT, UPDATE, DELETE ON user_config, user_config_history, user_layout, engine_ref TO board_rw;
+
+-- The role of the sync service (scripts/sync/worker.mjs): it writes the snapshots, reads the config and the tokens and runs
+-- the queue. It never runs as the owner, so that row security stops a write for another user (db/board-end.sql).
+SELECT 'CREATE ROLE board_sync LOGIN' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'board_sync') \gexec
+ALTER ROLE board_sync WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD :'board_sync_password';
 
 -- No JIT in this database. The queries of the cards are large but the data is small: the JIT compile took about 3.8 s
 -- for a query that runs in 2 ms. The setting is for new connections of every role.

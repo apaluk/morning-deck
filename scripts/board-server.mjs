@@ -11,6 +11,7 @@
 // - It keeps the layout that the user made (drag, resize) in the store (scripts/store.mjs). The layout.json of before
 //   (BOARD_DATA, a Docker volume) is imported once.
 // - POST /api/preview runs the query of a widget with settings that are not saved yet (the live preview of the setup panel).
+// - POST /api/refresh and /api/action ask the sync service (scripts/engine.mjs); GET /api/sync gives the last sync of the user.
 // - /api/setup/* goes to the setup service (scripts/setup-ui.mjs, an API only) with the setup token. The browser never
 //   sees the token, and the setup service has no published port.
 // - Same style as scripts/setup-ui.mjs: node:http, a Host check and a write needs a request from its own page (Origin
@@ -18,7 +19,7 @@
 // - Who is the user of a request: scripts/auth.mjs (local mode: `local`; OIDC mode: the session cookie). Every /api/* route
 //   but /api/health needs a user. Each user has their own widgets, layout and rows (row security of the database).
 // The environment: AUTH_MODE, PUBLIC_URL, OIDC_*, ALLOWED_* (scripts/auth.mjs); PGHOST, PGUSER, PGPASSWORD, PGDATABASE (the database); PGUSER_RW, PGPASSWORD_RW (the role board_rw of the store); BOARD_HOST, BOARD_PORT, BOARD_DATA;
-// ACTION_URL (the address of the n8n webhook for the browser); SETUP_INTERNAL_URL and SETUP_TOKEN (the setup service).
+// SETUP_INTERNAL_URL and SETUP_TOKEN (the setup service); SYNC_INTERNAL_URL and SYNC_TOKEN (the sync service, scripts/engine.mjs).
 import http from 'node:http';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -27,7 +28,8 @@ import { fileURLToPath } from 'node:url';
 import { ROOT } from './n8n.mjs';
 import { LOCAL_USER, connectStore } from './store.mjs';
 import { assertSafeMode, createAuth } from './auth.mjs';
-import { ACTION_URL, BASE, PLATFORMS, RANGES, VARS, buildBoard, fillQuery, widgetCard } from './board.mjs';
+import { createEngine } from './engine.mjs';
+import { BASE, PLATFORMS, RANGES, VARS, buildBoard, fillQuery, widgetCard } from './board.mjs';
 import { DEFAULT_TAB, KINDS, tabsOf, widgetsOf } from './widgets.mjs';
 import { checkPlaces, mergeLayout, tabLayout, withTabLayout } from '../board/layout-merge.js';
 
@@ -75,7 +77,7 @@ const plainRow = (row) => Object.fromEntries(Object.entries(row).map(([k, v]) =>
  * - auth: who the user of a request is (scripts/auth.mjs). Without it, every request is the user `local`.
  * - root: the folder of the files that the server sends.
  */
-export function createBoardApp({ sql, getBoard = () => buildBoard(), getTabs = () => [{ ...DEFAULT_TAB }], refresh = async () => {}, store, storeFor = () => store, auth = LOCAL_AUTH, root = ROOT, env = process.env, setupRequest = proxySetup, onSetupWrite = () => {} } = {}) {
+export function createBoardApp({ sql, getBoard = () => buildBoard(), getTabs = () => [{ ...DEFAULT_TAB }], refresh = async () => {}, store, storeFor = () => store, auth = LOCAL_AUTH, root = ROOT, env = process.env, setupRequest = proxySetup, onSetupWrite = () => {}, engine = createEngine({ env }) } = {}) {
   // The tab of a request: ?tab=, or the first tab when it is missing or unknown
   const tabOf = (query, user) => {
     const tabs = getTabs(user.id);
@@ -127,7 +129,6 @@ export function createBoardApp({ sql, getBoard = () => buildBoard(), getTabs = (
       cards: cards.map(({ sql: text, ...c }) => ({ ...c, vars: Object.keys(VARS).filter((name) => text.includes(`\${${name}}`)) })),
       vars: {
         ranges: RANGES, rangeDefault: VARS.range.default, platforms: PLATFORMS, platformDefault: VARS.platform?.default,
-        action_url: env.ACTION_URL || ACTION_URL,
       },
       kinds: Object.values(KINDS).map((k) => ({ kind: k.kind, integration: k.integration, name: k.name, description: k.description, tool: k.tool, badge: k.badge, size: BASE[k.kind] })),
     };
@@ -184,6 +185,16 @@ export function createBoardApp({ sql, getBoard = () => buildBoard(), getTabs = (
     return { tabs };
   }
 
+  // The last finished sync of the user (sync_run; row security shows only the rows of the user)
+  async function lastSync(user) {
+    try {
+      const [run] = await asUser(user, (tx) => tx.unsafe("SELECT status, error, finished_at FROM sync_run WHERE kind = 'sync' AND status IN ('ok', 'failed') ORDER BY id DESC LIMIT 1"));
+      return { run: run ? plainRow(run) : null };
+    } catch {
+      return { run: null };
+    }
+  }
+
   // ---- The requests ---------------------------------------------------------------------------------------------
   const routes = {
     'GET /api/health': async () => { await sql.unsafe('SELECT 1'); return { ok: true }; },
@@ -193,6 +204,9 @@ export function createBoardApp({ sql, getBoard = () => buildBoard(), getTabs = (
     'GET /api/tabs': (q, _body, user) => tabCounts(q, user),
     'GET /api/cards': (q, _body, user) => cardRows(q, user),
     'POST /api/preview': (q, body, user) => preview(body, q, user),
+    'GET /api/sync': (_q, _body, user) => lastSync(user),
+    'POST /api/refresh': (_q, _body, user) => engine.refresh(user.id),
+    'POST /api/action': (_q, body, user) => engine.action(user.id, body),
   };
 
   // ---- The sign-in pages and routes (scripts/auth.mjs). They need no user. -----------------------------------------

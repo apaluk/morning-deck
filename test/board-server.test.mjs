@@ -7,6 +7,7 @@ import { createBoardApp, createBoardCache } from '../scripts/board-server.mjs';
 import { createAuth } from '../scripts/auth.mjs';
 import { buildBoard } from '../scripts/board.mjs';
 import { createFakeStore, createFakeStores } from './fake-store.mjs';
+import { createFakeEngine } from './fake-engine.mjs';
 import { cookieValue, fakeAuthDb, fakeProvider, googleClaims } from './fake-auth.mjs';
 
 // A fake database: remembers the queries. `answer(text)` gives the rows (or throws).
@@ -89,8 +90,8 @@ test('/api/cards: the rows of each card, as numbers and text; a broken query bre
   assert.deepEqual(one.cards.map((c) => c.key), ['prs']);
 });
 
-test('/api/board: the cards with their templates and scripts, no SQL; the addresses from the environment', async () => {
-  const { request } = await start({ env: { ACTION_URL: 'http://n8n.test/webhook/x' } });
+test('/api/board: the cards with their templates and scripts, no SQL', async () => {
+  const { request } = await start();
   const b = (await request('GET', '/api/board')).json();
   assert.ok(b.cards.length >= 5);
   for (const c of b.cards) {
@@ -101,13 +102,27 @@ test('/api/board: the cards with their templates and scripts, no SQL; the addres
   const varsOf = Object.fromEntries(b.cards.map((c) => [c.key, c.vars]));
   assert.ok(b.cards.every((c) => Array.isArray(c.vars)));
   assert.ok(varsOf.brief.includes('range'), 'the brief uses the range');
-  assert.deepEqual([b.vars.action_url, b.vars.setup_url, b.vars.rangeDefault], ['http://n8n.test/webhook/x', undefined, '7d'], 'there is no setup page: the setup is on the board');
+  assert.deepEqual([b.vars.action_url, b.vars.setup_url, b.vars.rangeDefault], [undefined, undefined, '7d'], 'there is no setup page: the setup is on the board');
   assert.ok(b.kinds.some((k) => k.kind === 'pipelines' && k.name), 'the kinds for the Add widget tile');
   assert.ok(b.cards.every((c) => c.kind === undefined || typeof c.kind === 'string'));
   assert.equal(JSON.stringify(b).includes('X-Setup-Token'), false);
   assert.deepEqual(b.vars.ranges.map((r) => r[0]), ['24h', '7d', '30d', '90d']);
   const health = await request('GET', '/api/health');
   assert.deepEqual(health.json(), { ok: true });
+});
+
+test('/api/refresh and /api/action ask the sync service for the user; /api/sync gives the last sync', async () => {
+  const engine = createFakeEngine({ run: { ok: false, error: 'no token' } });
+  const rows = [{ status: 'failed', error: 'no token', finished_at: new Date('2026-12-01T10:00:00Z') }];
+  const sql = fakeSql((text) => (text.includes('sync_run') ? rows : []));
+  const { request } = await start({ engine, sql });
+  assert.deepEqual((await request('POST', '/api/refresh', { body: {} })).json(), { ok: false, error: 'no token' });
+  assert.deepEqual((await request('POST', '/api/action', { body: { action: 'rerun', buildId: '1' } })).json(), { result: { action: 'rerun', buildId: '1' } });
+  assert.deepEqual(engine.calls, ['refresh local', 'action local']);
+  assert.equal((await request('POST', '/api/refresh', { body: {}, origin: false })).status, 403, 'a write needs the Origin of the page');
+  assert.equal(engine.calls.length, 2);
+  assert.deepEqual((await request('GET', '/api/sync')).json(), { run: { status: 'failed', error: 'no token', finished_at: '2026-12-01T10:00:00.000Z' } });
+  assert.equal(sql.users.at(-1), 'local', 'the query runs for the user');
 });
 
 test('files: only the fixed list; no path can leave it; only this computer', async () => {

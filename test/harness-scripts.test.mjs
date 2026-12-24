@@ -15,14 +15,17 @@ test('redeploy: each changed file needs its part of the live stack', () => {
   assert.deepEqual(plan(['integrations/incidents/card.mjs', 'board/ui/ui.css', 'db/board.sql'], code), ['board']);
   assert.deepEqual(plan(['integrations/incidents/inc-actions.js'], code), ['board'], 'a widget script');
   assert.deepEqual(plan(['scripts/setup-ui.mjs'], code), ['board', 'setup']);
-  assert.deepEqual(plan(['integrations/incidents/incidents-snapshot.js'], code), ['board', 'n8n'], 'a Code node');
-  assert.deepEqual(plan(['integrations/incidents/store.sql'], code), ['board', 'n8n']);
-  assert.deepEqual(plan(['docker-compose.yml'], code), ['board', 'setup', 'n8n']);
-  assert.deepEqual(plan(['scripts/new-helper.mjs'], code), ['board', 'setup'], 'an unknown script');
-  assert.deepEqual(plan(['db/migrations/004-x.sql'], code), ['board', 'setup', 'n8n'], 'a migration: db-init first, then the Store queries');
-  assert.deepEqual(plan(['db/migrate.sh'], code), ['board', 'setup', 'n8n']);
+  assert.deepEqual(plan(['integrations/incidents/incidents-snapshot.js'], code), ['board', 'sync'], 'a Code node');
+  assert.deepEqual(plan(['integrations/incidents/store.sql'], code), ['board', 'sync']);
+  assert.deepEqual(plan(['docker-compose.yml'], code), ['board', 'setup', 'sync']);
+  assert.deepEqual(plan(['scripts/new-helper.mjs'], code), ['board', 'setup', 'sync'], 'an unknown script');
+  assert.deepEqual(plan(['db/migrations/004-x.sql'], code), ['board', 'setup', 'sync'], 'a migration: db-init first, then the Store queries');
+  assert.deepEqual(plan(['db/migrate.sh'], code), ['board', 'setup', 'sync']);
   assert.deepEqual(plan(['scripts/auth.mjs', 'board/login.html', 'board/not-invited.html'], code), ['board'], 'the sign-in is in the board only');
   assert.deepEqual(plan(['scripts/store.mjs'], code), ['board', 'setup'], 'the store is used by the board and the setup service');
+  assert.deepEqual(plan(['scripts/sync/worker.mjs'], code), ['sync']);
+  assert.deepEqual(plan(['scripts/secrets.mjs', 'integrations/prs/sync.mjs'], code), ['sync']);
+  assert.deepEqual(plan(['scripts/engine.mjs'], code), ['board', 'setup', 'sync']);
 });
 
 test('redeploy: the Code node files are the @file: paths of the workflow.json files', async () => {

@@ -20,8 +20,7 @@ $$;
 
 -- The board reads only the board_* views, and each view shows only the rows of one user. The board sets the user in
 -- each transaction: set_config('app.user_id', <id>, true). With no user id (the setting is NULL or empty) a query gets
--- no rows: row security fails closed. The owner (n8n) is not under row security until the rows of the sync are checked
--- too (plan step 3.4).
+-- no rows: row security fails closed.
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM board_ro;
 GRANT CONNECT ON DATABASE morning_deck TO board_ro;
 GRANT USAGE ON SCHEMA public TO board_ro;
@@ -46,3 +45,30 @@ BEGIN
   END LOOP;
 END
 $$;
+
+-- The sync service writes the rows of one user only: it sets app.user_id in each transaction, and row security checks the
+-- rows that it reads and writes. The queue (sync_run) is for all users, because one worker takes the jobs of all of them.
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM board_sync;
+GRANT CONNECT ON DATABASE morning_deck TO board_sync;
+GRANT USAGE ON SCHEMA public TO board_sync;
+GRANT SELECT, INSERT, UPDATE ON panel_state TO board_sync;
+GRANT SELECT, INSERT ON play_release_log, play_rollout_log TO board_sync;
+GRANT SELECT ON user_config TO board_sync;
+GRANT SELECT, INSERT, UPDATE, DELETE ON user_credential, sync_run TO board_sync;
+ALTER TABLE user_credential ENABLE ROW LEVEL SECURITY;
+ALTER TABLE sync_run ENABLE ROW LEVEL SECURITY;
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['panel_state', 'play_release_log', 'play_rollout_log', 'user_credential'] LOOP
+    EXECUTE format('DROP POLICY IF EXISTS board_sync_user ON %I', t);
+    EXECUTE format('CREATE POLICY board_sync_user ON %I TO board_sync USING (user_id = current_setting(''app.user_id'', true)) WITH CHECK (user_id = current_setting(''app.user_id'', true))', t);
+  END LOOP;
+END
+$$;
+DROP POLICY IF EXISTS board_sync_queue ON sync_run;
+CREATE POLICY board_sync_queue ON sync_run TO board_sync USING (true) WITH CHECK (true);
+-- The board shows the last sync of the signed-in user.
+GRANT SELECT ON sync_run TO board_ro;
+DROP POLICY IF EXISTS board_user ON sync_run;
+CREATE POLICY board_user ON sync_run FOR SELECT TO board_ro USING (user_id = current_setting('app.user_id', true));

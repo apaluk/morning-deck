@@ -24,6 +24,7 @@ function retime(app, clock) {
 const docker = (args, input) => spawnSync('docker', args, { encoding: 'utf8', input, timeout: 120000 });
 export const available = docker(['info']).status === 0;
 export const RO_PASSWORD = 'ro-test';
+export const SYNC_PASSWORD = 'sync-test';
 
 /** Starts the container and loads the demo data. Returns { port, psql(user, text), query(text), stop() }, or null (and why) if it cannot start. */
 export async function startDemoDb() {
@@ -44,7 +45,7 @@ export async function startDemoDb() {
   }
   if (ready < 2) { stop(); return { why: 'postgres did not start' }; }
   migrate(name);
-  sql(boardSql(), 'morning_deck', ['-v', `board_password=${RO_PASSWORD}`, '-v', 'board_rw_password=rw-test']);
+  sql(boardSql(), 'morning_deck', ['-v', `board_password=${RO_PASSWORD}`, '-v', 'board_rw_password=rw-test', '-v', `board_sync_password=${SYNC_PASSWORD}`]);
 
   const demo = JSON.parse(readFileSync(join(ROOT, 'test', 'fixtures', 'demo-data.json'), 'utf8'));
   const store = Object.fromEntries(buildWorkflow(exampleConfig).nodes.filter((n) => n.type === 'n8n-nodes-base.postgres').map((n) => [n.name, n.parameters.query]));

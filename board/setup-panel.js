@@ -2,7 +2,7 @@
 // On the board. A live preview card on the board shows the unsaved settings. board/board.js loads this file when it is needed.
 // All requests go to the board server: /api/setup/* (the setup service, with the token that only the server has) and
 // /api/preview (the same query as the card, read only). A token that the user types goes only to the setup service, which
-// puts it into an n8n credential. This page never keeps it after the save.
+// gives it to the sync service, which encrypts it. This page never keeps it after the save.
 import { el, icon, iconBtn, btn, kindLogo } from '/ui/parts.js';
 
 const clone = (v) => JSON.parse(JSON.stringify(v ?? null));
@@ -85,7 +85,7 @@ export async function openSetupPanel({ get, send, preview, params, tab, onSaved,
   // Connection
   const connBody = el('div', { class: 'ui-sec-body' });
   const sharedFields = () => detail.shared.map((f) => field(f, () => st.shared[f.key], (v) => { st.shared[f.key] = v; }));
-  // More than one connection (one for each owner): the list, Remove, and "Add a connection". A token goes straight to n8n.
+  // More than one connection (one for each owner): the list, Remove, and "Add a connection". A token goes straight to the sync service.
   async function addConnection() {
     setError('');
     try {
@@ -106,13 +106,13 @@ export async function openSetupPanel({ get, send, preview, params, tab, onSaved,
   }
   function applyConnections(res) {
     conn.connections = res.connections;
-    conn.set = res.connections.some((c) => c.inN8n);
-    if (res.deploy && res.deploy.ok === false && !res.deploy.skipped) setInfo(`The connection is saved. The sync did not run: ${res.deploy.error}`);
+    conn.set = res.connections.some((c) => c.saved);
+    if (res.sync && res.sync.ok === false) setInfo(`The connection is saved. The sync did not run: ${res.sync.error}`);
   }
   function renderConnections() {
     const parts = conn.connections.map((c) => el('div', { class: 'ui-ok' },
       el('span', { class: 'ui-ok-mark' }, icon('check')),
-      el('div', { class: 'ui-ok-text' }, el('b', { text: c.owner || '(no owner)' }), el('span', { class: 'ui-cap', text: c.inN8n ? `n8n credential "${c.name}"` : `n8n credential "${c.name}" is missing in n8n` })),
+      el('div', { class: 'ui-ok-text' }, el('b', { text: c.owner || '(no owner)' }), el('span', { class: 'ui-cap', text: c.saved ? `Saved token "${c.name}"` : `The token "${c.name}" is not saved. Add the connection again.` })),
       btn({ text: 'Remove', kind: 'ghost', onClick: () => removeConnection(c.owner) })));
     parts.push(el('details', { class: 'ui-fold', open: !conn.connections.length },
       el('summary', {}, icon('chevron'), 'Add a connection'),
@@ -130,7 +130,7 @@ export async function openSetupPanel({ get, send, preview, params, tab, onSaved,
     if (conn.set && st.credMode === 'keep') {
       parts.push(el('div', { class: 'ui-ok' },
         el('span', { class: 'ui-ok-mark' }, icon('check')),
-        el('div', { class: 'ui-ok-text' }, el('b', { text: `Uses your ${detail.tool} connection` }), el('span', { class: 'ui-cap', text: conn.name ? `n8n credential "${conn.name}"` : 'An n8n credential' })),
+        el('div', { class: 'ui-ok-text' }, el('b', { text: `Uses your ${detail.tool} connection` }), el('span', { class: 'ui-cap', text: conn.name ? `Saved token "${conn.name}"` : 'A saved token' })),
         btn({ text: 'Change', kind: 'ghost', onClick: () => { st.credMode = 'new'; renderConnection(); } })));
       // the shared fields of the connection: only when one is not set, the others are folded
       const unset = detail.shared.filter((f) => isEmpty(st.shared[f.key]));
@@ -144,12 +144,12 @@ export async function openSetupPanel({ get, send, preview, params, tab, onSaved,
       if (conn.set) parts.push(btn({ text: 'Keep the saved connection', kind: 'ghost', onClick: () => { st.credMode = 'keep'; st.input = {}; renderConnection(); } }));
       if (conn.existing.length && !conn.set) {
         parts.push(el('div', { class: 'ui-segs', role: 'group', 'aria-label': 'Connection' },
-          el('button', { type: 'button', class: st.credMode === 'existing' ? 'on' : '', text: 'Use a saved n8n credential', on: { click: () => { st.credMode = 'existing'; renderConnection(); } } }),
+          el('button', { type: 'button', class: st.credMode === 'existing' ? 'on' : '', text: 'Use a saved token', on: { click: () => { st.credMode = 'existing'; renderConnection(); } } }),
           el('button', { type: 'button', class: st.credMode === 'new' ? 'on' : '', text: 'Type a new token', on: { click: () => { st.credMode = 'new'; renderConnection(); } } })));
       }
       if (st.credMode === 'existing') {
-        parts.push(el('div', { class: 'ui-field' }, el('label', { class: 'ui-label', text: 'n8n credential' }),
-          el('select', { class: 'ui-input', 'aria-label': 'n8n credential', on: { change: (e) => { st.existingId = e.target.value; } } },
+        parts.push(el('div', { class: 'ui-field' }, el('label', { class: 'ui-label', text: 'Saved token' }),
+          el('select', { class: 'ui-input', 'aria-label': 'Saved token', on: { change: (e) => { st.existingId = e.target.value; } } },
             conn.existing.map((c) => el('option', { value: c.id, text: c.name, selected: c.id === st.existingId })))));
       } else {
         for (const f of conn.fields) parts.push(f.type === 'file' ? dropField(f) : field(f, () => st.input[f.key] ?? '', (v) => { st.input[f.key] = v; }, { help: f.help }));
@@ -354,14 +354,14 @@ export async function openSetupPanel({ get, send, preview, params, tab, onSaved,
     busyLine.hidden = false;
     busyLine.querySelector('.ui-busy-text').textContent = existing ? 'Saving…' : 'Syncing the first data…';
     try {
-      const body = { kind, title: st.title, settings: outSettings(), shared, credential, ...(existing || !tab ? {} : { tab }) };
+      const body = { kind, title: st.title, settings: outSettings(), shared, credential, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, ...(existing || !tab ? {} : { tab }) };
       const res = existing ? await send('PUT', `/api/setup/widgets/${encodeURIComponent(existing.id)}`, body) : await send('POST', '/api/setup/widgets', body);
       st.input = {};
       saved = true;
       busyLine.hidden = true;
-      if (res.deploy && res.deploy.ok === false) {
+      if (res.sync && res.sync.ok === false) {
         // The widget is saved. The sync did not start: the user reads why, and closes the panel.
-        setInfo(`The widget is saved. The sync did not run: ${res.deploy.error}`);
+        setInfo(`The widget is saved. The sync did not run: ${res.sync.error}`);
         submit.replaceWith(btn({ text: 'Close', kind: 'primary', onClick: () => close() }));
         cancel.remove();
         return;

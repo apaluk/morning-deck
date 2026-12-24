@@ -327,4 +327,4 @@ Warning: the deploy replaces all nodes. Changes that you made in the n8n editor 
 | The Setup panel cannot save (`EACCES`) on Linux | The files belong to another user than the service. Set `SETUP_UID` and `SETUP_GID` in `.env` to the output of `id -u` and `id -g`, and run `npm run setup`. |
 | The board does not start | `db-init` failed. Run `docker compose logs db-init`. |
 | The widgets show "No data" after a change of the views (`db/board.sql`, `integrations/<name>/view.sql`) | The views are old. Run `docker compose run --rm db-init`. |
-| A build button shows *Failed* | n8n does not run at `action_url`, or the workflow is not published. See `ACTION_URL` in `scripts/cards.mjs`. |
+| A build button shows *Failed* | The `sync` service does not run, or the call failed. Read its log. |

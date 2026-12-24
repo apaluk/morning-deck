@@ -9,7 +9,7 @@ import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { buildWorkflow } from '../scripts/build.mjs';
 import { boardSql } from '../scripts/db-views.mjs';
-import { ACTION_URL, PARTS, briefIcons, briefSql, buildBoard, messageSql, widgetCard } from '../scripts/cards.mjs';
+import { PARTS, briefIcons, briefSql, buildBoard, messageSql, widgetCard } from '../scripts/cards.mjs';
 import { ROOT, exampleConfig } from './harness.mjs';
 import { migrate } from './migrate.mjs';
 import { demoWidgets } from './board-db.mjs';
@@ -123,13 +123,12 @@ test('the cards: the brief, the range chooser and the cards of the right side ha
   assert.match(brief.sql, /interval '\$\{range\}'/, 'so does the brief');
   assert.ok(prs.template.includes(`(expanded "${prs.id}")`) && prs.template.includes(`{{viewUrl "${prs.id}" true}}`));
   assert.match(prs.sql, /reviewer_votes, action/);
-  // the build buttons: in my rows only, with a click handler and the webhook URL as a variable of the board
+  // the build buttons: in my rows only, with a click handler that posts to the board server
   const mine = prs.template.match(/<div class="prt mine[\s\S]*?<div class="prt review/)[0];
   assert.match(mine, /\{\{#with \(act action\)\}\}<span class="act"/);
   assert.equal(prs.template.split('(act action)').length, 2, 'only my PRs have a build button');
   assert.match(prs.script, /querySelectorAll\('\.mdk \.act'\)/);
-  assert.match(prs.script, /replaceVariables\('\$\{action_url\}'\)/);
-  assert.equal(ACTION_URL, 'http://localhost:5678/webhook/morning-deck/action');
+  assert.match(prs.script, /const url = '\/api\/action';/);
 });
 
 // The helpers of the PR card
@@ -609,8 +608,8 @@ test('every dashboard query runs as board_ro, and board_ro cannot write', { skip
   migrate(name);
   migrate(name);
   const init = boardSql();
-  sql(init, 'morning_deck', ['-v', 'board_password=ro-test', '-v', 'board_rw_password=rw-test']);
-  sql(init, 'morning_deck', ['-v', 'board_password=ro-test', '-v', 'board_rw_password=rw-test']);
+  sql(init, 'morning_deck', ['-v', 'board_password=ro-test', '-v', 'board_rw_password=rw-test', '-v', 'board_sync_password=sync-test']);
+  sql(init, 'morning_deck', ['-v', 'board_password=ro-test', '-v', 'board_rw_password=rw-test', '-v', 'board_sync_password=sync-test']);
 
   const rawBrief = () => current().cards[0].sql;
   const brief = () => rawBrief().replaceAll('${range}', '7d'); // the default range
@@ -1147,8 +1146,8 @@ test('db/board.sql removes the old Grafana names (the views grafana_*, the funct
     + 'CREATE VIEW grafana_prs AS SELECT 1 AS a; CREATE VIEW grafana_updates AS SELECT 1 AS a; GRANT SELECT ON grafana_prs TO grafana_ro; GRANT CONNECT ON DATABASE morning_deck TO grafana_ro;');
   migrate(`${name}-old`);
   const init = boardSql();
-  old(init, 'morning_deck', ['-v', 'board_password=ro-test', '-v', 'board_rw_password=rw-test']);
-  old(init, 'morning_deck', ['-v', 'board_password=ro-test', '-v', 'board_rw_password=rw-test']);
+  old(init, 'morning_deck', ['-v', 'board_password=ro-test', '-v', 'board_rw_password=rw-test', '-v', 'board_sync_password=sync-test']);
+  old(init, 'morning_deck', ['-v', 'board_password=ro-test', '-v', 'board_rw_password=rw-test', '-v', 'board_sync_password=sync-test']);
   assert.equal(old("select count(*) from pg_roles where rolname = 'grafana_ro'"), '0', 'the old role is gone');
   assert.equal(old("select count(*) from pg_class where relname like 'grafana\\_%'"), '0', 'the old views are gone');
   assert.equal(old("select count(*) from pg_proc where proname like 'grafana\\_%'"), '0', 'the old function is gone');

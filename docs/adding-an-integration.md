@@ -63,6 +63,8 @@ parts of all folders. To remove an integration, delete its folder. The frame sta
 
 Tip: build the nodes in the n8n editor first, then copy them into `workflow.json`.
 
+Also add `sync.mjs`: the sync service runs it, not n8n. It does the steps of `workflow.json` with the same Code node files.
+
 ## 3. Show the data (the board)
 
 1. **The views: `view.sql`.** Create views `board_<something>` that read only your snapshot

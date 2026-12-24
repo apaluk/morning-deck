@@ -1,6 +1,6 @@
 # Plan: Morning Deck for many users, on the web and on mobile
 
-Created: 2026-12-20. Status: Phase 0 spikes are done (except 0.3 iOS and 0.5), Phase 1 is built (pull request 36), Phase 2 is built (pull request 37; 2.5 moved to Phase 6).
+Created: 2026-12-20. Status: Phase 0 spikes are done (except 0.3 iOS), Phase 1 is built (pull request 36), Phase 2 is built (pull request 37; 2.5 moved to Phase 6). The own sync worker of Phase 3 is built (3.1 to 3.6). n8n is still in the stack (3.7).
 
 **How to keep this plan current.** Do one step (or one phase) at a time, in its own branch and pull request. When a
 step is done, change its `[ ]` to `[x]` and add the pull request after it, for example `— done in #41`. When a step
@@ -23,37 +23,30 @@ text that is no longer true: this file says what is still to do, not the history
 | B | The layout is one file, `/data/layout.json`. | 1.3 |
 | C | `panel_state` has the key `panel`, and the Play logs have no owner: a second user overwrites the data. | 1.2 |
 | D | The `board_*` views read all rows of `panel_state`. | 1.5 |
-| E | One n8n workflow, one `N8N_WORKFLOW_ID` in `.env`, one webhook path. | 3.1 |
-| F | `workflow/load.sql` and "Message freshness" read all of `panel_state`. | 3.2 |
-| G | The morning message runs the brief SQL in n8n as the table owner, so row security does not apply. | 3.4 |
-| H | The browser calls the n8n webhooks `refresh` and `action` directly, with no login. | 3.3 |
-| I | The Setup panel lists all n8n credentials of a type and accepts any credential id. | 3.5 |
+| E | n8n runs one sync and one schedule, for one user. Fixed in 3.4. | 3.4 |
+| F | The sync and the message freshness must read only the rows of one user. Fixed in 3.3. | 3.3 |
+| G | The morning message ran the brief SQL as the table owner, so row security did not apply. Fixed in 3.3. | 3.3 |
+| H | The browser called the n8n webhooks `refresh` and `action` directly, with no login. Fixed in 3.6. | 3.6 |
+| I | The Setup panel accepted the credential of any user. Fixed in 3.6. | 3.6 |
 | J | The board accepts only `Host: localhost` and `http`. | 2.4 |
 | K | The server fetches URLs that the user types (Jira, GitHub, Honeycomb, Teams): server-side request forgery (SSRF). | 4.1 |
 | L | Any cron is accepted, and Refresh has no limit. | 4.2 |
 | M | `db/schema.sql` ran in each n8n Store query (`__SCHEMA__`), so a migration would run hourly for each user. Fixed in 1.1. | 1.1 |
-| N | n8n uses SQLite, a generated encryption key and the image `latest`. | 4.4 |
-| O | The schedules use the time zone of the n8n container. | 3.6 |
+| N | The key of the saved tokens (`CREDENTIAL_KEY`) has no backup. | 4.4 |
+| O | The schedules used the time zone of the n8n container. Fixed in 3.4. | 3.4, 3.6 |
 | P | `check-staged.mjs` reads `config.json`. `redeploy.mjs` copies it from the main checkout. | 1.4 |
-| Q | A change of a `workflow.json` must reach the n8n workflow of every user. | 3.1 |
+| Q | A change of an integration must reach the sync of every user. Fixed in 3.4: one worker runs the same code for all users. | 3.4 |
 
 ## 3. Decisions (2026-12-20)
 
 | # | Decision |
 |---|----------|
-| D1 | Keep n8n, behind one replaceable module (`scripts/engine.mjs`). |
+| D1 | An own sync worker behind `scripts/engine.mjs`. |
 | D2 | Sign-up with an allow list (`ALLOWED_EMAILS`, `ALLOWED_DOMAINS`). You are the admin. |
 | D3 | Sign-in with Microsoft and Google (OIDC, library `openid-client`). |
 | D4 | Private mobile distribution: TestFlight and Android internal testing. |
 | D5 | Free host: an Oracle Cloud Always Free Arm VM with Docker Compose and Caddy. A free DuckDNS name until you buy a domain. |
 | D6 | Pull-based deploy: the server gets the code from GitHub when you run one command. GitHub holds no server secret. |
-
-**n8n license (D1).** The n8n license does not allow a back end that collects its users' credentials
-([license docs](https://docs.n8n.io/privacy-and-security/sustainable-use-license)), but it allows users to connect
-credentials to workflows that they cannot edit
-([FAQ](https://docs.n8n.io/n8n-community-license/community-license/license-faq)). Morning Deck is between the two.
-Ask license@n8n.io before the allow list grows past a few people. If the answer is no, an own sync worker replaces
-`scripts/engine.mjs`.
 
 **Oracle free VM (D5).** Check these on the live Oracle pages before Phase 5:
 
@@ -70,8 +63,9 @@ Ask license@n8n.io before the allow list grows past a few people. If the answer 
 2. **Local mode.** `AUTH_MODE=local` signs in each request as the user `local`. The server refuses to start in local
    mode when `PUBLIC_URL` is not `localhost` or `127.0.0.1`. The host uses `AUTH_MODE=oidc`.
 3. **Fail closed.** With no user id set, row security returns no rows.
-4. **Tokens stay in n8n.** Never in a file, a log or the browser.
-5. **The browser talks only to the board server.** n8n and the setup service have no public port.
+4. **Tokens are encrypted in Postgres** (`user_credential`). The key `CREDENTIAL_KEY` is only in the `sync` service.
+   Never in a file, a log or the browser.
+5. **The browser talks only to the board server.** The sync service and the setup service have no public port.
 6. **Each phase ends green:** `npm test`, `npm run redeploy`, the live check and the checks of the phase. The local
    stack works after each phase.
 7. **Tests inject a fake user and a fake engine.** No SSO, domain or secret in tests.
@@ -95,8 +89,7 @@ Ask license@n8n.io before the allow list grows past a few people. If the answer 
   plus a new `webhookId` on each webhook node and `settings.timezone`, gave 2 workflows that both publish with
   `deployWorkflow`. Both refresh webhooks are registered (they ran and failed only on the missing integration tokens).
   A cron at the same moment in 2 zones (Auckland and Los Angeles) started both workflows in the same second: each
-  schedule uses the zone of its own workflow, not the zone of the n8n container. Step 3.1 must replace the fixed
-  `webhookId` of the template (3 nodes) in the build.
+  schedule uses the zone of its own workflow, not the zone of the n8n container.
 - [ ] **0.3 Mobile sign-in.** An empty Capacitor app opens Google sign-in in the system browser and comes back through an
   app link with a session. Google blocks sign-in in an embedded web view, so step 2.5 depends on this.
   **Check:** works on the iOS simulator and an Android emulator.
@@ -116,7 +109,6 @@ Ask license@n8n.io before the allow list grows past a few people. If the answer 
   the deploy of the workflow work. A Postgres write from n8n works. A full sync needs real integration tokens, so it
   stopped at the first HTTP call (no credential), as expected. Idle memory: n8n 420–730 MB, the other 3 services under
   100 MB together. The Mac is natively `arm64`, so this does not test emulation. The limit of the VM is not tested.
-- [ ] **0.5 License question** to license@n8n.io.
 
 ### Phase 1 — Per-user storage, still one user
 
@@ -141,12 +133,11 @@ The app looks the same as today, but all data has an owner and the config is in 
 - [x] **1.4 Store module.** — done in #36. `scripts/store.mjs` (`getConfig`, `saveConfig`, `getLayout`, `saveLayout`, the workflow id)
   replaces the files in the board server and the setup service. The board reads the config again when
   `getConfigVersion` changes (a 3 s poll). In local mode each save also writes a git-ignored mirror `config.json`, so
-  `npm run deploy` and `check-staged.mjs` work as today; the database is the truth and the file is not read back. The setup
-  service still writes `N8N_WORKFLOW_ID` to `.env` next to the database. `syncConfig` is gone from `redeploy.mjs` (P).
+  `npm run deploy` and `check-staged.mjs` work as today; the database is the truth and the file is not read back. `syncConfig` is gone from `redeploy.mjs` (P).
   **Check:** the setup and board tests pass with a fake store. The commit check still finds a personal value.
 - [x] **1.5 Row security.** — done in #36. RLS on `panel_state` and the Play logs with `current_setting('app.user_id', true)`.
   `board-end.sql` sets `security_invoker` on every `board_*` view. The board runs each widget, preview and brief query in a
-  transaction that sets the user id. The owner (n8n) is not under row security until 3.4.
+  transaction that sets the user id. The sync uses the role `board_sync` (3.1).
   **Check:** a test that every `board_*` view is `security_invoker`. A demo database test: user 2 sees no row of
   user 1, and no user id gives no rows.
 
@@ -158,9 +149,7 @@ The app looks the same as today, but all data has an owner and the config is in 
 - [x] **2.2 Sessions.** Table `user_session` with a hash of the session id. Cookie `HttpOnly; SameSite=Lax` (and `Secure` on https),
   30 days, renewed when used. Logout deletes the row. — done in #37
 - [x] **2.3 Guard.** Every `/api/*` route needs a user, except `/api/health`. The user id goes into the database
-  transaction and, as `X-User-Id`, to the setup service (trusted only with `SETUP_TOKEN`). Until the sync of each user
-  exists (Phase 3), a user other than `local` can save widgets, tabs and settings, but the setup service does no n8n work
-  for them: it skips the deploy and answers 409 to a new connection, a lookup with a saved connection and the test message. — done in #37
+  transaction and, as `X-User-Id`, to the setup service (trusted only with `SETUP_TOKEN`). — done in #37
 - [x] **2.4 Host and Origin (J)** compare with `PUBLIC_URL`. — done in #37
 - [x] **2.6 Local test user.** `/auth/dev?user=demo2` switches to a second user, in local mode only. Claude uses it to
   check isolation without SSO. — done in #37
@@ -170,49 +159,39 @@ The app looks the same as today, but all data has an owner and the config is in 
 
 ### Decision point before Phase 3 — keep n8n or build an own sync worker
 
-- [ ] Decide here, because Phase 3 is the first n8n-specific work. Replace n8n if one of these is true:
-
-1. n8n says that the license does not allow this use (step 0.5), or there is no answer yet.
-2. The free VM has too little memory for n8n and its database next to the rest (spike 0.4).
-3. You expect more than a few tens of users.
-
-An own worker reuses the Code node files. It replaces the 23 HTTP calls, the Google service account sign-in, the
-schedule for each user, the retries and the token store. Phases 3 and 4 then use it behind the same `engine.mjs`.
+- [x] An own sync worker. The n8n license question had no answer, and n8n was only a scheduler, an HTTP client and a
+  token store. The worker reuses the Code node files.
 
 ### Phase 3 — One sync for each user
 
-- [ ] **3.1 Engine module** `scripts/engine.mjs`: `deploy`, `deployAll`, `refresh`, `action`, `sendMessage`,
-  `createCredential`, `listCredentials`, `callWithCredential`, `removeUser`, all with a user id. The interface uses
-  Morning Deck words only. n8n ids are only in the table `engine_ref`. The build gets the user: webhook path, webhook
-  ids, workflow name, `settings.timezone`, and the user id as `$2`. `deployAll` rebuilds the workflow of every user
-  and deploys only the changed ones (Q). `npm run deploy` and the release call it.
-  **Check:** a test that only `engine.mjs` imports `n8n.mjs`. A fake engine (`test/fake-engine.mjs`) runs all setup
-  and board tests.
-- [ ] **3.2 User filter** in `load.sql` and "Message freshness" (F).
-- [ ] **3.3 Proxy the buttons (H).** `POST /api/refresh` and `POST /api/action` on the board call n8n inside Docker. The
-  webhooks get Header Auth with an internal secret. Remove `allowedOrigins: *` and `action_url` from the page.
-- [ ] **3.4 Morning message (G).** n8n gets the brief from an internal board route (internal token, Docker network only)
-  that runs with RLS. `dashboardUrl` is `PUBLIC_URL`.
-- [ ] **3.5 Credential ownership (I).** Table `user_credential`. Lists, `mode: 'existing'`, connections and lookups accept
-  only the credentials of the user. The shared Postgres credential is never shown.
-- [ ] **3.6 Time zones (O).** `timezone` in the user config (from the browser, editable in Board settings), also for
-  `next-sync.js`.
-- [ ] **3.7 Load spread.** The default hourly cron gets a minute from a hash of the user id.
-  **Check:** build tests for 2 users (other paths, ids, `$2`; no query without a user). A setup test: user 2 gets 404
-  for a credential of user 1. Live: `local` and `demo2` each have a workflow, a refresh of one does not change the
-  other, and the build buttons work.
+- [x] **3.1 Tables and role.** `user_credential` and `sync_run` (the queue and the history). The role `board_sync`
+  writes under row security, so no part of the sync runs as the table owner (G).
+- [x] **3.2 Token encryption.** AES-256-GCM with a key id (`scripts/secrets.mjs`). `npm run setup` makes
+  `CREDENTIAL_KEY`, `SYNC_TOKEN` and `BOARD_SYNC_PASSWORD`.
+- [x] **3.3 Sync runtime** (`scripts/sync/`). `integrations/<name>/sync.mjs` does what the `workflow.json` of the
+  integration does, with the same Code node files. The morning message reads the brief under row security (F, G).
+- [x] **3.4 Worker.** The Docker service `sync`: a schedule for each user in their time zone, a queue, and an internal
+  API (E, O, Q). The default hourly sync gets its minute from a hash of the user id, to spread the load.
+- [x] **3.5 Engine module** `scripts/engine.mjs`: the only client of the `sync` API, in Morning Deck words.
+- [x] **3.6 Board and setup service.** The buttons go through the board (H). The setup service uses only the
+  credentials of the user (I). `timezone` is in the user config and in Board settings.
+  **Check of 3.1 to 3.6:** `npm test`. The live check is still open: type the tokens again in the Setup panel, compare
+  each widget with the board from before, use a PR action button, send a test message, then do a refresh as `demo2`.
+  Deactivate the n8n workflow first, or it syncs and sends the morning message too.
+- [ ] **3.7 Remove n8n.** The `n8n` service, the build and the deploy of the workflow, each `workflow.json`,
+  `engine_ref`, and the docs (README, `architecture.md`, `adding-an-integration.md`, glossary, `CLAUDE.md`).
+  **Check:** the live check with no `n8n` container.
 
 ### Phase 4 — Ready for other people
 
 - [ ] **4.1 SSRF guard (K).** `https` only, a public IP address after the DNS lookup, an allow list of hosts for each
-  integration. On save and in `http.mjs`. A firewall rule on the host blocks `169.254.169.254`.
+  integration. On save and in `scripts/sync/request.mjs`. A firewall rule on the host blocks `169.254.169.254`.
   **Check:** tests with private, loopback and DNS names that point to private addresses.
 - [ ] **4.2 Limits (L).** Schedule at most every 15 minutes, 1 refresh each minute, limits for widgets, tabs and
   connections, a rate limit on `/auth/*`. **Check:** tests.
-- [ ] **4.3 Account.** "Export my data" (config without tokens) and "Delete my account" (n8n objects, then all rows).
-  **Check:** after delete, no row and no n8n object of the user stays (test and live with `demo2`).
-- [ ] **4.4 n8n for a server (N).** Postgres database, a fixed `N8N_ENCRYPTION_KEY` with a backup, a pinned version, no
-  saved data of successful executions, short prune age. **Check:** the local stack still syncs after the move.
+- [ ] **4.3 Account.** "Export my data" (config without tokens) and "Delete my account" (all rows).
+  **Check:** after delete, no row of the user stays (test and live with `demo2`).
+- [ ] **4.4 Key backup (N).** Back up `CREDENTIAL_KEY`; a key id allows a later rotation.
 - [ ] **4.5 Security headers.** Content-Security-Policy, `Referrer-Policy`, HSTS. **Check:** no console errors.
 - [ ] **4.6 Docs:** README, `architecture.md`, `setup.md`, glossary (user, session, sync engine), Security.
 
@@ -229,10 +208,9 @@ schedule for each user, the retries and the token store. Phases 3 and 4 then use
   1. `git fetch`, then show the new commits and ask you to confirm. Read them: the repo has collaborators.
   2. Check out the commit (or a commit that you name, for a rollback).
   3. `docker compose up -d --build` (the images build on the VM, so no image registry).
-  4. Run `deployAll` (3.1) for the n8n workflows of all users.
-  5. Wait for `/api/health` and print the result.
-- [ ] **5.5 Backups.** A daily `pg_dump` (app and n8n) to Oracle Object Storage and one other place, and the n8n
-  encryption key in a safe place. **Check:** restore one time on a new VM and sign in.
+  4. Wait for `/api/health` and print the result.
+- [ ] **5.5 Backups.** A daily `pg_dump` of the app database to Oracle Object Storage and one other place, and
+  `CREDENTIAL_KEY` in a safe place. **Check:** restore one time on a new VM and sign in.
 - [ ] **5.6 Smoke check without sign-in:** `/api/health` is 200, `/api/board` without a cookie is 401, HTTPS and headers
   are correct. Claude can run it. A free uptime monitor too.
 - [ ] **5.7 Move your data.** Sign in, import the export of 4.3, type the tokens again in the Setup panel.
@@ -264,16 +242,15 @@ schedule for each user, the retries and the token store. Phases 3 and 4 then use
 ## 7. Order
 
 ```
-Phase 0 -> 1 (storage) -> 2 (sign-in) -> decide n8n -> 3 (sync engine) -> 4 (hardening) -> 5 (host) -> 6 (mobile)
+Phase 0 -> 1 (storage) -> 2 (sign-in) -> 3 (sync worker) -> 4 (hardening) -> 5 (host) -> 6 (mobile)
 ```
 
-Phases 1 and 2 do not depend on n8n. Phases 1 to 4 run fully on `localhost`. Each phase is one branch and one pull
+Phases 1 to 4 run fully on `localhost`. Each phase is one branch and one pull
 request.
 
 ## 8. Risks
 
-- **License (D1):** a "no" after Phase 3 means the n8n part of Phase 3 is done again. The decision point before
-  Phase 3 avoids this.
 - **Free host (D5):** Oracle can change its limits or take back the VM. Tested backups and `deploy.sh` on a new VM
   keep a move small.
-- **Load:** one n8n is enough for tens of users. More users need n8n queue mode (Redis and workers).
+- **Load:** one `sync` service is enough for tens of users. More users need more worker processes on the same queue.
+  Before that, the start of a worker must not stop the jobs of the other workers.
