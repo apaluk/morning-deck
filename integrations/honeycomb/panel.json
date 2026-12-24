@@ -4,15 +4,6 @@
   "credentials": {
     "honeycomb": "httpHeaderAuth"
   },
-  "entry": "Honeycomb session",
-  "exit": "Store honeycomb",
-  "nodes": [
-    "Honeycomb session",
-    "Honeycomb calls",
-    "Call Honeycomb",
-    "Honeycomb snapshot",
-    "Store honeycomb"
-  ],
   "setup": {
     "intro": "The integration reads through the Honeycomb MCP server with a key that can only read.",
     "credential": {

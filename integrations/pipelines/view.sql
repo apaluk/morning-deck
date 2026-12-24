@@ -3,7 +3,7 @@
 
 -- One row per completed pipeline run. result: succeeded (also partially succeeded, then partial is true), failed or
 -- canceled. duration_s is null when the run has no start time. The commit has a message and an author only for the
--- newest runs and the newest failed runs; failed_step and failed_message only for failed runs (n8n: Pick run details).
+-- newest runs and the newest failed runs; failed_step and failed_message only for failed runs (run-details.js).
 CREATE VIEW board_pipeline_runs AS
 SELECT r->>'pipeline' AS pipeline,
        (r->>'pipelineId')::int AS pipeline_id,

@@ -79,7 +79,7 @@ export async function lookup({ values, input, http, saved }) {
   const jiraUrl = (values.jiraUrl ?? '').replace(/\/$/, '');
   if (!/^https:\/\/[^/]+$/.test(jiraUrl)) throw new Error('Type the Jira site URL first, in the form https://<site>.atlassian.net.');
   const serviceDesk = (values.queues ?? [])[0]?.serviceDesk;
-  if ((!input.email || !input.apiToken) && !saved) throw new Error('Type your email and the API token first. n8n does not show a saved token.');
+  if ((!input.email || !input.apiToken) && !saved) throw new Error('Type your email and the API token first. A saved token is never shown.');
   const auth = { user: input.email, password: input.apiToken };
   let me;
   try { me = await http(`${jiraUrl}/rest/api/3/myself`, auth); } catch (e) { throw new Error(`Jira does not accept the email and token (${e.message}).`); }

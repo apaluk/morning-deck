@@ -71,7 +71,7 @@ export const credentialData = (input) => ({ user: 'pat', password: input.pat });
 export async function lookup({ values, input, http, saved }) {
   const { org, project } = (values.definitions ?? [])[0] ?? {};
   if (!org || !project) throw new Error('Type the organization and project first.');
-  if (!input.pat && !saved) throw new Error('Type the Personal Access Token first. n8n does not show a saved token.');
+  if (!input.pat && !saved) throw new Error('Type the Personal Access Token first. A saved token is never shown.');
   const auth = { user: 'pat', password: input.pat };
   let list;
   try {

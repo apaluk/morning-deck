@@ -1,5 +1,5 @@
 // The contract of an integration folder (integrations/<name>/, docs/adding-an-integration.md): each integration owns all its
-// layers, and the layers fit together. The n8n nodes store its snapshot, its views read only that snapshot, its widgets
+// layers, and the layers fit together. Its sync.mjs fetches its snapshot and store.sql stores it, its views read only that snapshot, its widgets
 // read only its views, and its notifications (brief items) read only its views and run as the read-only role board_ro.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -36,7 +36,7 @@ const cteNames = (p) => p.ctes.map((c) => /^(\w+) AS \(/.exec(c)[1]);
 test('each integration has all its layers in its folder', () => {
   assert.deepEqual(PARTS.map((p) => p.name).sort(), [...NAMES].sort(), 'every folder is an integration of the board');
   for (const name of NAMES) {
-    for (const file of ['panel.json', 'setup.mjs', 'workflow.json', 'store.sql', 'view.sql', 'card.mjs', 'brief.mjs']) {
+    for (const file of ['panel.json', 'setup.mjs', 'sync.mjs', 'store.sql', 'view.sql', 'card.mjs', 'brief.mjs']) {
       assert.ok(existsSync(join(ROOT, 'integrations', name, file)), `integrations/${name}/${file}`);
     }
     assert.ok(snapshotKey(name), `${name}: store.sql saves a snapshot in panel_state`);
@@ -44,26 +44,22 @@ test('each integration has all its layers in its folder', () => {
   }
 });
 
-test('the n8n nodes of an integration are in its workflow.json, with no connection to another integration', () => {
-  const shared = JSON.parse(readFileSync(join(ROOT, 'workflow', 'template.json'), 'utf8'));
-  const all = new Set(shared.nodes.map((n) => n.name));
+test('the sync of an integration runs only its own files and calls only with its own credentials', async () => {
   for (const name of NAMES) {
-    const p = panelJson(name);
-    const wf = JSON.parse(read(name, 'workflow.json'));
-    const nodes = wf.nodes.map((n) => n.name);
-    assert.deepEqual([...nodes].sort(), [...p.nodes].sort(), `${name}: workflow.json has the nodes of panel.json`);
-    for (const n of nodes) {
-      assert.ok(!all.has(n), `${name}: the node "${n}" is in one place only`);
-      all.add(n);
+    const text = read(name, 'sync.mjs');
+    const mod = await import(join(ROOT, 'integrations', name, 'sync.mjs'));
+    assert.equal(typeof mod.sync, 'function', `${name}: sync.mjs exports sync(ctx)`);
+    // the Code node files: `${dir}/<file>.js` with dir = 'integrations/<name>', or the full path
+    const dir = /const dir = '([^']+)'/.exec(text)?.[1];
+    if (dir) assert.equal(dir, `integrations/${name}`, `${name}: dir`);
+    for (const [, file] of text.matchAll(/(?:\$\{dir\}|(integrations\/[\w-]+))\/[\w.-]+\.js\b/g)) {
+      if (file) assert.equal(file, `integrations/${name}`, `${name}: runs a file of ${file}`);
     }
-    assert.ok(nodes.includes(p.entry) && nodes.includes(p.exit), `${name}: the entry and the exit node`);
-    for (const [src, out] of Object.entries(wf.connections)) {
-      assert.ok(nodes.includes(src), `${name}: the connection from "${src}"`);
-      for (const c of out.main.flat()) assert.ok(nodes.includes(c.node), `${name}: "${src}" → "${c.node}" stays in the integration`);
+    for (const [, file] of text.matchAll(/(?:\$\{dir\}\/|integrations\/[\w-]+\/)([\w.-]+\.js)\b/g)) {
+      assert.ok(existsSync(join(ROOT, 'integrations', name, file)), `${name}: ${file} exists`);
     }
-    for (const g of wf.nodeGroups ?? []) for (const n of g.nodeNames) assert.ok(nodes.includes(n), `${name}: the group "${g.name}" has its own nodes`);
-    // the code of the Code nodes and the SQL of the Store node are files of this folder
-    for (const [, file] of JSON.stringify(wf).matchAll(/"@file:([^"]+)"/g)) assert.ok(file.startsWith(`integrations/${name}/`), `${name}: ${file}`);
+    const keys = Object.keys(panelJson(name).credentials ?? {});
+    for (const [, key] of text.matchAll(/\bcall\('(\w+)'/g)) assert.ok(keys.includes(key), `${name}: calls with "${key}", which is not in panel.json → credentials`);
   }
 });
 

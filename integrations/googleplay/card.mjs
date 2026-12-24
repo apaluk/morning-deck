@@ -12,7 +12,7 @@ export const STALLED_DAYS = 3;
 
 /** The widget kinds (setup.widgets in panel.json). See integrations/incidents/card.mjs. */
 export const kinds = {
-  // The rollout card reads one query: one row per track release, with the time n8n first saw it (seen_ms) and baseline.
+  // The rollout card reads one query: one row per track release, with the time the sync first saw it (seen_ms) and baseline.
   // Tracks: internal, alpha/closed, beta/open, production, then the others. The releases of one track keep the order of
   // the view (snapshot order, which test/cards.test.mjs pins). The errors of the Play integration are rows too.
   play: {

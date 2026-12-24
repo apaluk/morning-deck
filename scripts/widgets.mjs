@@ -9,13 +9,14 @@
 //   settings has the selection (a list of items, for example the pipelines), the settings of the kind (for example the
 //   Crashlytics `scope`) and `limits` (the alert limits of this widget).
 // - The integration config (config.json → pipelines …) holds the shared fields (the connection, the site, the
-//   region) and the union of the selections of all its widgets. n8n fetches each thing one time.
-// - migrate() turns a config from before the widgets (page.panels, one card for each panel) into widgets.
+//   region) and the union of the selections of all its widgets. The sync fetches each thing one time.
+// - migrate() turns a config from before the widgets (page.panels, one card for each panel) into widgets, and a config
+//   from before the sync service (the section `n8n`) into one with `schedule`.
 //   unionConfig() writes the integration sections and page.panels from the widgets.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { ROOT } from './n8n.mjs';
+import { ROOT } from './env.mjs';
 import { fieldProblems } from './fields.mjs';
 // The JQL of a Sprint board (integrations/sprint/setup.mjs). Without the folder of the sprint integration, there is no sprint
 // widget, and the build skips widgets of a kind that it does not know.
@@ -166,11 +167,27 @@ function withTabs(config) {
 }
 
 /**
+ * A config from before the sync service had the section `n8n` (the workflow name, the webhook path and the schedule) and
+ * the credential `postgres` of the workflow. The schedule is now `schedule`; the rest is gone. The input stays unchanged.
+ */
+function withoutEngine(config) {
+  if (!config || (config.n8n === undefined && config.credentials?.postgres === undefined)) return config;
+  const { n8n, ...out } = config;
+  if (n8n?.schedule !== undefined && out.schedule === undefined) out.schedule = n8n.schedule;
+  if (out.credentials?.postgres !== undefined) {
+    const { postgres: _postgres, ...credentials } = out.credentials;
+    out.credentials = credentials;
+  }
+  return out;
+}
+
+/**
  * A config from before the widgets (page.panels and no page.widgets) gets one widget for each card that was on, with the
  * limits of its integration copied into the settings of the widget. A widget has the old layout key as its id, so the
  * places that the user saved stay. Then every config gets its tabs (withTabs). The input stays unchanged.
  */
-export function migrate(config) {
+export function migrate(input) {
+  const config = withoutEngine(input);
   if (Array.isArray(config?.page?.widgets)) return withTabs(config);
   const out = clone(config);
   const on = out.page?.panels ?? Object.keys(INTEGRATIONS);

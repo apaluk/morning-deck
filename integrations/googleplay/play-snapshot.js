@@ -1,8 +1,8 @@
-// Builds the Google Play snapshot (the `play` row of panel_state) and returns it. The Store Play node saves it.
+// Builds the Google Play snapshot (the `play` row of panel_state) and returns it. store.sql saves it.
 // The apps come from Play config and the tracks from Get Play tracks: same order and length, one item per app.
-// A failed HTTP call (onError: continueRegularOutput) is an item with `error`; that app gets the message and no tracks.
+// A failed HTTP call (scripts/sync/request.mjs) is an item with `error`; that app gets the message and no tracks.
 // The error of Open Play edit comes first: when it fails, Get Play tracks fails too (no edit id), with a less useful message.
-// n8n puts the HTTP status text in error.message ('Forbidden - perhaps check your credentials?') and Google's reason
+// The sync puts the HTTP status text in error.message ('Forbidden - perhaps check your credentials?') and Google's reason
 // in error.description: the text keeps both, cut to 200 characters.
 // The days until a rollout is stalled are a limit of each widget: the board reads them from the widget, not from the snapshot.
 //   rolloutPct = userFraction × 100 with one decimal (0.001 → 0.1) for inProgress and halted, 100 for completed, null otherwise

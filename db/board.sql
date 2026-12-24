@@ -32,7 +32,7 @@ GRANT CONNECT ON DATABASE morning_deck TO board_rw;
 GRANT USAGE ON SCHEMA public TO board_rw;
 GRANT SELECT, INSERT, UPDATE ON app_user TO board_rw;
 GRANT SELECT, INSERT, UPDATE, DELETE ON user_session TO board_rw;
-GRANT SELECT, INSERT, UPDATE, DELETE ON user_config, user_config_history, user_layout, engine_ref TO board_rw;
+GRANT SELECT, INSERT, UPDATE, DELETE ON user_config, user_config_history, user_layout TO board_rw;
 
 -- The role of the sync service (scripts/sync/worker.mjs): it writes the snapshots, reads the config and the tokens and runs
 -- the queue. It never runs as the owner, so that row security stops a write for another user (db/board-end.sql).

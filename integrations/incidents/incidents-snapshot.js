@@ -1,5 +1,5 @@
 // Builds the Incidents widget data from the Jira Service Management queues (config.json → incidents.queues), and
-// returns it. The Store incidents node saves it in Postgres. One entry of `queues` for each queue; the nodes before this
+// returns it. store.sql saves it in Postgres. One entry of `queues` for each queue; the nodes before this
 // one ran once for each queue, in the same order.
 //   mine       = assigned to me, sorted by time to resolution (least time left first)
 //   unassigned = no assignee, same order

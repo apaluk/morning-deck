@@ -1,7 +1,7 @@
-// The settings of one user, in Postgres: the config (widgets, tabs, settings, credential names), its history, the layout
-// of the board and the id of the workflow in the sync engine. The board server and the setup service use it with the
+// The settings of one user, in Postgres: the config (widgets, tabs, settings, credential names), its history and the layout
+// of the board. The board server and the setup service use it with the
 // role board_rw (db/migrations/003-user-config.sql). The database is the truth. In local mode, `mirrorFile` keeps a copy
-// of the config as a file (git-ignored config.json): the host tools (npm run deploy, the commit check) read that file.
+// of the config as a file (git-ignored config.json): the host tools (the commit check) read that file.
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 
 export const LOCAL_USER = 'local';
@@ -54,18 +54,6 @@ export function createStore({ sql, userId = LOCAL_USER, mirrorFile, keep = HISTO
       await sql`
         INSERT INTO user_layout (user_id, layout) VALUES (${userId}, ${sql.json(layout)})
         ON CONFLICT (user_id) DO UPDATE SET layout = EXCLUDED.layout`;
-    },
-
-    /** The id of the workflow of the user in n8n, or ''. */
-    async getWorkflowId() {
-      return (await one(sql`SELECT workflow_id FROM engine_ref WHERE user_id = ${userId}`))?.workflow_id ?? '';
-    },
-
-    async saveWorkflowId(id) {
-      if (!id) return;
-      await sql`
-        INSERT INTO engine_ref (user_id, workflow_id) VALUES (${userId}, ${id})
-        ON CONFLICT (user_id) DO UPDATE SET workflow_id = EXCLUDED.workflow_id`;
     },
 
     /**

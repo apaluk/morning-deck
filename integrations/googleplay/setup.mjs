@@ -1,5 +1,5 @@
 // Setup questions for the Google Play panel (used by scripts/setup.mjs).
-// The panel is shown only on the board. n8n reads the release state with the Google Play Android Developer API.
+// The panel is shown only on the board. The sync reads the release state with the Google Play Android Developer API.
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { createSign } from 'node:crypto';
@@ -135,7 +135,7 @@ function parseKey(text) {
   return key;
 }
 
-/** The n8n credential (Google Service Account API) with the androidpublisher scope, not the Crashlytics one. */
+/** The credential (Google Service Account API) with the androidpublisher scope, not the Crashlytics one. */
 export function credentialData(input) {
   const key = parseKey(input.keyFile);
   return { email: key.client_email, privateKey: key.private_key, httpNode: true, scopes: SCOPE };
@@ -146,7 +146,7 @@ export function credentialData(input) {
  * the invite can take hours to work. Never returns the key or the token.
  */
 export async function lookup({ values, input, saved }) {
-  if (!input.keyFile && saved) return { message: 'The connection is saved in n8n. Google Play has no list of apps: type the package name of each app.', values: {} };
+  if (!input.keyFile && saved) return { message: 'The connection is saved. Google Play has no list of apps: type the package name of each app.', values: {} };
   const key = parseKey(input.keyFile);
   const apps = (values?.apps ?? []).filter((a) => a?.packageName);
   const lines = [`Service account: ${key.client_email}. Delete the file after the setup.`];

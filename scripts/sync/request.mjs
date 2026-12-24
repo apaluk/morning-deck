@@ -1,5 +1,5 @@
-// The HTTP calls of the sync. It does what the HTTP Request node of n8n did: the credential types with the field names of
-// n8n, retries, and a failed call as an item { error: { message, description } }, so the snapshot code stays the same.
+// The HTTP calls of the sync: the credential types and their fields, retries, and a failed call as an item
+// { error: { message, description } }, so the snapshot code stays the same.
 import { createHash, createSign } from 'node:crypto';
 
 export const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
@@ -9,7 +9,7 @@ const basic = (user, password) => `Basic ${Buffer.from(`${user}:${password}`).to
 const sameOrigin = (a, b) => { try { return new URL(a).origin === new URL(b).origin; } catch { return false; } };
 const parse = (text) => { try { return JSON.parse(text); } catch { return undefined; } };
 
-/** An error item. The message has the form of n8n (`404 - "<body>"`), the description is the message of the service. */
+/** An error item. The message has the form `404 - "<body>"`, the description is the message of the service. */
 function errorItem(status, text, extra) {
   const body = parse(text);
   const description = body?.errorMessages?.[0] ?? body?.error?.message ?? body?.message ?? (typeof body?.error === 'string' ? body.error : undefined);

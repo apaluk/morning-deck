@@ -23,7 +23,7 @@ test('secrets: a value comes back with the same key only; a changed value is ref
   assert.throws(() => encrypt('x', 'short'), /64 hex/);
 });
 
-test('credential types: each one signs the request as n8n did', async () => {
+test('credential types: each one signs the request', async () => {
   const { fetchImpl, requests } = await fakeService(() => ({ ok: true }));
   const { request } = createRequester({ fetchImpl });
   const call = (type, data) => request({ url: 'https://api.demo.example/x?a=1', credential: { type, data } });

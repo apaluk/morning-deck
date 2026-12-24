@@ -11,13 +11,13 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ROOT } from './n8n.mjs';
+import { ROOT } from './env.mjs';
 
 export const PRIVATE_FILES = [/^\.env$/, /^config\.json(\.bak)?$/, /^dist\//, /^CLAUDE\.local\.md$/, /^crashlytics\.json$/, /^\.claude\/settings\.local\.json$/];
 
 const SECRETS = [
   ['a private key', /-----BEGIN [A-Z ]*PRIVATE KEY-----/],
-  ['a JWT or n8n API key', /\beyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,}/],
+  ['a JWT', /\beyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,}/],
   ['a GitHub token', /\b(ghp|gho|ghs|github_pat)_[A-Za-z0-9_]{20,}/],
   ['an AWS key', /\bAKIA[0-9A-Z]{16}\b/],
   ['a Slack token', /\bxox[abprs]-[\w-]{10,}/],

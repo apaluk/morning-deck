@@ -1,4 +1,4 @@
-// The morning message of one user: the brief query of the board, the card of workflow/message.js, and a POST to the
+// The morning message of one user: the brief query of the board, the card of scripts/sync/message.js, and a POST to the
 // Teams webhook. With message.syncFirst the data is synced before when it is old.
 import { messageSql } from '../cards.mjs';
 import { validZone } from './schedule.mjs';
@@ -37,7 +37,7 @@ export async function sendMessage(deps, userId, { test = false } = {}) {
   const widgets = (config.page?.widgets ?? []).map(({ id, kind, settings }) => ({ id, kind, settings }));
   const rows = await asUser(readSql, userId, async (tx) => (await tx.unsafe(messageSql(), [tx.json(widgets)])).map((r) => ({ ...r })));
   const zone = validZone(config.timezone, validZone(env.TZ));
-  const { output } = runAll('workflow/message.js', {
+  const { output } = runAll('scripts/sync/message.js', {
     input: rows,
     nodes: test ? { 'Message webhook': [] } : {},
     config: { ...user.ctx.config, message: { ...message, dashboardUrl: publicUrl || message.dashboardUrl } },

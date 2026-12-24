@@ -7,10 +7,9 @@ import Handlebars from 'handlebars';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { buildWorkflow } from '../scripts/build.mjs';
 import { boardSql } from '../scripts/db-views.mjs';
 import { PARTS, briefIcons, briefSql, buildBoard, messageSql, widgetCard } from '../scripts/cards.mjs';
-import { ROOT, exampleConfig } from './harness.mjs';
+import { ROOT, exampleConfig, storeQueries } from './harness.mjs';
 import { migrate } from './migrate.mjs';
 import { demoWidgets } from './board-db.mjs';
 
@@ -276,7 +275,7 @@ test('every expanded card view has the back link at the top, before the content'
 
 test('the Refresh button is in the header, not in the brief: the brief has no script for it, and the helper dataTime is gone', () => {
   assert.ok(!existsSync(join(ROOT, 'board', 'cards', 'refresh.js')));
-  assert.doesNotMatch(buildBoard().cards[0].script, /n8n refresh|\.mdk \.refresh/);
+  assert.doesNotMatch(buildBoard().cards[0].script, /\.mdk \.refresh/);
   assert.equal(cardHelpers().dataTime, undefined);
 });
 
@@ -524,7 +523,7 @@ test('the Google Play helper: one band per app, errors as red lines, the console
 
 test('the brief query counts the notifications of each severity; the morning message query does not have the counts', () => {
   assert.match(briefSql(), /AS n_bad, .* AS n_warn, .* AS n_info\nFROM picked/);
-  assert.doesNotMatch(messageSql(), /n_bad|n_warn|n_info/, 'the n8n workflow stays the same');
+  assert.doesNotMatch(messageSql(), /n_bad|n_warn|n_info/, 'the message has no tab counts');
   assert.equal(messageSql(), briefSql(PARTS, { counts: false }).trim().replaceAll('${range}', '7d'));
 });
 
@@ -615,24 +614,23 @@ test('every dashboard query runs as board_ro, and board_ro cannot write', { skip
   const brief = () => rawBrief().replaceAll('${range}', '7d'); // the default range
   assert.match(sql(brief(), 'board_ro'), /^\?\|No data yet\|/, 'before the first run the brief says so');
 
-  const store = Object.fromEntries(buildWorkflow(exampleConfig).nodes
-    .filter((n) => n.type === 'n8n-nodes-base.postgres').map((n) => [n.name, n.parameters.query]));
+  const store = storeQueries();
   const withData = (query, data) => query.replaceAll('$2', "'local'").replaceAll('$1', `'${JSON.stringify(data).replaceAll("'", "''")}'`);
   const now = new Date().toISOString();
   const { crash, incidents, honeycomb, sprint, play, pipelines, github, ...prs } = demo;
-  sql(withData(store['Store PRs'], { ...prs, generatedAt: now, repos: [...prs.repos, { label: 'Broken', error: 'HTTP 401', mine: [], review: [] }] }));
-  sql(withData(store['Store incidents'], { ...incidents, generatedAt: now }));
-  sql(withData(store['Store honeycomb'], { ...honeycomb, generatedAt: now }));
-  sql(withData(store['Store sprint'], { ...sprint, generatedAt: now }));
+  sql(withData(store.prs, { ...prs, generatedAt: now, repos: [...prs.repos, { label: 'Broken', error: 'HTTP 401', mine: [], review: [] }] }));
+  sql(withData(store.incidents, { ...incidents, generatedAt: now }));
+  sql(withData(store.honeycomb, { ...honeycomb, generatedAt: now }));
+  sql(withData(store.sprint, { ...sprint, generatedAt: now }));
   // the demo runs are from the past: move them so that the newest run finished 2 hours ago
   const shift = Date.now() - Date.parse('2026-11-22T10:00:00Z');
   const move = (t) => (t ? iso(Date.parse(t) + shift) : t);
-  sql(withData(store['Store pipelines'], { ...pipelines, generatedAt: now, runs: pipelines.runs.map((r) => ({ ...r, startedAt: move(r.startedAt), finishedAt: move(r.finishedAt) })) }));
+  sql(withData(store.pipelines, { ...pipelines, generatedAt: now, runs: pipelines.runs.map((r) => ({ ...r, startedAt: move(r.startedAt), finishedAt: move(r.finishedAt) })) }));
   const moveGh = (v) => (Array.isArray(v) ? v.map(moveGh) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, ['createdAt', 'updatedAt', 'requestedAt', 'startedAt', 'finishedAt'].includes(k) ? move(x) : moveGh(x)])) : v);
-  sql(withData(store['Store GitHub'], { ...moveGh(github), generatedAt: now }));
+  sql(withData(store.github, { ...moveGh(github), generatedAt: now }));
   // the demo history is from the past: move it so that its last point is now
-  sql(withData(store['Store Crashlytics'], { ...crash, generatedAt: now, apps: crash.apps.map((a) => retime(a, Date.now())) }));
-  sql(withData(store['Store Play'], { ...play, generatedAt: now }));
+  sql(withData(store.crashlytics, { ...crash, generatedAt: now, apps: crash.apps.map((a) => retime(a, Date.now())) }));
+  sql(withData(store.googleplay, { ...play, generatedAt: now }));
   assert.equal(sql("select string_agg(panel, ',' order by panel) from panel_state"), 'crash,github,honeycomb,incidents,pipelines,play,prs,sprint', 'one row per panel');
   assert.equal(sql("select data ? 'play' from panel_state where panel = 'prs'"), 'f', 'the PR row has no Play data');
 
@@ -724,7 +722,7 @@ test('every dashboard query runs as board_ro, and board_ro cannot write', { skip
   assert.match(all.end_text, /^16 Dec$/);
   // the brief has a sprint item from 2 days before the end: move the end far away, so that the brief below does not
   // depend on today's date
-  const sprintEnding = (endDate) => sql(withData(store['Store sprint'], { ...sprint, generatedAt: now, boards: [{ ...sprint.boards[0], sprint: { ...sprint.boards[0].sprint, endDate } }] }));
+  const sprintEnding = (endDate) => sql(withData(store.sprint, { ...sprint, generatedAt: now, boards: [{ ...sprint.boards[0], sprint: { ...sprint.boards[0].sprint, endDate } }] }));
   sprintEnding(iso(Date.now() + 90 * 86400000));
 
   assert.deepEqual(sql(brief(), 'board_ro').split('\n').map((l) => l.split('|')[1]), [
@@ -796,7 +794,7 @@ test('every dashboard query runs as board_ro, and board_ro cannot write', { skip
   // Review Focus 5: a halted release on a closed track (no rollout), a rollout on production and one on internal
   const fullBrief = () => sql(brief().replace(/LIMIT \d+$/, ''), 'board_ro').split('\n').map((l) => l.split('|'));
   assert.deepEqual(fullBrief().find((r) => r[1].startsWith('Rollout halted')).slice(0, 5), ['‖', 'Rollout halted: Android BETA closed 3.5.1', '50% · Google Play', '#', 'bad']);
-  sql(withData(store['Store Play'], { generatedAt: now, errors: [], apps: [{ label: 'Demo', packageName: 'com.example.app', consoleUrl: 'https://example.com/play', errors: [], tracks: [
+  sql(withData(store.googleplay, { generatedAt: now, errors: [], apps: [{ label: 'Demo', packageName: 'com.example.app', consoleUrl: 'https://example.com/play', errors: [], tracks: [
     { track: 'internal', releases: [{ name: '2.1.0', versionCodes: [210], status: 'inProgress', rolloutPct: 30 }] },
     { track: 'closed', releases: [{ name: '2.0.0', versionCodes: [200], status: 'halted', rolloutPct: null }] },
     { track: 'production', releases: [{ name: '1.9.0', versionCodes: [190], status: 'inProgress', rolloutPct: 10 }, { name: '1.8.0', versionCodes: [180], status: 'completed', rolloutPct: 100 }] },
@@ -814,18 +812,18 @@ test('every dashboard query runs as board_ro, and board_ro cannot write', { skip
   assert.equal(sql("select string_agg(version_code || ':' || baseline, ',' order by version_code) from board_play_log where package_name = 'com.example.app' and version_code < 300", 'board_ro'),
     '180:false,190:false,200:false,210:false');
   // a rollout below 1% keeps its decimal in the brief
-  sql(withData(store['Store Play'], { generatedAt: now, errors: [], apps: [{ label: 'Demo', packageName: 'com.example.app', consoleUrl: null, errors: [], tracks: [
+  sql(withData(store.googleplay, { generatedAt: now, errors: [], apps: [{ label: 'Demo', packageName: 'com.example.app', consoleUrl: null, errors: [], tracks: [
     { track: 'production', releases: [{ name: '1.9.0', versionCodes: [190], status: 'inProgress', rolloutPct: 0.5 }] },
   ] }] }));
   assert.ok(fullBrief().some((r) => r[1] === 'Rolling out 1.9.0 at 0.5%'), 'the brief shows 0.5%');
   // a release name with a build: the brief shows only the version
-  sql(withData(store['Store Play'], { generatedAt: now, errors: [], apps: [{ label: 'Demo', packageName: 'com.example.app', consoleUrl: null, errors: [], tracks: [
+  sql(withData(store.googleplay, { generatedAt: now, errors: [], apps: [{ label: 'Demo', packageName: 'com.example.app', consoleUrl: null, errors: [], tracks: [
     { track: 'production', releases: [{ name: '2000 (2.0.0-a1b2c3d4)', versionCodes: [2000], status: 'inProgress', rolloutPct: 1 }] },
   ] }] }));
   assert.ok(fullBrief().some((r) => r[1] === 'Rolling out 2.0.0 at 1%'), 'the brief shows 2.0.0');
   // a stalled rollout (5 days at 20%, limit 3) and a release halted 4 days ago: the brief
   const daysAgo = (d) => new Date(Date.now() - d * 86400000 - 3600000).toISOString();
-  const stall = (generatedAt, tracks) => sql(withData(store['Store Play'], { generatedAt, errors: [], apps: [{ label: 'Stall', packageName: 'com.example.stall', consoleUrl: 'https://example.com/stall', errors: [], tracks }] }));
+  const stall = (generatedAt, tracks) => sql(withData(store.googleplay, { generatedAt, errors: [], apps: [{ label: 'Stall', packageName: 'com.example.stall', consoleUrl: 'https://example.com/stall', errors: [], tracks }] }));
   const stable = { name: '1.0.0', versionCodes: [100], status: 'completed', rolloutPct: 100 };
   const rolling = { name: '1.1.0', versionCodes: [110], status: 'inProgress', rolloutPct: 20 };
   const halted = { track: 'closed', releases: [{ name: '1.2.0', versionCodes: [120], status: 'halted', rolloutPct: 30 }] };
@@ -852,9 +850,9 @@ test('every dashboard query runs as board_ro, and board_ro cannot write', { skip
 
   // ---- the other brief items: each with its own stored data, then the demo data again ------------------------
   const only = (re) => fullBrief().filter((r) => re.test(r[1])).map((r) => r.slice(0, 5));
-  const storePrs = (edit) => sql(withData(store['Store PRs'], { ...prs, generatedAt: now, repos: [...prs.repos.map((repo) => ({ ...repo, mine: repo.mine.map(edit) })), { label: 'Broken', error: 'HTTP 401', mine: [], review: [] }] }));
-  const storeCrash = (edit) => sql(withData(store['Store Crashlytics'], { ...crash, generatedAt: now, apps: crash.apps.map((a, i) => retime(i === 0 ? edit(a) : a, Date.now())) }));
-  const storePipes = (runs) => sql(withData(store['Store pipelines'], { ...pipelines, generatedAt: now, runs: runs.map((r) => ({ ...r, startedAt: move(r.startedAt), finishedAt: move(r.finishedAt) })) }));
+  const storePrs = (edit) => sql(withData(store.prs, { ...prs, generatedAt: now, repos: [...prs.repos.map((repo) => ({ ...repo, mine: repo.mine.map(edit) })), { label: 'Broken', error: 'HTTP 401', mine: [], review: [] }] }));
+  const storeCrash = (edit) => sql(withData(store.crashlytics, { ...crash, generatedAt: now, apps: crash.apps.map((a, i) => retime(i === 0 ? edit(a) : a, Date.now())) }));
+  const storePipes = (runs) => sql(withData(store.pipelines, { ...pipelines, generatedAt: now, runs: runs.map((r) => ({ ...r, startedAt: move(r.startedAt), finishedAt: move(r.finishedAt) })) }));
   // a merge conflict: red, only for my PRs that are not drafts
   const pr101 = prs.repos[0].mine.find((p) => p.prId === 101);
   storePrs((p) => ({ ...p, hasConflicts: true, targetBranch: 'develop' }));
@@ -901,7 +899,7 @@ test('every dashboard query runs as board_ro, and board_ro cannot write', { skip
   sprintEnding(iso(Date.now() + 90 * 86400000));
   storePrs((p) => p);
   storePipes(pipelines.runs);
-  sql(withData(store['Store Crashlytics'], { ...crash, generatedAt: now, apps: crash.apps.map((a) => retime(a, Date.now())) }));
+  sql(withData(store.crashlytics, { ...crash, generatedAt: now, apps: crash.apps.map((a) => retime(a, Date.now())) }));
   assert.equal(sql(brief(), 'board_ro').split('\n')[0].split('|')[5], '17', 'the demo brief is back');
   // per widget: each widget checks its own alert limits; an item that two widgets show appears once, with the worst severity
   const base = DEMO_WIDGETS.find((w) => w.id === 'pipelines');
@@ -914,7 +912,7 @@ test('every dashboard query runs as board_ro, and board_ro cannot write', { skip
   assert.deepEqual(failItems(pipeWidget('a', { failWarn: 0.1, failBad: 0.5 }), pipeWidget('b', { failWarn: 0.1, failBad: 0.25 })), [['Android CI: 33% of runs failed', 'bad']], 'two widgets, one notification, the worst severity');
   // a staged rollout through the query: stable 2.8.1 with 2.9.0 at 20%, then only 2.9.0 (completed), then production
   // with only a draft (the internal release instead)
-  const stage = (releases, others = []) => sql(withData(store['Store Play'], { generatedAt: new Date().toISOString(), errors: [], apps: [{ label: 'Stage', packageName: 'com.example.stage', consoleUrl: '#', errors: [],
+  const stage = (releases, others = []) => sql(withData(store.googleplay, { generatedAt: new Date().toISOString(), errors: [], apps: [{ label: 'Stage', packageName: 'com.example.stage', consoleUrl: '#', errors: [],
     tracks: [...others, { track: 'production', releases }] }] }));
   stage([{ name: '2.9.0', versionCodes: [290], status: 'inProgress', rolloutPct: 20 }, { name: '2.8.1', versionCodes: [281], status: 'completed', rolloutPct: 100 }]);
   let st = helpers.playApps(playRows())[0];
@@ -928,7 +926,7 @@ test('every dashboard query runs as board_ro, and board_ro cannot write', { skip
     'production with only a draft: the internal release');
   for (const text of shown([st])) assert.doesNotMatch(text, /null|NaN|undefined/);
   // an erroring app and a fine app: the card shows both, the error as a red line
-  sql(withData(store['Store Play'], { generatedAt: now, errors: [], apps: [
+  sql(withData(store.googleplay, { generatedAt: now, errors: [], apps: [
     { label: 'Bad', packageName: 'com.example.bad', consoleUrl: null, errors: ['Forbidden - perhaps check your credentials?: The caller does not have permission'], tracks: [] },
     { label: 'Good', packageName: 'com.example.app', consoleUrl: '#', errors: [], tracks: [{ track: 'production', releases: [{ name: '1.0.0', versionCodes: [100], status: 'completed', rolloutPct: 100 }] }] },
   ] }));
@@ -941,11 +939,11 @@ test('every dashboard query runs as board_ro, and board_ro cannot write', { skip
     ['Bad', ['Forbidden - perhaps check your credentials?: The caller does not have permission'], false], ['Good', [], true],
   ]);
   // every app fails, plus a top-level error: the card has rows, so it does not say "No Google Play data yet."
-  sql(withData(store['Store Play'], { generatedAt: now, errors: ['No apps in the config'], apps: [
+  sql(withData(store.googleplay, { generatedAt: now, errors: ['No apps in the config'], apps: [
     { label: 'Bad', packageName: 'com.example.bad', consoleUrl: null, errors: ['HTTP 403'], tracks: [] },
   ] }));
   assert.deepEqual(playRows().map((r) => [r.app, r.status, r.message]), [['Bad', 'error', 'HTTP 403'], ['Google Play', 'error', 'No apps in the config']]);
-  sql(withData(store['Store Play'], { ...play, generatedAt: now }));
+  sql(withData(store.googleplay, { ...play, generatedAt: now }));
   assert.equal(counts("select string_agg(pr_id || ':' || changes_requested, ',' order by pr_id) from board_prs where list = 'mine'"),
     '101:false,102:true,103:false', 'a vote of -5 or -10 asks the author for changes');
 
@@ -980,7 +978,7 @@ test('every dashboard query runs as board_ro, and board_ro cannot write', { skip
   const consoleUrl = 'https://console.firebase.google.com/project/demo/crashlytics/app/android:com.example.app/issues';
   const android = { ...retime(crash.apps[0], clock, { hours: 168, days: 90, young: { hours: 72, days: 3 } }), console: consoleUrl };
   const ios = { ...retime(crash.apps[0], clock, { hours: 168, days: 90, young: { hours: 168, days: 40 } }), label: 'iOS PROD', appId: 'ios-app' };
-  sql(withData(store['Store Crashlytics'], { ...crash, generatedAt: new Date().toISOString(), apps: [android, ios] }));
+  sql(withData(store.crashlytics, { ...crash, generatedAt: new Date().toISOString(), apps: [android, ios] }));
   const dashboard = bindBoard();
   const cardSql = (title) => byName(title, dashboard).sql;
   const asJson = (query, range) => JSON.parse(sql(`select json_agg(row_to_json(q)) from (${query.replaceAll('${range}', range)}) q`, 'board_ro'));

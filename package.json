@@ -1,7 +1,7 @@
 {
   "name": "morning-deck",
   "version": "0.1.0",
-  "description": "A personal morning dashboard, with data from n8n: pull requests, crash rates, incidents and pipeline runs.",
+  "description": "A personal morning dashboard: pull requests, crash rates, incidents and pipeline runs, synced by its own sync service.",
   "private": true,
   "type": "module",
   "engines": {
@@ -10,9 +10,7 @@
   "scripts": {
     "setup": "node scripts/setup.mjs",
     "setup:cli": "node scripts/setup.mjs --cli",
-    "build": "node scripts/build.mjs",
     "test": "node --test test/*.test.mjs",
-    "deploy": "node scripts/deploy.mjs",
     "redeploy": "node scripts/redeploy.mjs",
     "check": "node scripts/check-staged.mjs",
     "board": "node scripts/board-server.mjs"

@@ -1,5 +1,5 @@
 // Adds the details (commit, failed step) to the runs of the snapshot, and returns the snapshot.
-// The Store pipelines node saves it in Postgres. Items without a run (no runs at all, or a failed request) are ignored.
+// store.sql saves it in Postgres. Items without a run (no runs at all, or a failed request) are ignored.
 const snapshot = $('Pipelines snapshot').first().json;
 const details = new Map($input.all().map((i) => i.json).filter((d) => d && d.url).map((d) => [d.url, d]));
 const runs = (snapshot.runs ?? []).map((r) => {

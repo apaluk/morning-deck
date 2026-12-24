@@ -295,7 +295,7 @@ hb.registerHelper('json', (v) => {
 //   says where it is.
 //   The Latest Release tile: the stable release ('2.8.1 (100%)'). Without one, the newest release of any track (not
 //   a draft when there is another one), with nothing special said.
-//   Caption: 'Released 2h ago' (first seen by n8n), or 'Tracked since 8 Dec' when the release was already out at the
+//   Caption: 'Released 2h ago' (first seen by the sync), or 'Tracked since 8 Dec' when the release was already out at the
 //   first run (baseline: its real date is unknown). The tile shows the same caption without 'Released ' ('2h ago').
 const text = (v) => (v === null || v === undefined ? '' : String(v));
 const STEPS = [['Internal', ['internal']], ['Closed', []], ['Open', ['beta', 'open']], ['Production', ['production']]];

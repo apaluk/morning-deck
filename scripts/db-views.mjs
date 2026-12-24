@@ -4,7 +4,7 @@
 // board_updates and the rights of board_ro). The tests load the same files.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { ROOT } from './n8n.mjs';
+import { ROOT } from './env.mjs';
 
 /** The migration files, as paths from the repository folder, in the order of their names (db/migrate.sh runs them). */
 export function migrationFiles(root = ROOT) {

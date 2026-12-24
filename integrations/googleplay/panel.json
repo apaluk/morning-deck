@@ -4,16 +4,6 @@
   "credentials": {
     "googlePlay": "googleApi"
   },
-  "entry": "Play config",
-  "exit": "Store Play",
-  "nodes": [
-    "Play config",
-    "Open Play edit",
-    "Get Play tracks",
-    "Close Play edit",
-    "Play snapshot",
-    "Store Play"
-  ],
   "setup": {
     "intro": "The integration reads the release tracks and rollouts of your apps from the Google Play Android Developer API. It does not change anything.",
     "credential": {

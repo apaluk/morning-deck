@@ -10,8 +10,6 @@
     ],
     "allow": [
       "Bash(npm test)",
-      "Bash(npm run build)",
-      "Bash(npm run deploy -- --dry)",
       "Bash(npm run redeploy*)",
       "Bash(npm run check)",
       "Bash(git status*)",

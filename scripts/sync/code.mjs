@@ -1,5 +1,5 @@
-// Runs the source of a Code node (integrations/<name>/*.js, workflow/message.js) with a small fake of the n8n globals that
-// it uses. The sources stay as they are, so the sync and the tests run the same code.
+// Runs the source of a Code node (integrations/<name>/*.js, scripts/sync/message.js) with a small set of the globals that
+// it uses ($input, $(), $json). The sources stay as they are, so the sync and the tests run the same code.
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';

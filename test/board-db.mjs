@@ -4,9 +4,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { buildWorkflow } from '../scripts/build.mjs';
 import { boardSql } from '../scripts/db-views.mjs';
-import { ROOT, exampleConfig } from './harness.mjs';
+import { ROOT, exampleConfig, storeQueries } from './harness.mjs';
 import { migrate } from './migrate.mjs';
 
 const HOUR = 3600000;
@@ -48,26 +47,26 @@ export async function startDemoDb() {
   sql(boardSql(), 'morning_deck', ['-v', `board_password=${RO_PASSWORD}`, '-v', 'board_rw_password=rw-test', '-v', `board_sync_password=${SYNC_PASSWORD}`]);
 
   const demo = JSON.parse(readFileSync(join(ROOT, 'test', 'fixtures', 'demo-data.json'), 'utf8'));
-  const store = Object.fromEntries(buildWorkflow(exampleConfig).nodes.filter((n) => n.type === 'n8n-nodes-base.postgres').map((n) => [n.name, n.parameters.query]));
+  const store = storeQueries();
   const withData = (query, data) => query.replaceAll('$2', "'local'").replaceAll('$1', `'${JSON.stringify(data).replaceAll("'", "''")}'`);
   const now = new Date().toISOString();
   const { crash, incidents, honeycomb, sprint, play, pipelines, github, ...prs } = demo;
-  sql(withData(store['Store PRs'], { ...prs, generatedAt: now }));
-  sql(withData(store['Store incidents'], { ...incidents, generatedAt: now }));
-  sql(withData(store['Store honeycomb'], { ...honeycomb, generatedAt: now }));
+  sql(withData(store.prs, { ...prs, generatedAt: now }));
+  sql(withData(store.incidents, { ...incidents, generatedAt: now }));
+  sql(withData(store.honeycomb, { ...honeycomb, generatedAt: now }));
   // the demo sprint has fixed dates: move them so that the sprint ends in 1 day (the brief shows it in its last 2 days)
   const sprintShift = Date.now() + 86400000 - Date.parse(sprint.boards[0].sprint.endDate);
   const resprint = (s) => ({ ...s, startDate: iso(Date.parse(s.startDate) + sprintShift), endDate: iso(Date.parse(s.endDate) + sprintShift) });
-  sql(withData(store['Store sprint'], { ...sprint, generatedAt: now, boards: sprint.boards.map((b) => ({ ...b, sprint: resprint(b.sprint) })) }));
+  sql(withData(store.sprint, { ...sprint, generatedAt: now, boards: sprint.boards.map((b) => ({ ...b, sprint: resprint(b.sprint) })) }));
   // the demo runs are from the past: move them so that the newest run finished 2 hours ago
   const shift = Date.now() - Date.parse('2026-11-22T10:00:00Z');
   const move = (t) => (t ? iso(Date.parse(t) + shift) : t);
-  sql(withData(store['Store pipelines'], { ...pipelines, generatedAt: now, runs: pipelines.runs.map((r) => ({ ...r, startedAt: move(r.startedAt), finishedAt: move(r.finishedAt) })) }));
+  sql(withData(store.pipelines, { ...pipelines, generatedAt: now, runs: pipelines.runs.map((r) => ({ ...r, startedAt: move(r.startedAt), finishedAt: move(r.finishedAt) })) }));
   // the demo GitHub data is from the same past: the same move
   const moveAll = (v) => (Array.isArray(v) ? v.map(moveAll) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, ['createdAt', 'updatedAt', 'requestedAt', 'startedAt', 'finishedAt'].includes(k) ? move(x) : moveAll(x)])) : v);
-  sql(withData(store['Store GitHub'], { ...moveAll(github), generatedAt: now }));
-  sql(withData(store['Store Crashlytics'], { ...crash, generatedAt: now, apps: crash.apps.map((a) => retime(a, Date.now())) }));
-  sql(withData(store['Store Play'], { ...play, generatedAt: now }));
+  sql(withData(store.github, { ...moveAll(github), generatedAt: now }));
+  sql(withData(store.crashlytics, { ...crash, generatedAt: now, apps: crash.apps.map((a) => retime(a, Date.now())) }));
+  sql(withData(store.googleplay, { ...play, generatedAt: now }));
 
   const mapped = docker(['port', name, '5432/tcp']).stdout.trim().split('\n')[0];
   const port = Number(mapped.slice(mapped.lastIndexOf(':') + 1));

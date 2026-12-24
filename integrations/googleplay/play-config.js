@@ -1,4 +1,4 @@
-// Google Play panel: one item per configured app (config.json → googleplay.apps, injected by scripts/build.mjs).
+// Google Play panel: one item per configured app (config.json → googleplay.apps, the sync fills in CONFIG).
 // The next nodes open a Play edit for each app, read its tracks and close the edit.
 //   packageName = the Android application ID, for example com.example.app
 //   console     = optional link to the app in the Play Console (the API does not return the developer ID)

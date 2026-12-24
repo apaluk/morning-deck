@@ -24,7 +24,7 @@ test('the sync is due in the minute of the user', () => {
 });
 
 test('the schedule and the message time are in the time zone of the user', () => {
-  const config = { timezone: 'Europe/Prague', n8n: { schedule: '30 8 * * *' }, message: { enabled: true, time: '08:00' } };
+  const config = { timezone: 'Europe/Prague', schedule: '30 8 * * *', message: { enabled: true, time: '08:00' } };
   // Monday 5 January 2026: Prague is UTC+1, Tokyo is UTC+9
   assert.deepEqual(due(config, '2026-01-05T06:59:00Z', '2026-01-05T07:00:00Z'), ['message']);
   assert.deepEqual(due(config, '2026-01-05T07:29:00Z', '2026-01-05T07:30:00Z'), ['sync']);
@@ -38,7 +38,7 @@ test('the schedule and the message time are in the time zone of the user', () =>
 test('a wrong zone falls back; a wrong time or expression is never due', () => {
   assert.equal(validZone('Nowhere/City', 'UTC'), 'UTC');
   assert.equal(messageCron('8'), null);
-  assert.deepEqual(due({ n8n: { schedule: 'every day' } }, '2026-01-05T00:00:00Z', '2026-01-06T00:00:00Z'), []);
+  assert.deepEqual(due({ schedule: 'every day' }, '2026-01-05T00:00:00Z', '2026-01-06T00:00:00Z'), []);
 });
 
 test('the next sync of the board menu is in the time zone of the settings', () => {

@@ -20,7 +20,7 @@ CREATE TABLE user_layout (
   user_id text PRIMARY KEY REFERENCES app_user (id) ON DELETE CASCADE,
   layout  jsonb NOT NULL
 );
--- The id of the workflow of the user in the sync engine (n8n).
+-- The id of the workflow of the user in the sync engine (dropped in 006).
 CREATE TABLE engine_ref (
   user_id     text PRIMARY KEY REFERENCES app_user (id) ON DELETE CASCADE,
   workflow_id text NOT NULL

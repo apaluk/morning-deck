@@ -9,11 +9,10 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ROOT } from './n8n.mjs';
+import { ROOT } from './env.mjs';
 
-// What each part needs. A setup or n8n change also rebuilds the board: they share files (panel.json, widgets.mjs). The sync
-// service uses the board image and runs the code of the integrations. The n8n workflow is no longer deployed: the sync service
-// does its work (plan step 3.7 removes n8n).
+// What each part needs. A setup change also rebuilds the board: they share files (panel.json, widgets.mjs). The sync
+// service uses the board image and runs the code of the integrations.
 export const STEPS = {
   board: ['docker', 'compose', 'up', '-d', '--build', 'db-init', 'board'],
   setup: ['docker', 'compose', 'up', '-d', '--force-recreate', 'setup'],
@@ -24,22 +23,21 @@ const IGNORED = [/^docs\//, /^test\//, /^\.claude\//, /\.md$/, /^\.gitignore$/, 
   /^scripts\/(redeploy|check-staged)\.mjs$/];
 const BOARD = [/^board\//, /^db\/board(-end)?\.sql$/, /^scripts\/(board[^/]*|auth)\.mjs$/, /^scripts\/store\.mjs$/, /^scripts\/cards\.mjs$/, /^scripts\/card-kit\.mjs$/,
   /^integrations\/[^/]+\/(card|brief)\.mjs$/, /^integrations\/[^/]+\/[^/]+\.(hbs|css)$/, /^integrations\/[^/]+\/view\.sql$/];
-const SETUP = [/^scripts\/setup-ui\.mjs$/, /^scripts\/store\.mjs$/, /^scripts\/widgets\.mjs$/, /^scripts\/build\.mjs$/, /^integrations\/[^/]+\/setup\.mjs$/];
-const SYNC = [/^scripts\/sync\//, /^scripts\/(secrets|engine)\.mjs$/, /^scripts\/(widgets|cards|card-kit|build)\.mjs$/, /^workflow\/message\.js$/,
+const SETUP = [/^scripts\/setup-ui\.mjs$/, /^scripts\/store\.mjs$/, /^scripts\/(widgets|panels|env)\.mjs$/, /^integrations\/[^/]+\/setup\.mjs$/, /^integrations\/[^/]+\/panel\.json$/];
+const SYNC = [/^scripts\/sync\//, /^scripts\/(secrets|engine)\.mjs$/, /^scripts\/(widgets|panels|env|cards|card-kit)\.mjs$/,
   /^integrations\/[^/]+\/(sync|brief)\.mjs$/, /^integrations\/[^/]+\/panel\.json$/, /^integrations\/[^/]+\/store\.sql$/];
 const ENGINE = [/^scripts\/engine\.mjs$/, /^scripts\/sync\/schedule\.mjs$/];
-const N8N = [/^workflow\//, /^integrations\/[^/]+\/(workflow|panel)\.json$/, /^integrations\/[^/]+\/store\.sql$/];
 // The image and the shared files of all services: rebuild all of them.
 const ALL = [/^docker-compose\.yml$/, /Dockerfile$/, /^package(-lock)?\.json$/, /^db\/migrat(ions\/|e\.sh$)/];
 
-/** The `@file:` paths of all integrations: these .js files are Code nodes, the other .js files are widget scripts. */
+/** The Code node files: the .js files that an integrations/<name>/sync.mjs runs. The other .js files are widget scripts. */
 export function codeNodeFiles(root = ROOT) {
   const dir = join(root, 'integrations');
   const files = new Set();
   for (const name of readdirSync(dir)) {
-    const wf = join(dir, name, 'workflow.json');
-    if (!existsSync(wf)) continue;
-    for (const m of readFileSync(wf, 'utf8').matchAll(/@file:([^"\s]+)/g)) files.add(m[1]);
+    const sync = join(dir, name, 'sync.mjs');
+    if (!existsSync(sync)) continue;
+    for (const m of readFileSync(sync, 'utf8').matchAll(/(?:\$\{dir\}|integrations\/[\w-]+)\/([\w.-]+\.js)\b/g)) files.add(`integrations/${name}/${m[1]}`);
   }
   return files;
 }
@@ -50,12 +48,11 @@ export function plan(files, codeNodes = codeNodeFiles()) {
   const hit = (list, f) => list.some((re) => re.test(f));
   for (const f of files) {
     if (hit(IGNORED, f)) continue;
-    if (hit(ALL, f)) { need.add('board').add('setup').add('sync').add('n8n'); continue; }
+    if (hit(ALL, f)) { need.add('board').add('setup').add('sync'); continue; }
     if (hit(SYNC, f) || codeNodes.has(f)) need.add('sync');
     if (hit(ENGINE, f)) { need.add('setup').add('board'); continue; }
-    if (hit(N8N, f) || codeNodes.has(f)) { need.add('n8n').add('board'); continue; }
     if (hit(SETUP, f)) { need.add('setup').add('board'); continue; }
-    if (/^scripts\/(sync\/|secrets\.mjs$)|^integrations\/[^/]+\/sync\.mjs$/.test(f)) continue;
+    if (codeNodes.has(f) || hit(SYNC, f)) continue;
     if (hit(BOARD, f) || /^integrations\/[^/]+\/[^/]+\.js$/.test(f)) { need.add('board'); continue; }
     // an unknown script or file: one of the services can import it
     if (/^(scripts|integrations|db)\//.test(f)) need.add('board').add('setup').add('sync');

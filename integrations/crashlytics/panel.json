@@ -4,16 +4,6 @@
   "credentials": {
     "google": "googleApi"
   },
-  "entry": "Crashlytics config",
-  "exit": "Store Crashlytics",
-  "nodes": [
-    "Crashlytics config",
-    "Get Crashlytics report",
-    "Latest release issues",
-    "Get latest issues",
-    "Crashlytics snapshot",
-    "Store Crashlytics"
-  ],
   "setup": {
     "credential": {
       "key": "google",

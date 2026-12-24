@@ -21,11 +21,11 @@ import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { pathToFileURL, fileURLToPath } from 'node:url';
-import { messageCron, connectionsOf, MANUAL, PANELS } from './build.mjs';
-import { ROOT, ENV_FILE, readDotEnv } from './n8n.mjs';
+import { connectionsOf, PANELS } from './panels.mjs';
+import { ROOT, ENV_FILE, readDotEnv } from './env.mjs';
 import { createEngine } from './engine.mjs';
 import { publicConfig } from './sync/runner.mjs';
-import { syncCron, validZone } from './sync/schedule.mjs';
+import { HOURLY, MANUAL, messageCron, syncCron, validZone } from './sync/schedule.mjs';
 import { basicGet } from './http.mjs';
 import { LOCAL_USER, connectStore } from './store.mjs';
 import { boardUrl } from './board.mjs';
@@ -65,7 +65,7 @@ export function createSetupApp({
     return { dashboard: e.PUBLIC_URL || boardUrl(e) };
   };
   const readConfig = () => store.getConfig();
-  const startConfig = async () => migrate((await readConfig()) ?? { n8n: example.n8n, credentials: {}, page: { ...example.page, widgets: [] } });
+  const startConfig = async () => migrate((await readConfig()) ?? { schedule: example.schedule, credentials: {}, page: { ...example.page, widgets: [] } });
   // Each save is a new version in the history of the store: the config from before stays there
   const writeConfig = (config) => store.saveConfig(config);
   const fail = (status, message) => Object.assign(new Error(message), { status });
@@ -164,7 +164,7 @@ export function createSetupApp({
   const fetchText = (config) => {
     try {
       const prepared = prepare(config);
-      const { message: _message, n8n: _n8n, timezone: _timezone, ...fetched } = publicConfig(prepared);
+      const { message: _message, schedule: _schedule, timezone: _timezone, ...fetched } = publicConfig(prepared);
       const { teams: _teams, ...credentials } = prepared.credentials ?? {};
       return JSON.stringify({ fetched, credentials });
     } catch { return null; }
@@ -431,7 +431,7 @@ export function createSetupApp({
     return { ok: true, ...connectionsOut(panel, next, await credentialsOrNull()), sync: await syncIfChanged(before, next) };
   }
 
-  // ---- The morning message to Microsoft Teams (workflow/message.js) ----
+  // ---- The morning message to Microsoft Teams (scripts/sync/message.js) ----
   const DATE = /^\d{4}-\d{2}-\d{2}$/;
   /** What the page shows: never the webhook address, only if there is one. */
   function messageState(config, all) {
@@ -451,7 +451,7 @@ export function createSetupApp({
     const dates = [...new Set((Array.isArray(skipDates) ? skipDates : []).map((d) => String(d).trim()).filter(Boolean))].sort();
     const wrong = dates.find((d) => !DATE.test(d) || Number.isNaN(Date.parse(d)));
     if (wrong) throw fail(400, `Days without a message: "${wrong}" is not a date like 2026-12-24.`);
-    try { messageCron(time); } catch { throw fail(400, 'Time: type a time like 08:00.'); }
+    if (!messageCron(time)) throw fail(400, 'Time: type a time like 08:00.');
     // 0: always fetch before the message. More: no fetch when the newest data is younger than this.
     const minutes = Number(skipSyncMinutes ?? 0);
     if (!Number.isInteger(minutes) || minutes < 0 || minutes > 1440) throw fail(400, 'Skip the sync: type a whole number of minutes from 1 to 1440.');
@@ -483,7 +483,7 @@ export function createSetupApp({
       throw fail(400, 'Custom: type a cron expression of 5 parts (minute, hour, day, month, day of the week), for example "*/20 7-18 * * 1-5".');
     }
     const config = await startConfig();
-    config.n8n = { ...config.n8n, schedule: value };
+    config.schedule = value;
     await writeConfig(config);
     return { ok: true, schedule: value };
   }
@@ -497,11 +497,12 @@ export function createSetupApp({
   }
 
   // ---- The board settings: the morning message and the schedule ---------------------------------------------------
+  const scheduleOf = (config) => (config ? migrate(config).schedule : example.schedule) ?? HOURLY;
   async function boardSettings() {
     const config = await readConfig();
     const all = await credentialsOrNull();
-    const schedule = (config ?? example).n8n.schedule;
-    return { message: messageState(config, all), schedule, cron: syncCron(userId(), schedule), timezone: config?.timezone ?? null, dashboard: settings().dashboard, database: !!config?.credentials?.postgres };
+    const schedule = scheduleOf(config);
+    return { message: messageState(config, all), schedule, cron: syncCron(userId(), schedule), timezone: config?.timezone ?? null, dashboard: settings().dashboard };
   }
   /** POST /api/settings: { message?, schedule?, timezone? }. */
   async function saveBoardSettings({ message, schedule, timezone } = {}) {
@@ -512,7 +513,7 @@ export function createSetupApp({
     if (schedule !== undefined) out = { ...out, ...(await saveSchedule({ schedule })) };
     if (timezone !== undefined) await writeConfig({ ...(await startConfig()), timezone });
     const after = await readConfig();
-    const saved = (after ?? example).n8n.schedule;
+    const saved = scheduleOf(after);
     return { ...out, ok: true, message: messageState(after, null), schedule: saved, cron: syncCron(userId(), saved), timezone: after?.timezone ?? null, sync: after ? await syncIfChanged(before, after) : null };
   }
 

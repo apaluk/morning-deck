@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createSetupApp, startSetupApi, fieldProblems } from '../scripts/setup-ui.mjs';
-import { PANELS } from '../scripts/build.mjs';
+import { PANELS } from '../scripts/panels.mjs';
 import { ROOT, exampleConfig } from './harness.mjs';
 import { createFakeStore, createFakeStores } from './fake-store.mjs';
 import { createFakeEngine } from './fake-engine.mjs';
@@ -31,7 +31,7 @@ function setup({ config = null, engine = createFakeEngine(), env = {} } = {}) {
 const cred = (id, name, key, type) => ({ id, name, key, type });
 const hcCred = cred('h1', 'HC', 'honeycomb', 'httpHeaderAuth');
 const patCred = cred('p1', 'My PAT', 'azureDevOps', 'httpBasicAuth');
-const base = { n8n: exampleConfig.n8n, credentials: { postgres: { name: 'DB', id: 'db1' } }, page: { ...exampleConfig.page, widgets: [] } };
+const base = { schedule: exampleConfig.schedule, credentials: {}, page: { ...exampleConfig.page, widgets: [] } };
 const HC_SECRET = { mode: 'new', name: '', input: { keyId: 'hcxmk_id', keySecret: 'top-secret' } };
 const HC_SHARED = { mcpUrl: 'https://mcp.eu1.honeycomb.io/mcp', environment: 'prod' };
 
@@ -249,13 +249,12 @@ test('the morning message: the signature of the webhook address goes only to the
 
 test('the sync of the data: a cron expression, or manual only', async () => {
   const { call, read } = setup({ config: base });
-  assert.equal((await call('GET /api/settings')).schedule, base.n8n.schedule);
+  assert.equal((await call('GET /api/settings')).schedule, base.schedule);
   assert.match((await call('GET /api/settings')).cron, /^\d{1,2} \* \* \* \*$/, 'the hourly sync has a minute of its own');
   await assert.rejects(call('POST /api/settings', { schedule: 'every day' }), /cron expression of 5 parts/);
   await assert.rejects(call('POST /api/settings', { schedule: '* * * *' }), /cron expression of 5 parts/);
   assert.equal((await call('POST /api/settings', { schedule: ' */15 *  * * * ' })).schedule, '*/15 * * * *');
-  assert.equal(read().n8n.schedule, '*/15 * * * *');
-  assert.equal(read().n8n.webhookPath, base.n8n.webhookPath, 'the other n8n settings stay');
+  assert.equal(read().schedule, '*/15 * * * *');
   await call('POST /api/settings', { schedule: 'manual' });
   assert.equal((await call('GET /api/settings')).schedule, 'manual');
   assert.equal((await call('GET /api/settings')).cron, null);

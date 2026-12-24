@@ -128,7 +128,7 @@ test('snapshot: an app with no tracks key has an empty tracks list', () => {
   assert.deepEqual(s.apps[0].errors, []);
 });
 
-test('snapshot: an n8n HTTP error gives the message and the reason from description, cut to 200 characters', () => {
+test('snapshot: an HTTP error gives the message and the reason from description, cut to 200 characters', () => {
   const [s] = snapshot(
     [app('A', 'com.example.app'), app('B', 'com.example.app.beta')],
     [
@@ -159,10 +159,14 @@ test('snapshot: the rollout percent has one decimal, so a small rollout is not 0
 });
 
 test('the Play API calls retry: a short 503 from Google does not empty the rollout card', async () => {
-  const { readFileSync } = await import('node:fs');
-  const nodes = JSON.parse(readFileSync(new URL('../integrations/googleplay/workflow.json', import.meta.url), 'utf8')).nodes;
-  for (const name of ['Open Play edit', 'Get Play tracks', 'Close Play edit']) {
-    const n = nodes.find((x) => x.name === name);
-    assert.deepEqual([n.retryOnFail, n.maxTries, n.waitBetweenTries, n.onError], [true, 3, 5000, 'continueRegularOutput'], name);
-  }
+  const { sync } = await import('../integrations/googleplay/sync.mjs');
+  const calls = [];
+  const ctx = {
+    code: (file) => (file.endsWith('play-config.js') ? [{ packageName: 'com.example.app' }] : [{}]),
+    map: (list, fn) => Promise.all(list.map(fn)),
+    call: async (key, options) => { calls.push(options); return { id: 'e1' }; },
+  };
+  await sync(ctx);
+  assert.equal(calls.length, 3, 'open, tracks, close');
+  for (const c of calls) assert.deepEqual(c.retry, { tries: 3, waitMs: 5000 }, c.url);
 });

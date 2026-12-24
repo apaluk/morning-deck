@@ -4,15 +4,6 @@
   "credentials": {
     "jira": "jiraSoftwareCloudApi"
   },
-  "entry": "Sprint config",
-  "exit": "Store sprint",
-  "nodes": [
-    "Sprint config",
-    "Get sprint user",
-    "Search sprint issues",
-    "Sprint snapshot",
-    "Store sprint"
-  ],
   "setup": {
     "intro": "The integration reads the tickets of the current sprint from Jira.",
     "credential": {

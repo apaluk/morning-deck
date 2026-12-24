@@ -1,5 +1,5 @@
 // Crashlytics panel: builds the report requests for each configured app.
-// Values come from config.json → crashlytics (injected by scripts/build.mjs).
+// Values come from config.json → crashlytics (the sync fills in CONFIG).
 // Data comes from the Crashlytics Reports API (v1alpha), the same one the Firebase MCP server uses.
 //   days         = window of the summary: the longest `days` of the Crashlytics widgets (the alert limits are not here:
 //                  each widget has its own, and the board reads them from the widget)

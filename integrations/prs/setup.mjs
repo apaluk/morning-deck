@@ -69,12 +69,12 @@ export const credentialData = (input) => ({ user: 'pat', password: input.pat });
 
 /**
  * Checks the token and loads the repos of the first row's project (items: one row for each repo), and the login.
- * saved: the connection is a saved n8n credential. Then `http` calls through n8n and no token is typed.
+ * saved: the connection is saved. Then `http` calls through the sync service and no token is typed.
  */
 export async function lookup({ values, input, http, saved }) {
   const { org, project } = (values.repos ?? [])[0] ?? {};
   if (!org || !project) throw new Error('Type the organization and project first.');
-  if (!input.pat && !saved) throw new Error('Type the Personal Access Token first. n8n does not show a saved token.');
+  if (!input.pat && !saved) throw new Error('Type the Personal Access Token first. A saved token is never shown.');
   const auth = { user: 'pat', password: input.pat };
   const base = `https://dev.azure.com/${encodeURIComponent(org)}`;
   let repos;
