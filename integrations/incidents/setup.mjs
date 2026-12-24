@@ -83,7 +83,7 @@ export async function lookup({ values, input, http, saved }) {
   const auth = { user: input.email, password: input.apiToken };
   let me;
   try { me = await http(`${jiraUrl}/rest/api/3/myself`, auth); } catch (e) { throw new Error(`Jira does not accept the email and token (${e.message}).`); }
-  const get = (path) => http(`${jiraUrl}${path}`, auth).catch(() => null);
+  const get = (path, opts) => http(`${jiraUrl}${path}`, auth, opts).catch(() => null);
   const options = {};
   const found = {};
   const desks = (await get('/rest/servicedeskapi/servicedesk?limit=100'))?.values ?? [];
@@ -93,7 +93,8 @@ export async function lookup({ values, input, http, saved }) {
     const queues = (await get(`/rest/servicedeskapi/servicedesk/${encodeURIComponent(serviceDesk)}/queue?limit=100`))?.values ?? [];
     items = queues.map((q) => ({ serviceDesk, queueId: Number(q.id), label: q.name }));
   }
-  const slas = ((await get('/rest/api/3/field')) ?? []).filter((f) => f.schema?.custom === 'com.atlassian.servicedesk:sd-sla-field');
+  // all: Jira answers with a list, and a saved connection gives only the first item without it
+  const slas = ((await get('/rest/api/3/field', { all: true })) ?? []).filter((f) => f.schema?.custom === 'com.atlassian.servicedesk:sd-sla-field');
   options.slaField = slas.map((f) => ({ value: f.id, label: f.name }));
   const ttr = slas.filter((f) => f.name === 'Time to resolution');
   if (ttr.length === 1) found.slaField = ttr[0].id;

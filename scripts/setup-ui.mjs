@@ -21,7 +21,7 @@ import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { pathToFileURL, fileURLToPath } from 'node:url';
-import { connectionsOf, PANELS } from './panels.mjs';
+import { connectionsOf, editableFields, PANELS } from './panels.mjs';
 import { ROOT, ENV_FILE, readDotEnv } from './env.mjs';
 import { createEngine } from './engine.mjs';
 import { publicConfig } from './sync/runner.mjs';
@@ -92,6 +92,11 @@ export function createSetupApp({
   }
   /** The saved connections of the user (no tokens), or null when the sync service does not answer. */
   const credentialsOrNull = () => engine.listCredentials(userId()).catch(() => null);
+  /** The editable fields of the saved connection, for example the email: { email }. Null when there are none or no answer. */
+  async function editableValues(cred) {
+    if (!cred.current || !editableFields(cred.key).length) return null;
+    return engine.credentialValues(userId(), cred.current.id).catch(() => null);
+  }
   /** The saved connection with this id, key and type of this user, or HTTP 404. */
   async function ownCredential(id, key, type) {
     const found = (await engine.listCredentials(userId())).find((c) => c.id === id && c.key === key && c.type === type);
@@ -152,6 +157,9 @@ export function createSetupApp({
         defaultName: panel.setup.credential.defaultName,
         help: panel.setup.credential.help,
         fields: panel.setup.credential.fields,
+        values: await editableValues(cred),
+        // The other integrations that use the same connection: a change is for them too
+        usedBy: Object.values(panels).filter((p) => p !== panel && p.setup?.credential.key === cred.key).map((p) => p.title),
         existing: cred.existing.map(({ id, name }) => ({ id, name })),
       },
       link: panel.setup.link ?? null,
@@ -171,9 +179,9 @@ export function createSetupApp({
   };
 
   /** Syncs when the saved change changes what is fetched. The limits of a widget are only in the board, so no sync. */
-  async function syncIfChanged(before, after) {
+  async function syncIfChanged(before, after, force = false) {
     const next = fetchText(after);
-    if (next !== null && before && fetchText(before) === next) return null;
+    if (!force && next !== null && before && fetchText(before) === next) return null;
     try {
       const run = await engine.refresh(userId());
       return run.ok ? { ok: true } : { ok: false, error: run.error };
@@ -182,7 +190,8 @@ export function createSetupApp({
 
   /**
    * Saves a widget (a new one, or the one with this id). The body: { kind, title, settings, shared, credential }.
-   * shared: the fields of the integration (the site, your login). credential is { mode: 'keep' }, { mode: 'existing', id }
+   * shared: the fields of the integration (the site, your login). credential is { mode: 'keep', input? } (input: new
+   * values of editable fields, the saved token stays), { mode: 'existing', id }
    * or { mode: 'new', name, input }: `input` holds the token fields and goes only to the sync service.
    */
   async function saveWidget(body = {}, id = null) {
@@ -213,6 +222,7 @@ export function createSetupApp({
     const key = setup.credential.key;
     const type = panel.credentials[key];
     config.credentials ??= {};
+    let credentialChanged = false;
     // The zone of the browser, for the schedule of the sync, when the user has not set one
     if (!config.timezone && body.timezone && validZone(body.timezone, null)) config.timezone = body.timezone;
     if (setup.credential.multiple) {
@@ -233,6 +243,14 @@ export function createSetupApp({
       try { data = hooks.credentialData(input, config[def.integration]); } catch (e) { throw fail(400, e.message); }
       const cname = String(credential.name ?? '').trim() || setup.credential.defaultName;
       config.credentials[key] = await engine.saveCredential(userId(), { key, type, name: cname, data });
+    } else if (Object.keys(credential.input ?? {}).length) {
+      const input = Object.fromEntries(Object.entries(credential.input).map(([k, v]) => [k, String(v ?? '').trim()]));
+      const missing = setup.credential.fields.filter((f) => f.key in input && !input[f.key]);
+      if (missing.length) throw fail(400, missing.map((f) => `${f.label}: an answer is necessary.`).join('\n'));
+      const { current } = credentialState(panel, config, await engine.listCredentials(userId()));
+      if (!current) throw fail(400, 'The connection is not saved yet. Type the token.');
+      await engine.updateCredential(userId(), current.id, input);
+      credentialChanged = true;
     }
     if (!config.credentials[key] || (Array.isArray(config.credentials[key]) && !config.credentials[key].length)) throw fail(400, `Connect ${def.tool} first.`);
 
@@ -241,7 +259,7 @@ export function createSetupApp({
     const next = prepare(config);
     if (hooks.normalize) next[def.integration] = hooks.normalize(next[def.integration]);
     await writeConfig(next);
-    return { ok: true, widget: widgetOut(widget), sync: await syncIfChanged(before, next) };
+    return { ok: true, widget: widgetOut(widget), sync: await syncIfChanged(before, next, credentialChanged) };
   }
 
   /** Removes a widget. The data stays in the database: another widget can show it again. */
@@ -331,8 +349,8 @@ export function createSetupApp({
     const hooks = await loadHooks(def.integration);
     if (!hooks.lookup) throw fail(400, 'This integration has no lists to load.');
     // The call with a saved connection. opts.all returns every item of an answer that is a list (the default: the first).
-    const viaSync = (ref) => async (url, _auth, opts = {}) => {
-      const answers = await engine.callWithCredential(userId(), { id: ref.id, url });
+    const viaSync = (ref, changes) => async (url, _auth, opts = {}) => {
+      const answers = await engine.callWithCredential(userId(), { id: ref.id, url, changes });
       const [answer] = answers;
       // A text answer (in data), for example a sign-in page: the service did not accept the connection
       if (answer && typeof answer.data === 'string' && Object.keys(answer).length === 1) throw new Error('the service answered with a web page, not with data. Check the connection in the Setup panel');
@@ -358,7 +376,7 @@ export function createSetupApp({
       if (saved) {
         const cred = credentialState(panel, await readConfig(), await credentialsOrNull());
         if (!cred.current) throw fail(400, 'The connection is not saved yet. Type the token.');
-        call = viaSync(cred.current);
+        call = viaSync(cred.current, Object.keys(input).length ? input : undefined);
       }
       const { message = '', options = {}, items = [], values: found = {} } = await run({ http: call });
       return { message, options, items, values: found };

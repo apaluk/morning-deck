@@ -62,6 +62,18 @@ export function createSyncStore({ sql, key }) {
       return row ? { id: row.id, key: row.key, type: row.type, name: row.name, data: decrypt(row, key) } : null;
     },
 
+    /** Changes some fields of the data and keeps the others (the token). Returns { id, name }, or null when there is none. */
+    async updateCredential(userId, id, changes) {
+      if (!/^[0-9a-f-]{36}$/i.test(id ?? '')) return null;
+      return asUser(sql, userId, async (tx) => {
+        const [row] = await tx`SELECT * FROM user_credential WHERE user_id = ${userId} AND id = ${id} FOR UPDATE`;
+        if (!row) return null;
+        const { secret, keyId } = encrypt({ ...decrypt(row, key), ...changes }, key);
+        await tx`UPDATE user_credential SET secret = ${secret}, key_id = ${keyId} WHERE user_id = ${userId} AND id = ${id}`;
+        return { id: row.id, name: row.name };
+      });
+    },
+
     /** All credentials of the user with their rows; the data is decrypted when it is used. */
     async credentials(userId) {
       const rows = await asUser(sql, userId, (tx) => tx`SELECT * FROM user_credential WHERE user_id = ${userId} ORDER BY created_at DESC`);

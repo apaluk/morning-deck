@@ -45,10 +45,14 @@ export function createEngine({ env = process.env } = {}) {
     saveCredential: (userId, credential) => call(userId, 'POST', '/credentials', credential),
     /** The saved connections of the user: [{ id, key, type, name, owner }], never a token. */
     listCredentials: async (userId) => (await call(userId, 'GET', '/credentials')).credentials,
+    /** The editable fields of a saved connection ("editable" in panel.json), for example { email }. Never a token. */
+    credentialValues: async (userId, id) => (await call(userId, 'GET', `/credentials/${encodeURIComponent(id)}`)).values,
+    /** Changes editable fields and keeps the saved token. */
+    updateCredential: (userId, id, changes) => call(userId, 'PATCH', `/credentials/${encodeURIComponent(id)}`, { changes }),
     deleteCredential: (userId, id) => call(userId, 'DELETE', `/credentials/${encodeURIComponent(id)}`),
-    /** A test call with a saved connection. Returns the items of the answer; throws when the API answers with an error. */
-    async callWithCredential(userId, { id, url, method }) {
-      const { items } = await call(userId, 'POST', '/call', { id, url, method });
+    /** A test call with a saved connection; `changes` are editable fields that are not saved yet. Returns the items of the answer; throws when the API answers with an error. */
+    async callWithCredential(userId, { id, url, method, changes }) {
+      const { items } = await call(userId, 'POST', '/call', { id, url, method, changes });
       const error = items.length === 1 && items[0]?.error;
       if (error) throw new Error([error.message ?? String(error), error.description].filter(Boolean).join(': '));
       return items;

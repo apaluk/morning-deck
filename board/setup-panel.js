@@ -28,6 +28,7 @@ export async function openSetupPanel({ get, send, preview, params, tab, onSaved,
     settings: clone(existing?.settings ?? detail.defaults ?? {}),
     shared: Object.fromEntries(detail.shared.map((f) => [f.key, f.value ?? ''])),
     input: {},
+    editable: { ...conn.values }, // the saved fields that can change without the token, for example the email
     credMode: conn.set ? 'keep' : 'new', // keep | new | existing
     newConn: { owner: '', input: {} }, // the connection that the user adds (an integration with more than one connection)
     existingId: conn.existing[0]?.id ?? '',
@@ -37,6 +38,12 @@ export async function openSetupPanel({ get, send, preview, params, tab, onSaved,
   st.settings.limits ??= {};
   for (const f of detail.fields) if (st.settings[f.key] === undefined && f.default !== undefined) st.settings[f.key] = f.default;
   if (listKey) st.settings[listKey] ??= [];
+
+  /** The editable fields that the user changed, or null. */
+  const editedInput = () => {
+    const changed = Object.entries(st.editable).filter(([k, v]) => v !== conn.values[k]);
+    return changed.length ? Object.fromEntries(changed) : null;
+  };
 
   const idOf = (item) => JSON.stringify(detail.identity.map((k) => item?.[k] ?? null));
   const addCandidate = (item) => { if (!st.candidates.some((c) => idOf(c) === idOf(item))) st.candidates.push(item); };
@@ -70,8 +77,9 @@ export async function openSetupPanel({ get, send, preview, params, tab, onSaved,
       return el('div', { class: 'ui-field' }, control, help ? el('div', { class: 'ui-help', text: help }) : null);
     } else {
       const shown = type === 'list' && Array.isArray(value) ? value.join(', ') : value ?? '';
+      // new-password: with "off" the browser takes the email and the token for a sign-in form, and fills in a saved user name
       control = el('input', {
-        class: 'ui-input', type: f.secret ? 'password' : type === 'number' ? 'number' : 'text', value: shown, placeholder: typeof hint === 'string' ? hint : '', autocomplete: 'off', spellcheck: 'false',
+        class: 'ui-input', type: f.secret ? 'password' : type === 'number' ? 'number' : 'text', value: shown, placeholder: typeof hint === 'string' ? hint : '', autocomplete: f.secret ? 'new-password' : 'off', spellcheck: 'false',
         on: { input: (e) => {
           const v = e.target.value;
           set(type === 'number' ? (v === '' ? '' : Number(v)) : type === 'list' ? v.split(',').map((x) => x.trim()).filter(Boolean) : v);
@@ -131,7 +139,11 @@ export async function openSetupPanel({ get, send, preview, params, tab, onSaved,
       parts.push(el('div', { class: 'ui-ok' },
         el('span', { class: 'ui-ok-mark' }, icon('check')),
         el('div', { class: 'ui-ok-text' }, el('b', { text: `Uses your ${detail.tool} connection` }), el('span', { class: 'ui-cap', text: conn.name ? `Saved token "${conn.name}"` : 'A saved token' })),
-        btn({ text: 'Change', kind: 'ghost', onClick: () => { st.credMode = 'new'; renderConnection(); } })));
+        btn({ text: 'Change', kind: 'ghost', onClick: () => { st.credMode = 'new'; st.input = { ...st.editable }; renderConnection(); } })));
+      for (const f of conn.fields.filter((x) => x.key in st.editable)) {
+        const others = conn.usedBy.length ? ` This connection is also for: ${conn.usedBy.join(', ')}.` : '';
+        parts.push(field(f, () => st.editable[f.key], (v) => { st.editable[f.key] = v; }, { help: `${f.help} The saved token stays.${others}` }));
+      }
       // the shared fields of the connection: only when one is not set, the others are folded
       const unset = detail.shared.filter((f) => isEmpty(st.shared[f.key]));
       const setOnes = detail.shared.filter((f) => !isEmpty(st.shared[f.key]));
@@ -224,7 +236,8 @@ export async function openSetupPanel({ get, send, preview, params, tab, onSaved,
     const rows = [hand, ...selected(), ...st.candidates].filter(Boolean);
     try {
       const res = await send('POST', '/api/setup/lookup', {
-        kind, values: { ...Object.fromEntries(Object.entries(st.shared).filter(([, v]) => !isEmpty(v))), [listKey]: rows }, input: typed,
+        kind, values: { ...Object.fromEntries(Object.entries(st.shared).filter(([, v]) => !isEmpty(v))), [listKey]: rows },
+        input: st.credMode === 'keep' ? editedInput() ?? {} : typed,
         saved: conn.set && (conn.multiple || st.credMode === 'keep'),
       });
       (res.items ?? []).forEach(addCandidate);
@@ -348,7 +361,7 @@ export async function openSetupPanel({ get, send, preview, params, tab, onSaved,
   async function save() {
     setError('');
     setInfo('');
-    const credential = conn.multiple || st.credMode === 'keep' ? { mode: 'keep' } : st.credMode === 'existing' ? { mode: 'existing', id: st.existingId } : { mode: 'new', name: '', input: st.input };
+    const credential = conn.multiple || st.credMode === 'keep' ? { mode: 'keep', ...(editedInput() ? { input: editedInput() } : {}) } : st.credMode === 'existing' ? { mode: 'existing', id: st.existingId } : { mode: 'new', name: '', input: st.input };
     const shared = Object.fromEntries(Object.entries(st.shared).filter(([, v]) => !isEmpty(v)));
     submit.disabled = true;
     busyLine.hidden = false;

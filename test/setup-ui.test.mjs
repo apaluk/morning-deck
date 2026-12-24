@@ -103,6 +103,52 @@ test('add a widget with a new connection: the token goes only to the sync servic
   assert.equal((await call('GET /api/kinds/hc-slos')).connection.set, true);
 });
 
+test('edit a widget: the email of a saved connection shows and changes, and the token stays (issue #40)', async () => {
+  const saved = { ...cred('j1', 'Jira', 'jira', 'jiraSoftwareCloudApi'), data: { email: 'old@demo.example', apiToken: 'top-secret' } };
+  const engine = createFakeEngine({ credentials: [saved], items: () => [{ displayName: 'Demo' }] });
+  const { call, read } = setup({ config: { ...base, credentials: { ...base.credentials, jira: { id: 'j1', name: 'Jira' } } }, engine });
+  const { jiraUrl, storyPointsField, sprintField } = exampleConfig.sprint;
+  const body = { kind: 'sprint', settings: { boards: [{ project: 'ABC' }] }, shared: { jiraUrl, storyPointsField, sprintField } };
+  const { widget } = await call('POST /api/widgets', { ...body, credential: { mode: 'keep' } });
+
+  const { connection } = await call('GET /api/kinds/sprint');
+  assert.deepEqual(connection.values, { email: 'old@demo.example' });
+  assert.equal(connection.usedBy.length, 1, 'Incidents uses the same connection');
+  assert.equal((await call('GET /api/kinds/hc-slos')).connection.values, null);
+
+  engine.calls.length = 0;
+  const save = (credential) => call(`PUT /api/widgets/${widget.id}`, { ...body, credential });
+  const res = await save({ mode: 'keep', input: { email: ' new@demo.example ' } });
+  assert.deepEqual(engine.calls, ['update local j1', 'refresh local'], 'the config is the same, but the data is synced');
+  assert.deepEqual(engine.rows[0].data, { email: 'new@demo.example', apiToken: 'top-secret' });
+  assert.deepEqual(read().credentials.jira, { id: 'j1', name: 'Jira' });
+  assert.ok(!JSON.stringify([res, connection, read()]).includes('top-secret'));
+
+  await assert.rejects(save({ mode: 'keep', input: { email: ' ' } }), (e) => e.status === 400 && /email: an answer is necessary/.test(e.message));
+  engine.calls.length = 0;
+  await save({ mode: 'keep' });
+  assert.deepEqual(engine.calls, [], 'no change: no update and no sync');
+});
+
+test('lookup with a saved Jira connection reads the whole lists, not only the first item', async () => {
+  const saved = { ...cred('j1', 'Jira', 'jira', 'jiraSoftwareCloudApi'), data: { email: 'me@demo.example', apiToken: 'top-secret' } };
+  const fields = [
+    { id: 'summary', name: 'Summary' },
+    { id: 'customfield_1', name: 'Story Points' },
+    { id: 'customfield_2', name: 'Sprint', schema: { custom: 'com.pyxis.greenhopper.jira:gh-sprint' } },
+    { id: 'customfield_3', name: 'Time to resolution', schema: { custom: 'com.atlassian.servicedesk:sd-sla-field' } },
+  ];
+  // As the sync service: a list gives its elements, an object gives one item
+  const items = (_user, { url }) => (url.endsWith('/field') ? fields : url.endsWith('/components') ? [{ name: 'App' }, { name: 'Web' }] : url.endsWith('/myself') ? [{ displayName: 'Demo' }] : [{ values: [] }]);
+  const { call } = setup({ config: { ...base, credentials: { ...base.credentials, jira: { id: 'j1', name: 'Jira' } } }, engine: createFakeEngine({ credentials: [saved], items }) });
+  const jiraUrl = 'https://demo.atlassian.net';
+  const sprint = await call('POST /api/lookup', { kind: 'sprint', values: { jiraUrl, boards: [{ project: 'ABC' }] }, saved: true });
+  assert.deepEqual(sprint.values, { storyPointsField: 'customfield_1', sprintField: 'customfield_2' });
+  assert.deepEqual(sprint.options['boards.components'].map((o) => o.value), ['App', 'Web']);
+  const incidents = await call('POST /api/lookup', { kind: 'incidents', values: { jiraUrl, queues: [] }, saved: true });
+  assert.deepEqual(incidents.values, { slaField: 'customfield_3' });
+});
+
 test('add a widget: wrong values and a missing token field are refused, and nothing is written', async () => {
   const { call, engine, read } = setup({ config: base });
   await assert.rejects(call('POST /api/widgets', { kind: 'hc-slos', settings: {}, shared: { ...HC_SHARED, environment: '' }, credential: HC_SECRET }), /Environment slug: an answer is necessary/);

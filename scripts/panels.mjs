@@ -11,3 +11,7 @@ export const PANELS = Object.fromEntries(readdirSync(join(ROOT, 'integrations'),
 
 /** The connections of a credential key as a list: [{ owner, name, id }]. A value from before the list is one connection. */
 export const connectionsOf = (credentials, key) => [].concat(credentials?.[key] ?? []).map((c) => (typeof c === 'string' ? { name: c } : c));
+
+/** The keys of the credential fields that the user can read and change without the token ("editable" in panel.json). */
+export const editableFields = (credentialKey) => [...new Set(Object.values(PANELS).map((p) => p.setup?.credential)
+  .filter((c) => c?.key === credentialKey).flatMap((c) => c.fields.filter((f) => f.editable && !f.secret).map((f) => f.key)))];

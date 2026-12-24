@@ -101,6 +101,19 @@ test('the sync of two users: each one writes only its own rows', { skip: !availa
   assert.deepEqual(await engine.callWithCredential('demo2', { id: mine.id, url: `${jira}/rest/api/3/myself` }), [{ accountId: 'me' }]);
   await assert.rejects(createEngine({ env: { SYNC_TOKEN: 'wrong', SYNC_INTERNAL_URL: `http://localhost:${server.address().port}` } }).listCredentials('demo2'), (e) => e.status === 401);
 
+  // the email changes and the token stays; the token itself cannot be read or changed this way
+  assert.deepEqual(await engine.credentialValues('demo2', mine.id), { email: 'demo@demo.example' });
+  const sentAuth = () => Buffer.from(service.requests.at(-1).headers.authorization.replace('Basic ', ''), 'base64').toString();
+  await engine.callWithCredential('demo2', { id: mine.id, url: `${jira}/rest/api/3/myself`, changes: { email: 'try@demo.example' } });
+  assert.equal(sentAuth(), 'try@demo.example:demo-token-2');
+  assert.deepEqual(await engine.credentialValues('demo2', mine.id), { email: 'demo@demo.example' }, 'a test call saves nothing');
+  assert.deepEqual(await engine.updateCredential('demo2', mine.id, { email: 'new@demo.example' }), mine);
+  await engine.callWithCredential('demo2', { id: mine.id, url: `${jira}/rest/api/3/myself` });
+  assert.equal(sentAuth(), 'new@demo.example:demo-token-2');
+  await assert.rejects(engine.updateCredential('demo2', mine.id, { apiToken: 'x' }), (e) => e.status === 400);
+  await assert.rejects(engine.updateCredential('demo2', theirs.id, { email: 'x@demo.example' }), (e) => e.status === 404);
+  await assert.rejects(engine.credentialValues('demo2', theirs.id), (e) => e.status === 404);
+
   // the test message
   assert.deepEqual(await engine.sendMessage('demo2'), { ok: true, sent: true, items: 1 });
   const post = service.requests.at(-1);
