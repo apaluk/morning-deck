@@ -1,6 +1,6 @@
 # Plan: Morning Deck for many users, on the web and on mobile
 
-Created: 2026-12-20. Status: Phase 0 spikes are done (except 0.3 iOS), Phase 1 is built (pull request 36), Phase 2 is built (pull request 37; 2.5 moved to Phase 6). The own sync worker of Phase 3 is built (3.1 to 3.6). n8n is still in the stack (3.7).
+Created: 2026-12-20. Status: Phase 0 spikes are done (except 0.3 iOS), Phase 1 is built (pull request 36), Phase 2 is built (pull request 37; 2.5 moved to Phase 6). The own sync worker of Phase 3 is built (3.1 to 3.6, pull request 41). n8n is still in the stack (3.7).
 
 **How to keep this plan current.** Do one step (or one phase) at a time, in its own branch and pull request. When a
 step is done, change its `[ ]` to `[x]` and add the pull request after it, for example `— done in #41`. When a step
@@ -165,19 +165,18 @@ The app looks the same as today, but all data has an owner and the config is in 
 ### Phase 3 — One sync for each user
 
 - [x] **3.1 Tables and role.** `user_credential` and `sync_run` (the queue and the history). The role `board_sync`
-  writes under row security, so no part of the sync runs as the table owner (G).
+  writes under row security, so no part of the sync runs as the table owner (G). — done in #41
 - [x] **3.2 Token encryption.** AES-256-GCM with a key id (`scripts/secrets.mjs`). `npm run setup` makes
-  `CREDENTIAL_KEY`, `SYNC_TOKEN` and `BOARD_SYNC_PASSWORD`.
+  `CREDENTIAL_KEY`, `SYNC_TOKEN` and `BOARD_SYNC_PASSWORD`. — done in #41
 - [x] **3.3 Sync runtime** (`scripts/sync/`). `integrations/<name>/sync.mjs` does what the `workflow.json` of the
-  integration does, with the same Code node files. The morning message reads the brief under row security (F, G).
+  integration does, with the same Code node files. The morning message reads the brief under row security (F, G). — done in #41
 - [x] **3.4 Worker.** The Docker service `sync`: a schedule for each user in their time zone, a queue, and an internal
-  API (E, O, Q). The default hourly sync gets its minute from a hash of the user id, to spread the load.
-- [x] **3.5 Engine module** `scripts/engine.mjs`: the only client of the `sync` API, in Morning Deck words.
+  API (E, O, Q). The default hourly sync gets its minute from a hash of the user id, to spread the load. — done in #41
+- [x] **3.5 Engine module** `scripts/engine.mjs`: the only client of the `sync` API, in Morning Deck words. — done in #41
 - [x] **3.6 Board and setup service.** The buttons go through the board (H). The setup service uses only the
-  credentials of the user (I). `timezone` is in the user config and in Board settings.
-  **Check of 3.1 to 3.6:** `npm test`. The live check is still open: type the tokens again in the Setup panel, compare
-  each widget with the board from before, use a PR action button, send a test message, then do a refresh as `demo2`.
-  Deactivate the n8n workflow first, or it syncs and sends the morning message too.
+  credentials of the user (I). `timezone` is in the user config and in Board settings. — done in #41
+  **Check of 3.1 to 3.6:** `npm test`, and live: PRs, Pipelines, Crashlytics and Google Play sync, and `demo2` sees an
+  empty board. Still to check live: Jira, GitHub, the Teams message and a PR build button.
 - [ ] **3.7 Remove n8n.** The `n8n` service, the build and the deploy of the workflow, each `workflow.json`,
   `engine_ref`, and the docs (README, `architecture.md`, `adding-an-integration.md`, glossary, `CLAUDE.md`).
   **Check:** the live check with no `n8n` container.
