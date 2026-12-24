@@ -411,6 +411,7 @@ test('the Setup panel has the three sections, the connection line, the folded li
   assert.match(js, /400/, 'the preview waits 400 ms after the last change');
   // a typed token goes only into the request body of the save and of a lookup; it is dropped after the save
   assert.match(js, /st\.input = \{\};/);
+  assert.ok(js.includes("autocomplete: f.secret ? 'new-password' : 'off'"), 'the browser does not fill in a saved user name and password (issue #40)');
   assert.doesNotMatch(js, /localStorage|sessionStorage|console\./, 'a token is never stored or logged');
   const settings = read('board/board-settings.js');
   for (const part of ['Morning message', 'Sync schedule', '/api/setup/settings', '/api/setup/message/send']) assert.ok(settings.includes(part), part);

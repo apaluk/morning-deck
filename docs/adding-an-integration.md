@@ -143,6 +143,8 @@ The Setup panel builds its form from `panel.json` → `setup`:
 ```
 
 - `credential.key` is a key of `credentials` in the same file. `secret` hides the text. `"type": "file"` reads a file.
+  `"editable": true` is for a field that is not secret and has the same key in `credentialData()`: the user can then see
+  it and change it without the token.
 - A field `key` is a path in the config section of the integration. The values of `config.example.json` show as
   placeholders.
 - Field types: text (the default), `number`, `bool`, `select`, `list`, `json` and `rows`. A field is necessary

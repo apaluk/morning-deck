@@ -39,7 +39,8 @@ export async function lookup({ values, input, http, saved }) {
   try { me = await http(`${jiraUrl}/rest/api/3/myself`, auth); } catch (e) { throw new Error(`Jira does not accept the email and token (${e.message}).`); }
   const options = {};
   const found = {};
-  const fields = (await http(`${jiraUrl}/rest/api/3/field`, auth).catch(() => null)) ?? [];
+  // all: Jira answers with a list, and a saved connection gives only the first item without it
+  const fields = (await http(`${jiraUrl}/rest/api/3/field`, auth, { all: true }).catch(() => null)) ?? [];
   for (const [key, matches] of [['storyPointsField', isStoryPoints], ['sprintField', isSprintField]]) {
     const list = fields.filter(matches);
     options[key] = list.map((f) => ({ value: f.id, label: f.name }));
@@ -47,7 +48,7 @@ export async function lookup({ values, input, http, saved }) {
   }
   let note = '';
   if (/^[A-Z][A-Z0-9_]+$/.test(project)) {
-    const components = (await http(`${jiraUrl}/rest/api/3/project/${encodeURIComponent(project)}/components`, auth).catch(() => null)) ?? [];
+    const components = (await http(`${jiraUrl}/rest/api/3/project/${encodeURIComponent(project)}/components`, auth, { all: true }).catch(() => null)) ?? [];
     options['boards.components'] = components.map((c) => ({ value: c.name, label: c.name }));
     if (components.length) note = ` Components of ${project}: ${components.map((c) => c.name).join(', ')}.`;
   }

@@ -14,6 +14,7 @@
         {
           "key": "email",
           "label": "Your Atlassian email",
+          "editable": true,
           "help": "The email of your Atlassian account."
         },
         {

@@ -7,6 +7,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseKey } from '../secrets.mjs';
+import { editableFields } from '../panels.mjs';
 import { dueKinds } from './schedule.mjs';
 import { createRequester } from './request.mjs';
 import { createSyncStore } from './store.mjs';
@@ -75,6 +76,20 @@ export function createWorker({ store, readSql, env = process.env, requester = cr
   }
 
   // ---- The API
+  const ownCredential = async (user, id) => {
+    const credential = await store.getCredential(user, id);
+    if (!credential) throw fail(404, 'There is no such connection.');
+    return credential;
+  };
+  /** The new values of the editable fields. Another field (the token) is refused. */
+  const checkChanges = (credential, changes = {}) => {
+    const allowed = editableFields(credential.key);
+    for (const [k, v] of Object.entries(changes)) {
+      if (!allowed.includes(k)) throw fail(400, `"${k}" cannot change without a new token.`);
+      if (typeof v !== 'string' || !v.trim()) throw fail(400, `"${k}" is empty.`);
+    }
+    return Object.fromEntries(Object.entries(changes).map(([k, v]) => [k, v.trim()]));
+  };
   const routes = {
     'POST /refresh': (user) => refresh(user),
     'POST /action': async (user, body) => ({ result: await runAction(deps, user, body) }),
@@ -84,15 +99,24 @@ export function createWorker({ store, readSql, env = process.env, requester = cr
       if (!body.key || !body.type || !body.data || typeof body.data !== 'object') throw fail(400, 'A credential needs a key, a type and data.');
       return store.saveCredential(user, body);
     },
+    // Only the editable fields leave the service, never the token
+    'GET /credentials/:id': async (user, _body, id) => {
+      const { key, data } = await ownCredential(user, id);
+      return { values: Object.fromEntries(editableFields(key).map((k) => [k, data[k] ?? ''])) };
+    },
+    'PATCH /credentials/:id': async (user, { changes }, id) => {
+      const checked = checkChanges(await ownCredential(user, id), changes);
+      return (await store.updateCredential(user, id, checked)) ?? (() => { throw fail(404, 'There is no such connection.'); })();
+    },
     'DELETE /credentials/:id': async (user, _body, id) => {
       if (!await store.deleteCredential(user, id)) throw fail(404, 'There is no such connection.');
       return { ok: true };
     },
-    'POST /call': async (user, { id, url, method = 'GET' }) => {
+    'POST /call': async (user, { id, url, method = 'GET', changes }) => {
       if (!/^https?:\/\//i.test(url ?? '')) throw fail(400, 'The address must start with http:// or https://.');
-      const credential = await store.getCredential(user, id);
-      if (!credential) throw fail(404, 'There is no such connection.');
-      return { items: await requester.request({ url, method, credential }) };
+      const credential = await ownCredential(user, id);
+      const data = { ...credential.data, ...checkChanges(credential, changes) };
+      return { items: await requester.request({ url, method, credential: { ...credential, data } }) };
     },
     'DELETE /user': async (user) => { await store.removeUser(user); return { ok: true }; },
   };
